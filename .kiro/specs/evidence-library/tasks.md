@@ -98,12 +98,12 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - New entries default Source_Quality `not-assessed`
     - _Requirements: 1.1, 1.3, 1.4, 1.9, 1.10, 1.11, 5.1, 5.2, 5.3, 5.9, 16.2_
 
-  - [ ] 3.4 Write property test for Original_File byte and hash round-trip
+  - [x] 3.4 Write property test for Original_File byte and hash round-trip
     - **Property 3: Original_File byte and hash round-trip**
     - Generate byte arrays; store through the memory `Sql` and `memoryBlobStore`; assert read bytes are identical and their SHA-256 equals the recorded hash
     - **Validates: Requirements 5.2, 5.3**
 
-  - [ ] 3.5 Add Paper_Text version methods to `library-store.ts`
+  - [x] 3.5 Add Paper_Text version methods to `library-store.ts`
     - `addPaperTextVersion(entryId, fullText, blocks, pageCount)` writes the body to `libraryText(u, e, v)` with `v = max + 1` (first is 1) and the block JSON row; `getPaperText(entryId, version)` and `latestVersion(entryId)`; never rewrites an earlier version
     - _Requirements: 5.4, 5.5, 10.9_
 

@@ -128,6 +128,64 @@ describe('library store', () => {
     });
   });
 
+  describe('Paper_Text versions', () => {
+    const block = (page: number, start: number, end: number): import('../library-store').PaperTextBlock => ({
+      kind: 'paragraph',
+      page,
+      start,
+      end,
+      extractable: true,
+    });
+
+    it('appends 1-based monotonic versions and reads bytes, blocks and metadata back', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      expect(await store.latestVersion(USER, entry.id)).toBe(0);
+
+      const v1 = await store.addPaperTextVersion(USER, entry.id, 'hello world', [block(1, 0, 11)], 1);
+      expect(v1).toMatchObject({ version: 1, length: 11, pageCount: 1, fullText: 'hello world' });
+      expect(v1!.blocks).toEqual([block(1, 0, 11)]);
+
+      const v2 = await store.addPaperTextVersion(USER, entry.id, 'hello world again', [block(1, 0, 17)], 2);
+      expect(v2!.version).toBe(2);
+      expect(await store.latestVersion(USER, entry.id)).toBe(2);
+
+      const read1 = await store.getPaperText(USER, entry.id, 1);
+      expect(read1).toMatchObject({ version: 1, fullText: 'hello world', length: 11, pageCount: 1 });
+      expect(read1!.blocks).toEqual([block(1, 0, 11)]);
+
+      const latest = await store.getLatestPaperText(USER, entry.id);
+      expect(latest).toMatchObject({ version: 2, fullText: 'hello world again' });
+    });
+
+    it('keeps an earlier version unchanged after a re-processing', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.addPaperTextVersion(USER, entry.id, 'first text', [block(1, 0, 10)], 1);
+      await store.addPaperTextVersion(USER, entry.id, 'second text differs', [block(1, 0, 19)], 1);
+      const read1 = await store.getPaperText(USER, entry.id, 1);
+      expect(read1!.fullText).toBe('first text');
+    });
+
+    it('lists versions oldest first without bodies', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.addPaperTextVersion(USER, entry.id, 'a', [block(1, 0, 1)], 1);
+      await store.addPaperTextVersion(USER, entry.id, 'bb', [block(1, 0, 2)], 1);
+      const versions = await store.listPaperTextVersions(USER, entry.id);
+      expect(versions.map((v) => v.version)).toEqual([1, 2]);
+      expect(versions.map((v) => v.length)).toEqual([1, 2]);
+    });
+
+    it('treats a foreign or missing entry as not found', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.addPaperTextVersion(USER, entry.id, 'x', [block(1, 0, 1)], 1);
+      expect(await store.addPaperTextVersion(OTHER, entry.id, 'y', [block(1, 0, 1)], 1)).toBeNull();
+      expect(await store.getPaperText(OTHER, entry.id, 1)).toBeNull();
+      expect(await store.getLatestPaperText(OTHER, entry.id)).toBeNull();
+      expect(await store.latestVersion(OTHER, entry.id)).toBeNull();
+      expect(await store.listPaperTextVersions(OTHER, entry.id)).toEqual([]);
+      expect(await store.getPaperText(USER, entry.id, 99)).toBeNull();
+    });
+  });
+
   describe('Library_Limit', () => {
     it('exposes free: 50, pro: 2000', () => {
       expect(LIBRARY_LIMITS).toEqual({ free: 50, pro: 2000 });

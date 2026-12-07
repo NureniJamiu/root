@@ -104,6 +104,50 @@ export interface OriginalFile {
   sha256: string;
 }
 
+/** The kind of a Paper_Text block (decision E2, Requirement 5.4). */
+export type PaperTextBlockKind = 'heading' | 'paragraph' | 'quote' | 'item';
+
+/**
+ * One block of a Paper_Text version: a span of the version's full text with a
+ * 1-based page number and character offsets. `extractable` is `false` for a
+ * block on a page with no readable text (Requirement 5.6). This is the stored
+ * shape faithful to the `paper_text.blocks` schema column; the richer builder
+ * that produces blocks from a PDF is task 4.15.
+ */
+export interface PaperTextBlock {
+  kind: PaperTextBlockKind;
+  /** 1-based page number. */
+  page: number;
+  /** Character offset of the block's first character in the full text. */
+  start: number;
+  /** Character offset just past the block's last character. */
+  end: number;
+  extractable: boolean;
+}
+
+/** A stored Paper_Text version: its body bytes/text, blocks and metadata. */
+export interface PaperTextVersion {
+  entryId: string;
+  /** 1-based, monotonic per entry. */
+  version: number;
+  /** The full-text body, decoded from the stored bytes. */
+  fullText: string;
+  blocks: PaperTextBlock[];
+  /** The character length of `fullText` (the `length` column). */
+  length: number;
+  pageCount: number;
+  createdAt: string;
+}
+
+/** A Paper_Text version without its body, for listing an entry's versions. */
+export interface PaperTextVersionSummary {
+  entryId: string;
+  version: number;
+  length: number;
+  pageCount: number;
+  createdAt: string;
+}
+
 /** The outcome of a Library_Limit check. */
 export interface LimitCheck {
   /** Whether a content entry or file attach is allowed. */
@@ -173,6 +217,30 @@ function toEntry(row: EntryRow): LibraryEntry {
     updatedAt: row.updatedAt,
   };
 }
+
+interface PaperTextRow {
+  entryId: string;
+  version: number;
+  bodyKey: string;
+  blocks: string;
+  length: number;
+  pageCount: number;
+  createdAt: string;
+}
+
+/** Decode the stored block JSON, degrading an unreadable row to no blocks. */
+function parseBlocks(json: string): PaperTextBlock[] {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (Array.isArray(parsed)) return parsed as PaperTextBlock[];
+  } catch {
+    // a stored row with unreadable blocks degrades to an empty list
+  }
+  return [];
+}
+
+const paperTextDecoder = new TextDecoder();
+const paperTextEncoder = new TextEncoder();
 
 /** The SHA-256 of some bytes as lowercase hex, through WebCrypto (Node + Workers). */
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -373,6 +441,118 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       const blob = await blobs.get(row.originalKey);
       if (!blob) return null;
       return { bytes: blob.bytes, mime: row.originalMime ?? blob.mime, sha256: row.originalSha256 ?? '' };
+    },
+
+    /* -- Paper_Text versions ----------------------------------------------- */
+
+    /**
+     * The highest Paper_Text version number for an entry, or `0` when the entry
+     * has none; `null` for a missing or foreign entry. Versions are 1-based, so
+     * the next version to write is this value plus one.
+     */
+    async latestVersion(userId: string, entryId: string): Promise<number | null> {
+      if (!(await getRow(userId, entryId))) return null;
+      const row = await sql.first<{ max: number | null }>(
+        'SELECT MAX(version) AS max FROM paper_text WHERE entryId = ?',
+        entryId,
+      );
+      return row?.max ?? 0;
+    },
+
+    /**
+     * Append a new Paper_Text version for an entry: write the full-text body to
+     * the blob at `libraryText(u, e, v)` first, then insert the `paper_text`
+     * row, so a stored row never points at a missing body (mirrors
+     * `putOriginal`). The version is `max + 1` with the first being 1, monotonic
+     * per entry; an earlier version is never rewritten (Requirements 5.5, 10.9).
+     * Returns the stored version, or `null` for a missing or foreign entry.
+     */
+    async addPaperTextVersion(
+      userId: string,
+      entryId: string,
+      fullText: string,
+      blocks: PaperTextBlock[],
+      pageCount: number,
+    ): Promise<PaperTextVersion | null> {
+      const existingMax = await this.latestVersion(userId, entryId);
+      if (existingMax === null) return null;
+      const version = existingMax + 1;
+      const length = fullText.length;
+      const bodyKey = blobKeys.libraryText(userId, entryId, version);
+      const blocksJson = JSON.stringify(blocks);
+      const createdAt = new Date().toISOString();
+      // Body first: if it throws, no row is inserted and the version is free.
+      await blobs.put(bodyKey, paperTextEncoder.encode(fullText), 'text/plain; charset=utf-8');
+      await sql.batch([
+        stmt(
+          `INSERT INTO paper_text (entryId, version, bodyKey, blocks, length, pageCount, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          entryId,
+          version,
+          bodyKey,
+          blocksJson,
+          length,
+          pageCount,
+          createdAt,
+        ),
+      ]);
+      return { entryId, version, fullText, blocks, length, pageCount, createdAt };
+    },
+
+    /**
+     * A specific Paper_Text version (bytes decoded to text, blocks and
+     * metadata), user-scoped. Returns `null` for a missing or foreign entry, a
+     * version that does not exist, or a body missing from the blob store.
+     */
+    async getPaperText(userId: string, entryId: string, version: number): Promise<PaperTextVersion | null> {
+      if (!(await getRow(userId, entryId))) return null;
+      const row = await sql.first<PaperTextRow>(
+        'SELECT entryId, version, bodyKey, blocks, length, pageCount, createdAt FROM paper_text WHERE entryId = ? AND version = ?',
+        entryId,
+        version,
+      );
+      if (!row) return null;
+      const blob = await blobs.get(row.bodyKey);
+      if (!blob) return null;
+      return {
+        entryId: row.entryId,
+        version: row.version,
+        fullText: paperTextDecoder.decode(blob.bytes),
+        blocks: parseBlocks(row.blocks),
+        length: row.length,
+        pageCount: row.pageCount,
+        createdAt: row.createdAt,
+      };
+    },
+
+    /**
+     * The entry's latest Paper_Text version, or `null` for a missing or foreign
+     * entry or an entry with no Paper_Text yet.
+     */
+    async getLatestPaperText(userId: string, entryId: string): Promise<PaperTextVersion | null> {
+      const latest = await this.latestVersion(userId, entryId);
+      if (!latest) return null;
+      return this.getPaperText(userId, entryId, latest);
+    },
+
+    /**
+     * The entry's Paper_Text versions, oldest first, without bodies. Returns an
+     * empty list for an entry with no versions and for a missing or foreign
+     * entry (consistent with the store's not-found-as-empty reads).
+     */
+    async listPaperTextVersions(userId: string, entryId: string): Promise<PaperTextVersionSummary[]> {
+      if (!(await getRow(userId, entryId))) return [];
+      const rows = await sql.all<Omit<PaperTextRow, 'bodyKey' | 'blocks'>>(
+        'SELECT entryId, version, length, pageCount, createdAt FROM paper_text WHERE entryId = ? ORDER BY version ASC',
+        entryId,
+      );
+      return rows.map((r) => ({
+        entryId: r.entryId,
+        version: r.version,
+        length: r.length,
+        pageCount: r.pageCount,
+        createdAt: r.createdAt,
+      }));
     },
   };
 }
