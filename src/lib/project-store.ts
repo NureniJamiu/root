@@ -118,10 +118,22 @@ const SELECT_ROW =
 const SELECT_IMAGES = 'SELECT id, dataUrl FROM project_image WHERE projectId = ?';
 
 /**
+ * Other stores' writes to fold into a project deletion. Deleting a project
+ * removes rows other stores own and key by `projectId` — today the
+ * Library_Store's Project_Inclusions (`inclusionRemovalStatements`). They go in
+ * the same `sql.batch` as the project's own deletes so the whole removal is
+ * all-or-nothing on D1 and SQLite alike.
+ */
+export interface ProjectStoreOptions {
+  /** Extra removal statements for `(userId, projectId)`, run in the delete batch. */
+  removalStatements?: (userId: string, projectId: string) => SqlStatement[];
+}
+
+/**
  * Projects for `sql`. With `blobs`, image data goes to blob storage (R2 on
  * Workers) and `project_image` keeps only which images a project has.
  */
-export function createProjectStore(sql: Sql, blobs?: BlobStore) {
+export function createProjectStore(sql: Sql, blobs?: BlobStore, options: ProjectStoreOptions = {}) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
@@ -227,6 +239,9 @@ export function createProjectStore(sql: Sql, blobs?: BlobStore) {
   function removeStatements(userId: string, id: string): SqlStatement[] {
     const owned = 'EXISTS (SELECT 1 FROM project WHERE id = ? AND userId = ?)';
     return [
+      // Other stores' rows keyed by this project (e.g. the Library_Store's
+      // Project_Inclusions) go first, while the project row still exists.
+      ...(options.removalStatements?.(userId, id) ?? []),
       stmt(`DELETE FROM project_image WHERE projectId = ? AND ${owned}`, id, id, userId),
       stmt('DELETE FROM project WHERE id = ? AND userId = ?', id, userId),
     ];
@@ -331,7 +346,8 @@ export function createProjectStore(sql: Sql, blobs?: BlobStore) {
 
     async remove(userId: string, id: string): Promise<boolean> {
       const results = await sql.batch(removeStatements(userId, id));
-      const removed = results[1]!.changes > 0;
+      // The project row delete is always the last statement.
+      const removed = results[results.length - 1]!.changes > 0;
       if (removed) await blobs?.deletePrefix(blobKeys.project(id));
       return removed;
     },

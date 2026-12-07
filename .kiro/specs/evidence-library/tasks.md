@@ -80,7 +80,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
 - [x] 2. Checkpoint: model and contract layer
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 3. Library_Store (migration 0003, schema, store, blob keys)
+- [x] 3. Library_Store (migration 0003, schema, store, blob keys)
   - [x] 3.1 Declare the Library_Store tables in `src/lib/schema.ts` and emit `migrations/0003_library.sql`
     - Tables from the design's Data Models: `library_entry`, `paper_text`, `evidence_item`, `evidence_dimension`, `project_inclusion`, `ingestion_job`, `duplicate_dismissed`, `dismissed_observation`, with their indexes and the `UNIQUE (userId, originalSha256)` index; plus the Node-only `library_blob(userId, key, mime, bytes)` table
     - Generate the D1 migration with `npm run db:migration` so `ensureSchema` (SQLite) and `wrangler d1 migrations apply` (D1) create identical tables; extend `src/lib/__tests__/schema.test.ts`
@@ -107,24 +107,24 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `addPaperTextVersion(entryId, fullText, blocks, pageCount)` writes the body to `libraryText(u, e, v)` with `v = max + 1` (first is 1) and the block JSON row; `getPaperText(entryId, version)` and `latestVersion(entryId)`; never rewrites an earlier version
     - _Requirements: 5.4, 5.5, 10.9_
 
-  - [ ] 3.6 Write property test for Paper_Text versioning
+  - [x] 3.6 Write property test for Paper_Text versioning
     - **Property 4: Paper_Text versioning preserves earlier versions and anchors**
     - Generate sequences of re-processings and anchors on earlier versions; assert versions are 1..n, earlier text and blocks are byte-equal, and earlier anchors still resolve
     - **Validates: Requirements 5.5, 10.9**
 
-  - [ ] 3.7 Add Project_Inclusion methods, entry hard delete and the project-deletion cascade
+  - [x] 3.7 Add Project_Inclusion methods, entry hard delete and the project-deletion cascade
     - `include(projectId, entryId, { status, origin, reason? })`: creates exactly one row (`PRIMARY KEY (projectId, entryId)`) with relevance `not-assessed`; an existing `candidate`/`rejected` row becomes `accepted` keeping Origin, reason and relevance; an `accepted` row is unchanged
     - `setInclusionStatus`, `setRelevance`, `setQuality`, `listInclusions(projectId)`, `projectsIncluding(entryId)`
     - `deleteEntry(entryId)`: one batch deleting rows for the entry, its Paper_Text rows, items, dimensions, inclusions and jobs, then `deletePrefix(libraryEntry(u, e))`; a failed delete leaves the entry listed and a confirmed retry completes it
     - Hook project deletion in `src/lib/project-store.ts` / `src/lib/projects-api.ts` to delete only that project's inclusions
     - _Requirements: 1.5, 1.6, 1.8, 1.12, 1.13, 3.8, 15.5, 15.6, 16.1, 16.3, 16.4, 16.7, 16.8_
 
-  - [ ] 3.8 Write property test for quality and relevance independence
+  - [x] 3.8 Write property test for quality and relevance independence
     - **Property 21: Quality and relevance are independent**
     - Generate entries included in several projects and random sequences of quality and relevance changes; assert each change leaves the other attribute and every other inclusion's relevance unchanged
     - **Validates: Requirements 16.1, 16.4**
 
-  - [ ] 3.9 Write unit tests for Library_Store lifecycle
+  - [x] 3.9 Write unit tests for Library_Store lifecycle
     - Include twice creates one inclusion; project deletion keeps entries and other projects' inclusions; entry deletion removes everything and later reads return `null`; Library_Limit excludes metadata-only entries and refuses a file attach at the limit
     - _Requirements: 1.5, 1.6, 1.8, 1.9, 1.10, 1.12, 1.13_
 

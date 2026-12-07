@@ -3,6 +3,10 @@
     "1.11 Write property test for v3 migration idempotence": {
       "status": "passed",
       "lastRunTimestamp": 1795688335244
+    },
+    "3.8 Write property test for quality and relevance independence": {
+      "status": "passed",
+      "lastRunTimestamp": 1796679222801
     }
   },
   "executionHistory": {
@@ -361,6 +365,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686657570
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796678276047
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796679329411
       }
     ],
     "3.7 Add Project_Inclusion methods, entry hard delete and the project-deletion cascade": [
@@ -368,6 +382,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686657724
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796678275377
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796679028957
       }
     ],
     "3.8 Write property test for quality and relevance independence": [
@@ -375,6 +399,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686657873
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796679055000
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796679330255
       }
     ],
     "3.9 Write unit tests for Library_Store lifecycle": [
@@ -382,6 +416,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686658012
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796679055558
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796679331232
       }
     ],
     "4.1 Create `src/lib/doi.ts` with `normaliseDoi`, `isDoiShape` and `normaliseTitle`": [
@@ -1075,6 +1119,13 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795689017315
+      }
+    ],
+    "3. Library_Store (migration 0003, schema, store, blob keys)": [
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796679331408
       }
     ]
   }

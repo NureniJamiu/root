@@ -26,7 +26,7 @@ import { blobKeys } from './blob-store';
 import type { BlobStore } from './blob-store';
 import type { Plan } from './ai/plans';
 import { stmt } from './sql';
-import type { Sql } from './sql';
+import type { Sql, SqlStatement } from './sql';
 
 /* -------------------------------------------------------------------------- */
 /* Limits and vocabulary                                                      */
@@ -54,6 +54,12 @@ export type Origin = 'researcher' | 'ai' | 'import';
 
 /** The Researcher's rating of a Library_Entry. */
 export type SourceQuality = 'high' | 'moderate' | 'low' | 'not-assessed';
+
+/** The Inclusion_Status of a Project_Inclusion. */
+export type InclusionStatus = 'candidate' | 'accepted' | 'rejected';
+
+/** The Researcher's rating of a Library_Entry for one project (per-inclusion). */
+export type SourceRelevance = 'high' | 'moderate' | 'low' | 'not-assessed';
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -148,6 +154,29 @@ export interface PaperTextVersionSummary {
   createdAt: string;
 }
 
+/**
+ * A Project_Inclusion: the per-project link to one Library_Entry. Exactly one
+ * row per (projectId, entryId) (PRIMARY KEY). Source_Relevance lives here,
+ * separate from the entry's Source_Quality (decision E6).
+ */
+export interface ProjectInclusion {
+  projectId: string;
+  entryId: string;
+  status: InclusionStatus;
+  origin: Origin;
+  relevance: SourceRelevance;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What `include` records when it first creates a Project_Inclusion. */
+export interface IncludeInput {
+  status: InclusionStatus;
+  origin: Origin;
+  reason?: string | null;
+}
+
 /** The outcome of a Library_Limit check. */
 export interface LimitCheck {
   /** Whether a content entry or file attach is allowed. */
@@ -237,6 +266,32 @@ function parseBlocks(json: string): PaperTextBlock[] {
     // a stored row with unreadable blocks degrades to an empty list
   }
   return [];
+}
+
+interface InclusionRow {
+  projectId: string;
+  entryId: string;
+  status: InclusionStatus;
+  origin: Origin;
+  relevance: SourceRelevance;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const INCLUSION_COLUMNS = 'projectId, entryId, status, origin, relevance, reason, createdAt, updatedAt';
+
+function toInclusion(row: InclusionRow): ProjectInclusion {
+  return {
+    projectId: row.projectId,
+    entryId: row.entryId,
+    status: row.status,
+    origin: row.origin,
+    relevance: row.relevance,
+    reason: row.reason,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
 }
 
 const paperTextDecoder = new TextDecoder();
@@ -553,6 +608,202 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
         pageCount: r.pageCount,
         createdAt: r.createdAt,
       }));
+    },
+
+    /* -- Project_Inclusions ------------------------------------------------- */
+
+    /**
+     * Include an entry in a project, creating **exactly one** Project_Inclusion
+     * per (projectId, entryId) (Requirements 1.5, 1.12). The first call inserts
+     * a row with the given status/origin, Source_Relevance `not-assessed` and
+     * the optional reason. A later call for the same pair creates no second row:
+     * an existing `candidate`/`rejected` row becomes `accepted` while keeping
+     * its Origin, reason and relevance; an already-`accepted` row is left
+     * unchanged. Returns the resulting inclusion, or `null` for a missing or
+     * foreign entry.
+     */
+    async include(
+      userId: string,
+      projectId: string,
+      entryId: string,
+      input: IncludeInput,
+    ): Promise<ProjectInclusion | null> {
+      if (!(await getRow(userId, entryId))) return null;
+      const existing = await sql.first<InclusionRow>(
+        `SELECT ${INCLUSION_COLUMNS} FROM project_inclusion WHERE projectId = ? AND entryId = ? AND userId = ?`,
+        projectId,
+        entryId,
+        userId,
+      );
+      const now = new Date().toISOString();
+      if (!existing) {
+        await sql.run(
+          `INSERT INTO project_inclusion
+             (projectId, entryId, userId, status, origin, relevance, reason, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, 'not-assessed', ?, ?, ?)`,
+          projectId,
+          entryId,
+          userId,
+          input.status,
+          input.origin,
+          input.reason ?? null,
+          now,
+          now,
+        );
+      } else if (existing.status !== 'accepted') {
+        // Re-including a candidate/rejected inclusion accepts it; Origin, reason
+        // and relevance are kept (Requirement 1.12).
+        await sql.run(
+          'UPDATE project_inclusion SET status = ?, updatedAt = ? WHERE projectId = ? AND entryId = ? AND userId = ?',
+          'accepted',
+          now,
+          projectId,
+          entryId,
+          userId,
+        );
+      }
+      // An already-accepted inclusion is returned unchanged.
+      return this.getInclusion(userId, projectId, entryId);
+    },
+
+    /** One Project_Inclusion, or `null` for a missing or foreign pair. */
+    async getInclusion(userId: string, projectId: string, entryId: string): Promise<ProjectInclusion | null> {
+      const row = await sql.first<InclusionRow>(
+        `SELECT ${INCLUSION_COLUMNS} FROM project_inclusion WHERE projectId = ? AND entryId = ? AND userId = ?`,
+        projectId,
+        entryId,
+        userId,
+      );
+      return row ? toInclusion(row) : null;
+    },
+
+    /** The user's inclusions for a project, newest first. */
+    async listInclusions(userId: string, projectId: string): Promise<ProjectInclusion[]> {
+      const rows = await sql.all<InclusionRow>(
+        `SELECT ${INCLUSION_COLUMNS} FROM project_inclusion WHERE projectId = ? AND userId = ? ORDER BY updatedAt DESC`,
+        projectId,
+        userId,
+      );
+      return rows.map(toInclusion);
+    },
+
+    /** Every project an entry is included in (the entry's inclusions), newest first. */
+    async projectsIncluding(userId: string, entryId: string): Promise<ProjectInclusion[]> {
+      const rows = await sql.all<InclusionRow>(
+        `SELECT ${INCLUSION_COLUMNS} FROM project_inclusion WHERE entryId = ? AND userId = ? ORDER BY updatedAt DESC`,
+        entryId,
+        userId,
+      );
+      return rows.map(toInclusion);
+    },
+
+    /**
+     * Set a Project_Inclusion's Inclusion_Status. Returns the updated inclusion,
+     * or `null` for a missing or foreign pair (so a route answers 404
+     * identically).
+     */
+    async setInclusionStatus(
+      userId: string,
+      projectId: string,
+      entryId: string,
+      status: InclusionStatus,
+    ): Promise<ProjectInclusion | null> {
+      const result = await sql.run(
+        'UPDATE project_inclusion SET status = ?, updatedAt = ? WHERE projectId = ? AND entryId = ? AND userId = ?',
+        status,
+        new Date().toISOString(),
+        projectId,
+        entryId,
+        userId,
+      );
+      if (result.changes === 0) return null;
+      return this.getInclusion(userId, projectId, entryId);
+    },
+
+    /**
+     * Set a Project_Inclusion's Source_Relevance. This touches that inclusion
+     * only, leaving the entry's Source_Quality and every other inclusion's
+     * relevance unchanged (Requirement 16.4, decision E6). Returns the updated
+     * inclusion, or `null` for a missing or foreign pair.
+     */
+    async setRelevance(
+      userId: string,
+      projectId: string,
+      entryId: string,
+      relevance: SourceRelevance,
+    ): Promise<ProjectInclusion | null> {
+      const result = await sql.run(
+        'UPDATE project_inclusion SET relevance = ?, updatedAt = ? WHERE projectId = ? AND entryId = ? AND userId = ?',
+        relevance,
+        new Date().toISOString(),
+        projectId,
+        entryId,
+        userId,
+      );
+      if (result.changes === 0) return null;
+      return this.getInclusion(userId, projectId, entryId);
+    },
+
+    /**
+     * Set a Library_Entry's Source_Quality. Quality is per entry, independent of
+     * any project's Source_Relevance (Requirement 16.1, decision E6). Returns
+     * the updated entry, or `null` for a missing or foreign entry.
+     */
+    async setQuality(userId: string, entryId: string, quality: SourceQuality): Promise<LibraryEntry | null> {
+      return this.update(userId, entryId, { sourceQuality: quality });
+    },
+
+    /** Remove a Project_Inclusion. Returns `true` when a row was removed. */
+    async removeInclusion(userId: string, projectId: string, entryId: string): Promise<boolean> {
+      const result = await sql.run(
+        'DELETE FROM project_inclusion WHERE projectId = ? AND entryId = ? AND userId = ?',
+        projectId,
+        entryId,
+        userId,
+      );
+      return result.changes > 0;
+    },
+
+    /**
+     * The statements that remove every Project_Inclusion of one project, for a
+     * batch with the other stores' project-deletion writes (mirrors
+     * `createProjectStore.removeStatements`). Deleting a project clears its
+     * inclusions but leaves every Library_Entry untouched — the library is per
+     * user and shared across projects (Requirement 1.6, decision D4). Scoped by
+     * `userId` so a non-owner's call removes nothing.
+     */
+    inclusionRemovalStatements(userId: string, projectId: string): SqlStatement[] {
+      return [stmt('DELETE FROM project_inclusion WHERE projectId = ? AND userId = ?', projectId, userId)];
+    },
+
+    /* -- Entry hard delete -------------------------------------------------- */
+
+    /**
+     * Hard-delete a Library_Entry and everything it owns: its Paper_Text rows,
+     * Evidence_Items and Evidence_Record dimension rows, Project_Inclusions and
+     * Ingestion_Jobs, plus every blob under its prefix (the Original_File and
+     * all Paper_Text bodies). Entries are never soft-deleted (decision E10).
+     *
+     * Blobs go first, then the row deletes in one batch (the blob-first /
+     * row-batch order used by `putOriginal`), so a partially-done delete leaves
+     * the entry listed; a confirmed retry completes it (Requirement 1.13).
+     * Returns `true` when the entry existed and was removed, `false` for a
+     * missing or foreign entry.
+     */
+    async deleteEntry(userId: string, entryId: string): Promise<boolean> {
+      if (!(await getRow(userId, entryId))) return false;
+      // Blobs first: if this throws, no rows change and the entry stays listed.
+      await blobs.deletePrefix(blobKeys.libraryEntry(userId, entryId));
+      const owned = 'EXISTS (SELECT 1 FROM library_entry WHERE id = ? AND userId = ?)';
+      const results = await sql.batch([
+        stmt(`DELETE FROM paper_text WHERE entryId = ? AND ${owned}`, entryId, entryId, userId),
+        stmt(`DELETE FROM evidence_item WHERE entryId = ? AND ${owned}`, entryId, entryId, userId),
+        stmt(`DELETE FROM evidence_dimension WHERE entryId = ? AND ${owned}`, entryId, entryId, userId),
+        stmt('DELETE FROM project_inclusion WHERE entryId = ? AND userId = ?', entryId, userId),
+        stmt('DELETE FROM ingestion_job WHERE entryId = ? AND userId = ?', entryId, userId),
+        stmt('DELETE FROM library_entry WHERE id = ? AND userId = ?', entryId, userId),
+      ]);
+      return results[results.length - 1]!.changes > 0;
     },
   };
 }

@@ -17,7 +17,9 @@ import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
+import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
+import { createLibraryStore } from './library-store';
 import { devMailboxEnabled, lastMailTo } from './mailer';
 import { createProjectStore, ProjectError } from './project-store';
 import type { Sql } from './sql';
@@ -111,7 +113,12 @@ export async function createApp({ sql, auth, blobs, aiLimiter, env }: AppDeps): 
   const documentJson = express.json({ limit: '3mb' });
   const imageBody = express.raw({ type: 'image/*', limit: '5mb' });
 
-  const projects = createProjectStore(sql, blobs);
+  const library = createLibraryStore(sql, blobs ?? sqliteBlobStore(sql));
+  const projects = createProjectStore(sql, blobs, {
+    // Deleting a project clears its Project_Inclusions in the same batch; the
+    // Library_Entries themselves survive (the library is per user, shared).
+    removalStatements: (userId, id) => library.inclusionRemovalStatements(userId, id),
+  });
   const documents = createDocumentStore(sql, blobs);
   const searchIndex = createSearchIndex(sql);
 

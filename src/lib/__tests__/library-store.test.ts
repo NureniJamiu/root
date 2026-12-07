@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { memoryBlobStore, sqliteBlobStore } from '../blob-store';
 import { createLibraryStore, LibraryError, LIBRARY_LIMITS } from '../library-store';
 import type { LibraryStore } from '../library-store';
+import { createProjectStore } from '../project-store';
 import { ensureSchema } from '../schema';
 import { sqliteSql } from '../sql';
 import type { Sql } from '../sql';
@@ -223,6 +224,223 @@ describe('library store', () => {
     it('scopes the count per user', async () => {
       await store.create(USER, 'free', { origin: 'researcher', contentState: 'processing' });
       expect((await store.canAddContent(OTHER, 'free')).count).toBe(0);
+    });
+  });
+
+  describe('Project_Inclusions', () => {
+    const PROJECT = 'project-1';
+
+    it('creates exactly one inclusion with relevance not-assessed', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      const inclusion = await store.include(USER, PROJECT, entry.id, { status: 'accepted', origin: 'researcher' });
+      expect(inclusion).toMatchObject({
+        projectId: PROJECT,
+        entryId: entry.id,
+        status: 'accepted',
+        origin: 'researcher',
+        relevance: 'not-assessed',
+        reason: null,
+      });
+      const listed = await store.listInclusions(USER, PROJECT);
+      expect(listed).toHaveLength(1);
+    });
+
+    it('returns null when the entry is missing or foreign', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      expect(await store.include(USER, PROJECT, 'no-such-entry', { status: 'accepted', origin: 'researcher' })).toBeNull();
+      expect(await store.include(OTHER, PROJECT, entry.id, { status: 'accepted', origin: 'researcher' })).toBeNull();
+      expect(await store.listInclusions(USER, PROJECT)).toEqual([]);
+    });
+
+    it('re-including creates no second row and accepts a candidate, keeping origin/reason/relevance', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'ai' });
+      await store.include(USER, PROJECT, entry.id, { status: 'candidate', origin: 'ai', reason: 'looks relevant' });
+      await store.setRelevance(USER, PROJECT, entry.id, 'high');
+
+      const reincluded = await store.include(USER, PROJECT, entry.id, { status: 'accepted', origin: 'researcher' });
+      expect(reincluded).toMatchObject({
+        status: 'accepted',
+        origin: 'ai', // kept
+        reason: 'looks relevant', // kept
+        relevance: 'high', // kept
+      });
+      expect(await store.listInclusions(USER, PROJECT)).toHaveLength(1);
+    });
+
+    it('leaves an already-accepted inclusion unchanged on re-include', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      const first = await store.include(USER, PROJECT, entry.id, { status: 'accepted', origin: 'researcher', reason: 'a' });
+      await store.setRelevance(USER, PROJECT, entry.id, 'moderate');
+      const again = await store.include(USER, PROJECT, entry.id, { status: 'candidate', origin: 'ai', reason: 'b' });
+      expect(again).toMatchObject({
+        status: 'accepted',
+        origin: 'researcher',
+        reason: 'a',
+        relevance: 'moderate',
+        createdAt: first!.createdAt,
+      });
+    });
+
+    it('lists the projects an entry is included in', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, 'p-a', entry.id, { status: 'accepted', origin: 'researcher' });
+      await store.include(USER, 'p-b', entry.id, { status: 'candidate', origin: 'ai' });
+      const projects = await store.projectsIncluding(USER, entry.id);
+      expect(projects.map((p) => p.projectId).sort()).toEqual(['p-a', 'p-b']);
+    });
+
+    it('updates status, relevance and reason independently', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, PROJECT, entry.id, { status: 'candidate', origin: 'ai' });
+
+      expect((await store.setInclusionStatus(USER, PROJECT, entry.id, 'rejected'))!.status).toBe('rejected');
+      expect((await store.setRelevance(USER, PROJECT, entry.id, 'low'))!.relevance).toBe('low');
+      const got = await store.getInclusion(USER, PROJECT, entry.id);
+      expect(got).toMatchObject({ status: 'rejected', relevance: 'low' });
+    });
+
+    it('treats status/relevance updates on a foreign or missing inclusion as not found', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, PROJECT, entry.id, { status: 'accepted', origin: 'researcher' });
+      expect(await store.setInclusionStatus(OTHER, PROJECT, entry.id, 'rejected')).toBeNull();
+      expect(await store.setRelevance(OTHER, PROJECT, entry.id, 'high')).toBeNull();
+      expect(await store.getInclusion(OTHER, PROJECT, entry.id)).toBeNull();
+      // The owner's row is untouched.
+      expect(await store.getInclusion(USER, PROJECT, entry.id)).toMatchObject({ status: 'accepted', relevance: 'not-assessed' });
+    });
+
+    it('removes an inclusion', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, PROJECT, entry.id, { status: 'accepted', origin: 'researcher' });
+      expect(await store.removeInclusion(USER, PROJECT, entry.id)).toBe(true);
+      expect(await store.getInclusion(USER, PROJECT, entry.id)).toBeNull();
+      expect(await store.removeInclusion(USER, PROJECT, entry.id)).toBe(false);
+    });
+
+    it('keeps Source_Quality and Source_Relevance independent (per-entry vs per-project)', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, 'p-a', entry.id, { status: 'accepted', origin: 'researcher' });
+      await store.include(USER, 'p-b', entry.id, { status: 'accepted', origin: 'researcher' });
+
+      await store.setQuality(USER, entry.id, 'high');
+      await store.setRelevance(USER, 'p-a', entry.id, 'low');
+
+      expect((await store.get(USER, entry.id))!.sourceQuality).toBe('high');
+      expect((await store.getInclusion(USER, 'p-a', entry.id))!.relevance).toBe('low');
+      // Setting relevance in p-a left quality and p-b's relevance untouched.
+      expect((await store.getInclusion(USER, 'p-b', entry.id))!.relevance).toBe('not-assessed');
+      // Setting quality left both inclusions' relevance alone.
+      await store.setQuality(USER, entry.id, 'moderate');
+      expect((await store.getInclusion(USER, 'p-a', entry.id))!.relevance).toBe('low');
+    });
+  });
+
+  describe('entry hard delete', () => {
+    const block = (page: number, start: number, end: number): import('../library-store').PaperTextBlock => ({
+      kind: 'paragraph',
+      page,
+      start,
+      end,
+      extractable: true,
+    });
+
+    it('removes the entry and cascades to its rows and blobs', async () => {
+      const blobs = memoryBlobStore();
+      const s = createLibraryStore(sql, blobs);
+      const entry = await s.create(USER, 'free', { origin: 'researcher' });
+      await s.putOriginal(USER, entry.id, new Uint8Array([0x25, 0x50, 0x44, 0x46, 1]), 'application/pdf');
+      await s.addPaperTextVersion(USER, entry.id, 'hello', [block(1, 0, 5)], 1);
+      await s.include(USER, 'p-a', entry.id, { status: 'accepted', origin: 'researcher' });
+      // Seed an evidence item, dimension and ingestion job directly.
+      const now = new Date().toISOString();
+      db.prepare(
+        "INSERT INTO evidence_item (id, entryId, dimensionId, text, itemKind, confidence, reviewStatus, provenance, createdAt, updatedAt) VALUES ('ev-1', ?, 'findings', 't', 'stated', 'supported', 'accepted', '{}', ?, ?)",
+      ).run(entry.id, now, now);
+      db.prepare(
+        "INSERT INTO evidence_dimension (entryId, dimensionId, state) VALUES (?, 'findings', 'found')",
+      ).run(entry.id);
+      db.prepare(
+        "INSERT INTO ingestion_job (id, entryId, userId, status, stage, stageDone, createdAt, updatedAt) VALUES ('job-1', ?, ?, 'queued', 'ingesting', '[]', ?, ?)",
+      ).run(entry.id, USER, now, now);
+
+      expect(blobs.keys().length).toBeGreaterThan(0);
+
+      expect(await s.deleteEntry(USER, entry.id)).toBe(true);
+
+      expect(await s.get(USER, entry.id)).toBeNull();
+      expect(await s.getPaperText(USER, entry.id, 1)).toBeNull();
+      expect(await s.getInclusion(USER, 'p-a', entry.id)).toBeNull();
+      expect(blobs.keys()).toEqual([]);
+      const count = (table: string) =>
+        (db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE entryId = ?`).get(entry.id) as { n: number }).n;
+      expect(count('evidence_item')).toBe(0);
+      expect(count('evidence_dimension')).toBe(0);
+      expect(count('ingestion_job')).toBe(0);
+    });
+
+    it('returns false for a missing or foreign entry and changes nothing', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      expect(await store.deleteEntry(USER, 'no-such-entry')).toBe(false);
+      expect(await store.deleteEntry(OTHER, entry.id)).toBe(false);
+      expect(await store.get(USER, entry.id)).not.toBeNull();
+    });
+
+    it('leaves the entry listed when the blob delete fails, and a retry completes it', async () => {
+      let failBlob = true;
+      const base = memoryBlobStore();
+      const flaky = {
+        ...base,
+        async deletePrefix(prefix: string) {
+          if (failBlob) throw new Error('blob store down');
+          return base.deletePrefix(prefix);
+        },
+      };
+      const s = createLibraryStore(sql, flaky);
+      const entry = await s.create(USER, 'free', { origin: 'researcher' });
+      await s.putOriginal(USER, entry.id, new Uint8Array([0x25, 0x50, 0x44, 0x46, 1]), 'application/pdf');
+
+      await expect(s.deleteEntry(USER, entry.id)).rejects.toThrow();
+      expect(await s.get(USER, entry.id)).not.toBeNull(); // still listed
+
+      failBlob = false;
+      expect(await s.deleteEntry(USER, entry.id)).toBe(true);
+      expect(await s.get(USER, entry.id)).toBeNull();
+    });
+  });
+
+  describe('project deletion cascade', () => {
+    it('inclusionRemovalStatements clears only that project’s inclusions, keeping entries', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, 'p-a', entry.id, { status: 'accepted', origin: 'researcher' });
+      await store.include(USER, 'p-b', entry.id, { status: 'accepted', origin: 'researcher' });
+
+      await sql.batch(store.inclusionRemovalStatements(USER, 'p-a'));
+
+      expect(await store.getInclusion(USER, 'p-a', entry.id)).toBeNull();
+      expect(await store.getInclusion(USER, 'p-b', entry.id)).not.toBeNull();
+      expect(await store.get(USER, entry.id)).not.toBeNull(); // the entry survives
+    });
+
+    it('a non-owner statement removes nothing', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, 'p-a', entry.id, { status: 'accepted', origin: 'researcher' });
+      await sql.batch(store.inclusionRemovalStatements(OTHER, 'p-a'));
+      expect(await store.getInclusion(USER, 'p-a', entry.id)).not.toBeNull();
+    });
+
+    it('wired into project-store.remove: deleting a project clears its inclusions but keeps the entry', async () => {
+      const projects = createProjectStore(sql, undefined, {
+        removalStatements: (userId, id) => store.inclusionRemovalStatements(userId, id),
+      });
+      const project = await projects.create(USER, { title: 'Lit review' });
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.include(USER, project.id, entry.id, { status: 'accepted', origin: 'researcher' });
+
+      expect(await projects.remove(USER, project.id)).toBe(true);
+
+      expect(await projects.get(USER, project.id)).toBeNull();
+      expect(await store.getInclusion(USER, project.id, entry.id)).toBeNull();
+      expect(await store.get(USER, entry.id)).not.toBeNull();
     });
   });
 });
