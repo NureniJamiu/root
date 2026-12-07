@@ -1,0 +1,18 @@
+{
+  "name": "Commit on task completion",
+  "description": "Makes an atomic git commit when spec tasks reach completed. To keep commits clean during parallel execution, the orchestrator invokes the commit at wave boundaries (after a batch of concurrently-dispatched tasks has all completed), not on every individual status write. In sequential stretches this is effectively one commit per task. Stages only src/, migrations/, e2e/, tailwind.config.ts and .kiro/specs/ — never a blind add -A — so unrelated untracked trees and other in-flight work stay out of the commit.",
+  "trigger": {
+    "event": "task.status.changed",
+    "to": "completed"
+  },
+  "action": {
+    "type": "shell",
+    "command": ".kiro/hooks/commit-task.sh",
+    "argsTemplate": ["${commitMessage}"]
+  },
+  "notes": [
+    "Message convention: Conventional Commits, e.g. 'feat(library): declare Library_Store tables (task 3.1)'.",
+    "The script is a safe no-op when nothing is staged, so a wave with no file changes will not error.",
+    "No git pre-commit hook exists in this repo; the commit runs verification-free by default. Checkpoints (tasks 2, 5, 7, ...) run the full test suite and typecheck separately."
+  ]
+}
