@@ -91,7 +91,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - On Node (no R2 binding) store these keys in `library_blob`; on Workers use R2 through the same `BlobStore` interface (`put/get/delete/deletePrefix`)
     - _Requirements: 1.2, 1.11_
 
-  - [ ] 3.3 Create `createLibraryStore(sql, blobs)` in `src/lib/library-store.ts` with entries, originals, ownership and the Library_Limit
+  - [x] 3.3 Create `createLibraryStore(sql, blobs)` in `src/lib/library-store.ts` with entries, originals, ownership and the Library_Limit
     - Entry create/get/list/update scoped by `userId`; `get`/`owns` return `null` for both missing and foreign objects
     - `putOriginal(bytes, mime)` computes SHA-256, writes the blob first, then the row in one `sql.batch`; a failed blob write leaves no partial Original_File; `readOriginal` returns bytes and stored media type
     - Library_Limit config map (`free: 50`, `pro: 2000`) counting `contentState <> 'metadata-only'`; `canAddContent(userId, plan)` returns the limit number for refusals
