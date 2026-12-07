@@ -16,14 +16,16 @@ import {
   provenanceSchema,
 } from '../model';
 import type { NodeTypeId, RelationDefinition, RelationEndpoint } from '../model';
+import { extractedProvenance } from '../model/provenance';
 
 const ends = (e: RelationEndpoint): readonly NodeTypeId[] => (e === 'any' ? NODE_TYPE_IDS : [e]);
 
 describe('node-type registry', () => {
-  test('keeps the four pre-M0 type ids and adds the problem-framing family', () => {
+  test('keeps the four pre-M0 type ids and adds the problem-framing and evidence families', () => {
     expect(NODE_TYPE_IDS).toEqual([
       'topic', 'question', 'finding', 'conclusion',
       'problem', 'objective', 'research-question', 'hypothesis', 'variable',
+      'source', 'theme', 'interpretation',
     ]);
     for (const id of NODE_TYPE_IDS) expect(NODE_TYPES[id].id).toBe(id);
   });
@@ -77,6 +79,34 @@ describe('relation validity map', () => {
     expect(defaultRelation('objective', 'objective')).toBe('refines');
     expect(defaultRelation('finding', 'finding')).toBe('related-to');
     expect(defaultRelation('topic', 'question')).toBe('related-to');
+  });
+
+  test('M1 evidence pairs default as D6 specifies, with source–theme falling back', () => {
+    expect(defaultRelation('interpretation', 'finding')).toBe('derived-from');
+    expect(defaultRelation('finding', 'interpretation')).toBe('derived-from');
+    expect(defaultRelation('finding', 'source')).toBe('extracted-from');
+    expect(defaultRelation('variable', 'source')).toBe('extracted-from');
+    expect(defaultRelation('finding', 'theme')).toBe('supports');
+    expect(defaultRelation('interpretation', 'theme')).toBe('supports');
+    expect(defaultRelation('interpretation', 'conclusion')).toBe('supports');
+    expect(defaultRelation('theme', 'objective')).toBe('addresses');
+    expect(defaultRelation('source', 'objective')).toBe('addresses');
+    expect(defaultRelation('source', 'research-question')).toBe('addresses');
+    // source–theme carries supports, contradicts and notes-limitation but none is default.
+    expect(defaultRelation('source', 'theme')).toBe('related-to');
+    expect(defaultRelation('theme', 'source')).toBe('related-to');
+  });
+
+  test('M1 relations fit their listed pairs and only those', () => {
+    expect(isRelationAllowed('notes-limitation', 'source', 'finding')).toBe(true);
+    expect(isRelationAllowed('notes-limitation', 'source', 'theme')).toBe(true);
+    expect(isRelationAllowed('notes-limitation', 'finding', 'theme')).toBe(false);
+    expect(isRelationAllowed('derived-from', 'interpretation', 'finding')).toBe(true);
+    expect(isRelationAllowed('derived-from', 'finding', 'interpretation')).toBe(true);
+    expect(isRelationAllowed('extracted-from', 'finding', 'source')).toBe(true);
+    expect(isRelationAllowed('extracted-from', 'variable', 'source')).toBe(true);
+    expect(isRelationAllowed('supports', 'source', 'theme')).toBe(true);
+    expect(isRelationAllowed('contradicts', 'source', 'theme')).toBe(true);
   });
 
   test('related-to fits every pair; typed relations fit only their pairs', () => {
@@ -137,5 +167,63 @@ describe('provenance', () => {
       }).success,
     ).toBe(false);
     expect(provenanceSchema.safeParse({ origin: 'researcher' }).success).toBe(false);
+  });
+});
+
+describe('extracted provenance', () => {
+  const anchor = {
+    libraryEntryId: '00000000-0000-4000-8000-000000000001',
+    version: 1,
+    page: 3,
+    start: 0,
+    end: 12,
+    quote: 'a passage',
+  };
+  const researcher = { origin: 'extracted', anchor, extractor: { by: 'researcher' }, edited: false };
+  const ai = {
+    origin: 'extracted',
+    anchor,
+    extractor: {
+      by: 'ai',
+      ai: { feature: 'ai.extract', model: 'Claude Sonnet', acceptedAt: '2026-11-25T10:00:00.000Z' },
+    },
+    edited: false,
+  };
+
+  test('accepts a researcher extractor and an AI extractor with every value', () => {
+    expect(provenanceSchema.safeParse(researcher).success).toBe(true);
+    expect(provenanceSchema.safeParse(ai).success).toBe(true);
+  });
+
+  test('rejects a missing anchor (10.1)', () => {
+    const { anchor: _drop, ...noAnchor } = researcher;
+    expect(provenanceSchema.safeParse(noAnchor).success).toBe(false);
+  });
+
+  test('rejects an AI extractor missing the feature id, model label or acceptance time (10.2)', () => {
+    const { feature: _f, ...noFeature } = ai.extractor.ai;
+    expect(provenanceSchema.safeParse({ ...ai, extractor: { by: 'ai', ai: noFeature } }).success).toBe(false);
+    const { model: _m, ...noModel } = ai.extractor.ai;
+    expect(provenanceSchema.safeParse({ ...ai, extractor: { by: 'ai', ai: noModel } }).success).toBe(false);
+    const { acceptedAt: _a, ...noAcceptedAt } = ai.extractor.ai;
+    expect(provenanceSchema.safeParse({ ...ai, extractor: { by: 'ai', ai: noAcceptedAt } }).success).toBe(false);
+  });
+
+  test('rejects an unknown AI feature id (10.2)', () => {
+    const bad = { ...ai, extractor: { by: 'ai', ai: { ...ai.extractor.ai, feature: 'ai.not-a-feature' } } };
+    expect(provenanceSchema.safeParse(bad).success).toBe(false);
+  });
+
+  test('the constructor builds a parseable value and copies its inputs', () => {
+    const built = extractedProvenance(anchor, {
+      by: 'ai',
+      ai: { feature: 'ai.extract', model: 'Claude Sonnet', acceptedAt: '2026-11-25T10:00:00.000Z' },
+    });
+    expect(provenanceSchema.safeParse(built).success).toBe(true);
+    expect(built).toEqual(ai);
+    if (built.origin === 'extracted' && built.extractor.by === 'ai') {
+      expect(built.extractor.ai).not.toBe(ai.extractor.ai);
+    }
+    expect(provenanceSchema.safeParse(extractedProvenance(anchor, { by: 'researcher' })).success).toBe(true);
   });
 });

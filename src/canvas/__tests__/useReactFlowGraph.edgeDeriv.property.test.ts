@@ -129,7 +129,7 @@ describe('deriveReactFlowGraph', () => {
     });
     const [a, b, c] = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b', '00000000-0000-4000-8000-00000000000c'];
     const canvas = {
-      id: '00000000-0000-4000-8000-000000000010', schemaVersion: 2 as const, title: '', updatedAt: ts,
+      id: '00000000-0000-4000-8000-000000000010', schemaVersion: 3 as const, title: '', updatedAt: ts,
       nodes: [node(a, 0), node(b, 500), node(c, 1000)],
       edges: [
         { id: '30000000-0000-4000-8000-000000000001', source: a, target: b, sourceSide: 'right' as const, targetSide: 'left' as const, sourcePinned: false, targetPinned: false, relationType: 'related-to' as const, provenance: { origin: 'researcher' as const, edited: false } },

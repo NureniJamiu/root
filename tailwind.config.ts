@@ -53,6 +53,7 @@ const config: Config = {
       question: { DEFAULT: tok('question'), fill: tok('question-fill') },
       conclusion: { DEFAULT: tok('conclusion'), fill: tok('conclusion-fill') },
       framing: tok('framing'),
+      evidence: tok('evidence'),
       accent: { DEFAULT: tok('accent'), strong: tok('accent-strong'), deep: tok('accent-deep') },
       'on-accent': tok('on-accent'),
       danger: {
@@ -99,6 +100,7 @@ const config: Config = {
         question: tok('question'),
         conclusion: tok('conclusion'),
         framing: tok('framing'),
+        evidence: tok('evidence'),
       },
       primary: {
         DEFAULT: tok('accent-strong'),

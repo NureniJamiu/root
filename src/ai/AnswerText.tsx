@@ -31,6 +31,7 @@ const TYPE_DOT: Record<TypeColorToken, string> = {
   question: 'bg-question',
   conclusion: 'bg-conclusion',
   framing: 'bg-framing',
+  evidence: 'bg-evidence',
 };
 
 const MARKER = /\[\[((?:idea|doc):[^\]]+)\]\]/g;

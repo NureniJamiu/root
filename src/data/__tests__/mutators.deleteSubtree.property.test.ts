@@ -52,7 +52,7 @@ describe('deleteSubtree semantics', () => {
       relationType: 'related-to' as const, provenance: { origin: 'researcher' as const, edited: false },
     });
     const c = {
-      id: crypto.randomUUID(), schemaVersion: 2 as const, title: '', updatedAt: ts,
+      id: crypto.randomUUID(), schemaVersion: 3 as const, title: '', updatedAt: ts,
       nodes: [node(ids.a), node(ids.b), node(ids.shared), node(ids.only)],
       edges: [edge(ids.a, ids.shared), edge(ids.b, ids.shared), edge(ids.a, ids.only)],
     };

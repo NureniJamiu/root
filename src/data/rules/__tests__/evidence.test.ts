@@ -31,7 +31,7 @@ function build(cards: string[], edges: string[]): { c: Canvas; id: (name: string
       relationType: 'related-to' as const, provenance: { origin: 'researcher' as const, edited: false },
     };
   });
-  return { c: { id: '20000000-0000-4000-8000-000000000000', schemaVersion: 2, title: '', nodes, edges: es, updatedAt: TS }, id };
+  return { c: { id: '20000000-0000-4000-8000-000000000000', schemaVersion: 3, title: '', nodes, edges: es, updatedAt: TS }, id };
 }
 
 const kinds = (c: Canvas, id: string): string[] => issuesFor(c, id).map((i) => i.ruleId);

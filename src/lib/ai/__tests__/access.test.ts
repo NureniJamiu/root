@@ -23,6 +23,20 @@ describe('plans', () => {
     expect(cheapestPlanFor('ai.draft')).toBe('pro');
     expect(cheapestPlanFor('ai.expand')).toBe('free');
   });
+
+  it('gates the M1 evidence features per plan', () => {
+    // ai.extract is on both plans (decisions D5, E9).
+    expect(planAllows('free', 'ai.extract')).toBe(true);
+    expect(planAllows('pro', 'ai.extract')).toBe(true);
+    expect(cheapestPlanFor('ai.extract')).toBe('free');
+    // ai.discover and ai.observe are Pro only, matching ai.research/ai.review.
+    expect(planAllows('free', 'ai.discover')).toBe(false);
+    expect(planAllows('pro', 'ai.discover')).toBe(true);
+    expect(cheapestPlanFor('ai.discover')).toBe('pro');
+    expect(planAllows('free', 'ai.observe')).toBe(false);
+    expect(planAllows('pro', 'ai.observe')).toBe(true);
+    expect(cheapestPlanFor('ai.observe')).toBe('pro');
+  });
 });
 
 describe('model access', () => {

@@ -32,6 +32,12 @@ export const FEATURES = [
   'ai.tidy',
   /** Look a question up on the web and suggest findings with their sources. */
   'ai.research',
+  /** Mine a library source for structured evidence, each item anchored to its passage. */
+  'ai.extract',
+  /** Find works in the scholarly registry that fit a project's topic and questions. */
+  'ai.discover',
+  /** Watch a project for gaps and suggest themes worth drawing out. */
+  'ai.observe',
   /** Write speaker notes for a walkthrough. */
   'ai.script',
   /** Caption card images and read the text in them. */
@@ -54,7 +60,7 @@ export interface PlanDefinition {
 export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
   free: {
     label: 'Free',
-    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.script', 'ai.describe'],
+    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.extract', 'ai.script', 'ai.describe'],
     monthlyActions: 30,
   },
   pro: {
@@ -66,11 +72,14 @@ export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
       'ai.ask',
       'ai.capture',
       'ai.tidy',
+      'ai.extract',
       'ai.script',
       'ai.describe',
       'ai.draft',
       'ai.review',
       'ai.research',
+      'ai.discover',
+      'ai.observe',
       'models.premium',
     ],
     monthlyActions: 1000,
@@ -100,6 +109,9 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   'ai.capture': 'Make ideas from text',
   'ai.tidy': 'Tidy suggestions',
   'ai.research': 'Research a question',
+  'ai.extract': 'Extract evidence',
+  'ai.discover': 'Discover literature',
+  'ai.observe': 'Observations',
   'ai.script': 'Walkthrough script',
   'ai.describe': 'Describe images',
   'models.premium': 'Premium models',

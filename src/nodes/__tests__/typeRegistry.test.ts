@@ -42,7 +42,15 @@ describe('node-type registry: every enabled type is complete', () => {
   it.each(ENABLED_NODE_TYPE_IDS)('%s declares only optional choice fields, all shown by the editor', (type) => {
     const shape = NODE_TYPES[type].fields.shape as Record<string, z.ZodTypeAny>;
     const shown = fieldChoices(type).map((f) => f.key);
-    expect(shown).toEqual(Object.keys(shape));
+    // The editor shows exactly the choice (enum) fields; a non-choice stored
+    // field such as `source.libraryEntryId` is set programmatically, not picked.
+    const choiceKeys = Object.entries(shape)
+      .filter(([, schema]) => {
+        const inner = schema instanceof z.ZodOptional ? (schema.unwrap() as z.ZodTypeAny) : schema;
+        return inner instanceof z.ZodEnum;
+      })
+      .map(([key]) => key);
+    expect(shown).toEqual(choiceKeys);
     for (const schema of Object.values(shape)) expect(schema.safeParse(undefined).success).toBe(true);
   });
 
@@ -55,7 +63,7 @@ describe('node-type registry: every enabled type is complete', () => {
     expect([...grouped].sort()).toEqual([...ENABLED_NODE_TYPE_IDS].sort());
     expect(new Set(grouped).size).toBe(grouped.length);
     expect(ENABLED_TYPES_BY_FAMILY[0]?.family).toBe('general');
-    expect(ENABLED_TYPES_BY_FAMILY.map((g) => g.label)).toEqual(['General', 'Problem framing']);
+    expect(ENABLED_TYPES_BY_FAMILY.map((g) => g.label)).toEqual(['General', 'Problem framing', 'Evidence']);
   });
 
   it('familyTypes lists the types of the same family, in picker order', () => {

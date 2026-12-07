@@ -16,7 +16,7 @@ const AI = aiProvenance({ feature: 'ai.map', model: 'Test model', acceptedAt: '2
 describe('mutators stamp provenance', () => {
   test('addNode: the researcher, empty fields', () => {
     const c = addNode(emptyCanvas(), { position: { x: 0, y: 0 } });
-    expect(c.schemaVersion).toBe(2);
+    expect(c.schemaVersion).toBe(3);
     expect(c.nodes[0]).toMatchObject({ fields: {}, provenance: RESEARCHER });
   });
 

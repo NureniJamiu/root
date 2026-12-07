@@ -25,6 +25,9 @@ export const ENABLED_NODE_TYPE_IDS = [
   'research-question',
   'hypothesis',
   'variable',
+  'source',
+  'theme',
+  'interpretation',
 ] as const satisfies readonly [NodeTypeId, ...NodeTypeId[]];
 
 /** Relations an edge may carry: the whole validity map, in map order. */

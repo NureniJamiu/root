@@ -55,6 +55,10 @@ export const RELATIONS = {
       { subject: 'objective', object: 'problem', default: true },
       { subject: 'research-question', object: 'objective', default: true },
       { subject: 'hypothesis', object: 'research-question', default: true },
+      { subject: 'theme', object: 'objective', default: true },
+      { subject: 'theme', object: 'research-question', default: true },
+      { subject: 'source', object: 'objective', default: true },
+      { subject: 'source', object: 'research-question', default: true },
     ],
   },
   refines: {
@@ -88,6 +92,10 @@ export const RELATIONS = {
     pairs: [
       { subject: 'finding', object: 'conclusion', default: true },
       { subject: 'finding', object: 'hypothesis', default: true },
+      { subject: 'finding', object: 'theme', default: true },
+      { subject: 'interpretation', object: 'theme', default: true },
+      { subject: 'interpretation', object: 'conclusion', default: true },
+      { subject: 'source', object: 'theme' },
     ],
   },
   contradicts: {
@@ -97,6 +105,30 @@ export const RELATIONS = {
       { subject: 'finding', object: 'conclusion' },
       { subject: 'finding', object: 'hypothesis' },
       { subject: 'finding', object: 'finding', symmetric: true },
+      { subject: 'finding', object: 'theme' },
+      { subject: 'interpretation', object: 'theme' },
+      { subject: 'source', object: 'theme' },
+    ],
+  },
+  'notes-limitation': {
+    id: 'notes-limitation',
+    label: { forward: 'notes a limitation of', reverse: 'limitation noted by' },
+    pairs: [
+      { subject: 'source', object: 'finding' },
+      { subject: 'source', object: 'theme' },
+    ],
+  },
+  'derived-from': {
+    id: 'derived-from',
+    label: { forward: 'derived from', reverse: 'basis for' },
+    pairs: [{ subject: 'interpretation', object: 'finding', default: true }],
+  },
+  'extracted-from': {
+    id: 'extracted-from',
+    label: { forward: 'extracted from', reverse: 'source of' },
+    pairs: [
+      { subject: 'finding', object: 'source', default: true },
+      { subject: 'variable', object: 'source', default: true },
     ],
   },
 } as const satisfies Record<string, RelationDefinition>;

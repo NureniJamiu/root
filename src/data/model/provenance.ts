@@ -1,10 +1,10 @@
 /**
  * Provenance: where a node or edge came from (M0 plan D6, principle 0.1).
  *
- * Required on every node and edge. The union is discriminated on `origin`, so
- * later milestones add a basis (M1: `extracted`, with a passage anchor) as one
- * new member. The mutators stamp provenance through the constructors below;
- * feature code never builds it by hand.
+ * Required on every node and edge. The union is discriminated on `origin`. M1
+ * adds the `extracted` member, which pins an item or card to a passage anchor
+ * and records who performed the extraction. The mutators stamp provenance
+ * through the constructors below; feature code never builds it by hand.
  *
  * In M0 provenance is asserted by the client. The server checks its shape but
  * cannot verify it (server-side stamping arrives with M5).
@@ -14,6 +14,8 @@ import { z } from 'zod';
 
 import { FEATURES } from '../../lib/ai/plans';
 import type { AiFeature } from '../../lib/ai/plans';
+import { passageAnchorSchema } from '../anchor';
+import type { PassageAnchor } from '../anchor';
 import { PROVENANCE_MODEL_MAX } from '../limits';
 
 const AI_FEATURES: readonly string[] = FEATURES.filter((f) => f.startsWith('ai.'));
@@ -37,6 +39,19 @@ export const aiOriginSchema = z.object({
  */
 const edited = z.boolean();
 
+/**
+ * Who performed an extraction: the researcher by hand, or an AI feature. When
+ * AI, the same `aiOriginSchema` carries the feature id (checked against
+ * `FEATURES`), the model label and the acceptance time, so the discriminated
+ * union rejects an AI extractor that lacks a value it requires (10.2).
+ */
+export const extractorSchema = z.discriminatedUnion('by', [
+  z.object({ by: z.literal('researcher') }),
+  z.object({ by: z.literal('ai'), ai: aiOriginSchema }),
+]);
+
+export type Extractor = z.infer<typeof extractorSchema>;
+
 export const provenanceSchema = z.discriminatedUnion('origin', [
   /** Made by the researcher in the app. */
   z.object({ origin: z.literal('researcher'), edited }),
@@ -46,6 +61,18 @@ export const provenanceSchema = z.discriminatedUnion('origin', [
   z.object({ origin: z.literal('import'), edited }),
   /** Saved before provenance was recorded; who made it is not known. */
   z.object({ origin: z.literal('unrecorded'), edited }),
+  /**
+   * Taken from a Library_Entry: an item or card pinned to the exact passage it
+   * came from (M1 plan D for provenance). Carries a required Passage_Anchor and
+   * the extractor (the researcher, or an AI feature with its model and
+   * acceptance time).
+   */
+  z.object({
+    origin: z.literal('extracted'),
+    anchor: passageAnchorSchema,
+    extractor: extractorSchema,
+    edited,
+  }),
 ]);
 
 export type Provenance = z.infer<typeof provenanceSchema>;
@@ -62,6 +89,13 @@ export function unrecordedProvenance(): Provenance {
 
 export function aiProvenance(ai: AiOrigin): Provenance {
   return { origin: 'ai', ai: { ...ai }, edited: false };
+}
+
+/** Provenance for an item or card taken from a Library_Entry passage. */
+export function extractedProvenance(anchor: PassageAnchor, extractor: Extractor): Provenance {
+  const copied: Extractor =
+    extractor.by === 'ai' ? { by: 'ai', ai: { ...extractor.ai } } : { by: 'researcher' };
+  return { origin: 'extracted', anchor: { ...anchor }, extractor: copied, edited: false };
 }
 
 /** The provenance after a researcher edit: AI items become `edited`, others are unchanged. */

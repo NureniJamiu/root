@@ -55,7 +55,7 @@ function makeEdge(source: UUID, target: UUID, overrides: Partial<Edge> = {}): Ed
 }
 
 function makeCanvas(nodes: Node[], edges: Edge[] = []): Canvas {
-  return { id: CANVAS_ID, schemaVersion: 2, title: '', nodes, edges, updatedAt: TIMESTAMP };
+  return { id: CANVAS_ID, schemaVersion: 3, title: '', nodes, edges, updatedAt: TIMESTAMP };
 }
 
 function messages(result: ReturnType<typeof canvasSchema.safeParse>): string[] {

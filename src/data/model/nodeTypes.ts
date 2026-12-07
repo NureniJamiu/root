@@ -21,6 +21,7 @@ import type { StageId } from './stages';
 export const NODE_FAMILIES = {
   general: { label: 'General' },
   framing: { label: 'Problem framing' },
+  evidence: { label: 'Evidence' },
 } as const satisfies Record<string, { readonly label: string }>;
 
 export type NodeFamilyId = keyof typeof NODE_FAMILIES;
@@ -142,6 +143,38 @@ export const NODE_TYPES = {
     }),
     aiGuide: 'a characteristic the study measures, manipulates or controls',
     ai: FRAMING_AI,
+  },
+
+  /* ----- Evidence (M1) --------------------------------------------------- */
+  source: {
+    id: 'source',
+    label: 'Source',
+    family: 'evidence',
+    stages: ['literature'],
+    // Points at the Library_Entry the card stands for; unset until linked.
+    fields: z.object({
+      libraryEntryId: z.string().uuid().optional(),
+    }),
+    aiGuide: 'a scholarly work from the library that evidence is drawn from',
+    ai: [],
+  },
+  theme: {
+    id: 'theme',
+    label: 'Theme',
+    family: 'evidence',
+    stages: ['literature', 'framework'],
+    fields: noFields,
+    aiGuide: 'a recurring pattern or idea observed across the evidence',
+    ai: ['ai.observe'],
+  },
+  interpretation: {
+    id: 'interpretation',
+    label: 'Interpretation',
+    family: 'evidence',
+    stages: ['literature'],
+    fields: noFields,
+    aiGuide: 'a reading of what findings mean, derived from the findings it rests on',
+    ai: [],
   },
 } as const satisfies Record<string, NodeTypeDefinition>;
 

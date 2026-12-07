@@ -173,7 +173,7 @@ describe('schema v2', () => {
   });
 
   test('rejects an unknown schema version instead of guessing', () => {
-    expect(canvasSchema.safeParse({ ...valid, schemaVersion: 3 }).success).toBe(false);
+    expect(canvasSchema.safeParse({ ...valid, schemaVersion: 4 }).success).toBe(false);
   });
 
   test('keeps the workspace', () => {

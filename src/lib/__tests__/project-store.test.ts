@@ -80,13 +80,13 @@ describe('project store', () => {
     expect(loaded.canvas.nodes.every((n) => !('parentId' in n))).toBe(true);
   });
 
-  it('reads a stored v1 canvas back as v2, with nothing inferred', async () => {
+  it('reads a stored v1 canvas back as the current version, with nothing inferred', async () => {
     let canvas = addNode(emptyCanvas(), { position: { x: 0, y: 0 } });
     canvas = addChild(canvas, canvas.nodes[0]!.id, { position: { x: 400, y: 0 } });
     const project = await store.create(USER, { canvas });
     db.prepare('UPDATE project SET canvas = ? WHERE id = ?').run(JSON.stringify(toV1(canvas)), project.id);
     const loaded = (await store.get(USER, project.id))!.canvas;
-    expect(loaded.schemaVersion).toBe(2);
+    expect(loaded.schemaVersion).toBe(3);
     expect(loaded.nodes.map((n) => n.provenance.origin)).toEqual(['unrecorded', 'unrecorded']);
     expect(loaded.edges[0]).toMatchObject({ relationType: 'related-to', provenance: { origin: 'unrecorded' } });
   });
@@ -98,7 +98,7 @@ describe('project store', () => {
       return canvas;
     };
 
-    it('refuses (409 stale-schema) a canvas without schemaVersion 2 once the stored one is v2', async () => {
+    it('refuses (409 stale-schema) an older canvas once the stored one is the current version', async () => {
       const canvas = v2Canvas();
       const project = await store.create(USER, { canvas });
       const stale = { ...toV1(canvas), title: 'Saved by an old tab' };
@@ -111,26 +111,26 @@ describe('project store', () => {
       expect(kept.edges[0]!.provenance.origin).toBe('researcher');
     });
 
-    it('still accepts a v2 save, and a title-only save, over a v2 canvas', async () => {
+    it('still accepts a same-version save, and a title-only save, over the stored canvas', async () => {
       const canvas = v2Canvas();
       const project = await store.create(USER, { canvas });
       expect(await store.update(USER, project.id, { canvas: { ...canvas, title: 'Renamed' } })).not.toBeNull();
       expect(await store.update(USER, project.id, { title: 'Renamed again' })).not.toBeNull();
     });
 
-    it('accepts a v1 save over a stored v1 canvas and stores it as v2', async () => {
+    it('accepts a v1 save over a stored v1 canvas and stores it at the current version', async () => {
       const canvas = v2Canvas();
       const project = await store.create(USER, { canvas });
       db.prepare('UPDATE project SET canvas = ? WHERE id = ?').run(JSON.stringify(toV1(canvas)), project.id);
       expect(await store.update(USER, project.id, { canvas: toV1(canvas) })).not.toBeNull();
       const raw = db.prepare('SELECT canvas FROM project WHERE id = ?').get(project.id) as { canvas: string };
-      expect(JSON.parse(raw.canvas)).toMatchObject({ schemaVersion: 2 });
+      expect(JSON.parse(raw.canvas)).toMatchObject({ schemaVersion: 3 });
     });
 
-    it('creates new projects as v2', async () => {
+    it('creates new projects at the current version', async () => {
       const project = await store.create(USER, { title: 'Blank' });
       const raw = db.prepare('SELECT canvas FROM project WHERE id = ?').get(project.id) as { canvas: string };
-      expect(JSON.parse(raw.canvas)).toMatchObject({ schemaVersion: 2 });
+      expect(JSON.parse(raw.canvas)).toMatchObject({ schemaVersion: 3 });
     });
   });
 

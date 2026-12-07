@@ -36,7 +36,10 @@ import {
   type NodePatch,
 } from '../mutators';
 import type { AiFeature } from '../../lib/ai/plans';
+import type { PassageAnchor } from '../anchor';
 import { INTAKE_ANSWERS, RELATION_IDS, STAGE_IDS } from '../model';
+import { extractedProvenance } from '../model/provenance';
+import type { Extractor } from '../model/provenance';
 import type { Provenance, Workspace } from '../model';
 import type {
   Canvas,
@@ -484,6 +487,136 @@ export function toV1(c: Canvas): Record<string, unknown> {
     edges: c.edges.map(({ relationType: _r, provenance: _p, ...edge }) => edge),
   };
 }
+
+/**
+ * The same canvas as it would have been stored under schema version 2 (M0):
+ * the full typed graph (node `fields`/`provenance`, edge
+ * `relationType`/`provenance`, workspace), but stamped `schemaVersion: 2` and
+ * carrying none of the version 3 additions — no `source.libraryEntryId`, no
+ * Extracted_Provenance and no connector `anchor`. The v2→v3 migration must
+ * leave every one of these fields untouched and only change the version, so
+ * this is the exact input shape Property 29 draws from.
+ */
+export function toV2(c: Canvas): Record<string, unknown> {
+  return { ...(c as Record<string, unknown>), schemaVersion: 2 };
+}
+
+/**
+ * A canvas serialised as a version 2 store would hold it. Built from
+ * `arbRichCanvas` (which exercises sources, image captions/text, hidden
+ * connectors, every pre-M1 provenance origin and the workspace) and stamped
+ * version 2. The underlying mutators and `arbRichCanvas` never introduce a
+ * `source.libraryEntryId`, Extracted_Provenance or a connector `anchor`, so
+ * every drawn canvas is a legitimate v2 canvas with no v3-only state.
+ */
+export const arbV2Canvas: fc.Arbitrary<Record<string, unknown>> = arbRichCanvas.map(toV2);
+
+/* -------------------------------------------------------------------------- */
+/* Version 3 canvases (M1)                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A Passage_Anchor with a non-empty quote and `0 <= start < end`, within the
+ * schema's limits. Resolution against a real Paper_Text is a separate rule, so
+ * the anchor only has to be structurally valid here (the schema does not check
+ * the offsets against any text).
+ */
+const arbPassageAnchor: fc.Arbitrary<PassageAnchor> = fc
+  .record({
+    libraryEntryId: fc.uuid(),
+    version: fc.integer({ min: 1, max: 9 }),
+    page: fc.integer({ min: 1, max: 400 }),
+    start: fc.integer({ min: 0, max: 5_000 }),
+    span: fc.integer({ min: 1, max: 200 }),
+    quote: fc.string({ minLength: 1, maxLength: 120 }),
+  })
+  .map(({ libraryEntryId, version, page, start, span, quote }): PassageAnchor => ({
+    libraryEntryId,
+    version,
+    page,
+    start,
+    end: start + span,
+    quote,
+  }));
+
+/** The extractor that stamped an item: the researcher, or an AI feature. */
+const arbExtractor: fc.Arbitrary<Extractor> = fc.oneof(
+  fc.constant<Extractor>({ by: 'researcher' }),
+  fc
+    .record({
+      feature: fc.constantFrom<AiFeature>('ai.extract', 'ai.observe', 'ai.discover'),
+      model: fc.string({ minLength: 1, maxLength: 30 }),
+    })
+    .map(({ feature, model }): Extractor => ({
+      by: 'ai',
+      ai: { feature, model, acceptedAt: TS },
+    })),
+);
+
+/** Extracted_Provenance pinning a card or connector to a library passage. */
+const arbExtractedProvenance: fc.Arbitrary<Provenance> = fc
+  .tuple(arbPassageAnchor, arbExtractor)
+  .map(([anchor, extractor]) => extractedProvenance(anchor, extractor));
+
+/** One of the three Evidence-family node types M1 adds. */
+const arbEvidenceType = fc.constantFrom<NodeType>('source', 'theme', 'interpretation');
+
+/**
+ * Per-node version-3 overlay: whether to retype the node to an Evidence type,
+ * whether to stamp it with Extracted_Provenance, and (for a `source`) a
+ * `libraryEntryId`. `undefined` leaves the node as its v2 self.
+ */
+const arbNodeV3 = fc.record({
+  evidenceType: fc.option(arbEvidenceType, { nil: undefined }),
+  extracted: fc.option(arbExtractedProvenance, { nil: undefined }),
+  libraryEntryId: fc.option(fc.uuid(), { nil: undefined }),
+});
+
+/** Per-edge version-3 overlay: an optional connector Passage_Anchor. */
+const arbEdgeV3 = fc.record({
+  anchor: fc.option(arbPassageAnchor, { nil: undefined }),
+});
+
+/**
+ * A schema-valid version 3 canvas that actually exercises the M1 additions:
+ * Evidence-family cards (`source`, `theme`, `interpretation`), `libraryEntryId`
+ * fields on source cards, Extracted_Provenance on cards, and connector
+ * Passage_Anchors. Built from `arbRichCanvas` (already a valid typed graph with
+ * sources, workspace and every pre-M1 provenance origin) so the structural
+ * invariants — unique ids, no dangling, self or duplicate connectors — still
+ * hold, and only additive v3 state is layered on. `migrateCanvas` is a no-op on
+ * a v3 canvas, so the version stays 3.
+ */
+export const arbV3Canvas: fc.Arbitrary<Canvas> = arbRichCanvas.chain((c) =>
+  fc
+    .record({
+      nodes: fc.array(arbNodeV3, { minLength: c.nodes.length, maxLength: c.nodes.length }),
+      edges: fc.array(arbEdgeV3, { minLength: c.edges.length, maxLength: c.edges.length }),
+    })
+    .map(({ nodes, edges }): Canvas => ({
+      ...c,
+      nodes: c.nodes.map((n, i) => {
+        const v3 = nodes[i]!;
+        const type = v3.evidenceType ?? n.type;
+        // Only `source` cards keep a `libraryEntryId`; every other type's
+        // schema drops unknown field keys, so leave their fields empty.
+        const fields =
+          type === 'source' && v3.libraryEntryId !== undefined
+            ? { libraryEntryId: v3.libraryEntryId }
+            : {};
+        return {
+          ...n,
+          type,
+          fields,
+          ...(v3.extracted ? { provenance: v3.extracted } : {}),
+        };
+      }),
+      edges: c.edges.map((e, i) => {
+        const v3 = edges[i]!;
+        return v3.anchor ? { ...e, anchor: v3.anchor } : e;
+      }),
+    })),
+);
 
 /* -------------------------------------------------------------------------- */
 /* Canvas-scoped arbitraries                                                  */
