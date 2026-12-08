@@ -16,11 +16,15 @@
  *
  * Schema version 2 (M0) adds the typed graph: each node carries its type's
  * `fields`, each edge a `relationType`, and both a required `provenance`.
- * Older canvases are migrated on parse, see `migrateCanvas`.
+ * Version 3 (M1) adds the Evidence node types, the evidence relations, the
+ * `source.libraryEntryId` field, Extracted_Provenance and an optional
+ * connector Passage_Anchor; all are additive, so a v2 canvas migrates by a
+ * version bump alone. Older canvases are migrated on parse, see `migrateCanvas`.
  */
 
 import { z } from 'zod';
 
+import { passageAnchorSchema } from './anchor';
 import {
   ENABLED_NODE_TYPE_IDS,
   ENABLED_RELATION_IDS,
@@ -47,7 +51,7 @@ import {
 /* -------------------------------------------------------------------------- */
 
 /** The current canvas schema version. Saved canvases without one are version 1. */
-export const CANVAS_SCHEMA_VERSION = 2;
+export const CANVAS_SCHEMA_VERSION = 3;
 
 /** The node types a canvas may hold today (see `model/enabled.ts`). */
 export const nodeTypeSchema = z.enum(ENABLED_NODE_TYPE_IDS);
@@ -159,6 +163,11 @@ export const edgeSchema = z.object({
   relationType: relationTypeSchema,
   /** Who drew the connector. */
   provenance: provenanceSchema,
+  /**
+   * The passage of a library entry the connector draws on, when it carries
+   * extracted evidence. Absent for connectors not pinned to a source.
+   */
+  anchor: passageAnchorSchema.optional(),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -252,7 +261,7 @@ function migrateV1ToV2(input: unknown): unknown {
   if (!Array.isArray(input.nodes) || !Array.isArray(input.edges)) return input;
   return {
     ...input,
-    schemaVersion: CANVAS_SCHEMA_VERSION,
+    schemaVersion: 2,
     nodes: input.nodes.map((n: unknown) =>
       isRecord(n) ? { ...n, fields: {}, provenance: unrecordedProvenance() } : n,
     ),
@@ -263,12 +272,25 @@ function migrateV1ToV2(input: unknown): unknown {
 }
 
 /**
+ * Turn a version 2 canvas into version 3. Only the version is stamped: v3 adds
+ * optional capabilities (the Evidence node types, the M1 relations, the
+ * `source.libraryEntryId` field, Extracted_Provenance and the connector
+ * Passage_Anchor), all of which are additive, so a migrated v2 canvas is
+ * byte-equal to the original except for `schemaVersion`. Anything that is not
+ * a version 2 canvas is returned untouched.
+ */
+export function migrateV2ToV3(input: unknown): unknown {
+  if (!isRecord(input) || canvasSchemaVersion(input) !== 2) return input;
+  return { ...input, schemaVersion: 3 };
+}
+
+/**
  * Bring a stored canvas of any version up to the current one:
- * legacy `parentId` canvas → version 1 → version 2. Idempotent, and it leaves
- * anything it does not recognise for the schema to reject.
+ * legacy `parentId` canvas → version 1 → version 2 → version 3. Idempotent,
+ * and it leaves anything it does not recognise for the schema to reject.
  */
 export function migrateCanvas(input: unknown): unknown {
-  return migrateV1ToV2(migrateLegacyCanvas(input));
+  return migrateV2ToV3(migrateV1ToV2(migrateLegacyCanvas(input)));
 }
 
 /* -------------------------------------------------------------------------- */

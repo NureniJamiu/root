@@ -45,6 +45,13 @@
 			}
 		}
 	],
+	// Drives the background ingestion runner (decision D1): every minute the
+	// Worker's scheduled() handler sweeps stalled jobs and drains the queue.
+	"triggers": {
+		"crons": [
+			"* * * * *"
+		]
+	},
 	"observability": {
 		"enabled": true
 	},

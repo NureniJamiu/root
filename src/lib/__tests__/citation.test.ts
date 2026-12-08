@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
+import { SOURCE_AUTHORS_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../../data';
 import type { Source } from '../../data';
-import { bibKey, bibtexEntry, formatReference, parseName, referenceText } from '../citation';
+import { bibKey, bibtexEntry, citationFromMetadata, formatReference, parseName, referenceText } from '../citation';
 
 const article: Source = {
   kind: 'article',
@@ -109,5 +110,91 @@ describe('BibTeX', () => {
       'author = {{World Health Organization}}',
     );
     expect(bibtexEntry({ kind: 'web', title: '50% & more' }, 'k')).toContain('title = {{50\\% \\& more}}');
+  });
+});
+
+describe('citationFromMetadata', () => {
+  test('copies the fields and infers article from volume/issue/pages', () => {
+    expect(
+      citationFromMetadata({
+        title: 'Sleep and memory',
+        authors: ['Matthew Walker', 'Stickgold, Robert'],
+        year: 2004,
+        container: 'Neuron',
+        doi: '10.1016/j.neuron.2004.08.031',
+        url: 'https://doi.org/10.1016/j.neuron.2004.08.031',
+        volume: '44',
+        issue: '1',
+        pages: '121-133',
+      }),
+    ).toEqual({
+      kind: 'article',
+      title: 'Sleep and memory',
+      authors: ['Matthew Walker', 'Stickgold, Robert'],
+      published: '2004',
+      container: 'Neuron',
+      doi: '10.1016/j.neuron.2004.08.031',
+      url: 'https://doi.org/10.1016/j.neuron.2004.08.031',
+    });
+  });
+
+  test('a bare container with no article signal is a book', () => {
+    expect(citationFromMetadata({ title: 'Why We Sleep', container: 'Scribner', year: 2017 })).toEqual({
+      kind: 'book',
+      title: 'Why We Sleep',
+      published: '2017',
+      container: 'Scribner',
+    });
+  });
+
+  test('no container is other, and absent fields are omitted', () => {
+    expect(citationFromMetadata({ title: 'A note' })).toEqual({ kind: 'other', title: 'A note' });
+    expect(citationFromMetadata({})).toEqual({ kind: 'other' });
+  });
+
+  test('keeps date precision and reads a string year or a full date', () => {
+    expect(citationFromMetadata({ date: '2024-03' }).published).toBe('2024-03');
+    expect(citationFromMetadata({ date: '2024-03-18' }).published).toBe('2024-03-18');
+    expect(citationFromMetadata({ year: '2020' }).published).toBe('2020');
+    expect(citationFromMetadata({ year: 'not a year' }).published).toBeUndefined();
+  });
+
+  test('a kind/type hint wins over the signal inference', () => {
+    expect(citationFromMetadata({ container: 'Some Press', pages: '1-9', type: 'book-chapter' }).kind).toBe('book');
+    expect(citationFromMetadata({ container: 'A Journal', kind: 'journal-article' }).kind).toBe('article');
+  });
+
+  test('caps text at 500 chars and keeps the first 30 authors', () => {
+    const long = 'x'.repeat(SOURCE_TEXT_MAX + 50);
+    const authors = Array.from({ length: SOURCE_AUTHORS_MAX + 5 }, (_, i) => `Author ${i}`);
+    const out = citationFromMetadata({ title: long, container: long, doi: long, authors });
+    expect(out.title).toHaveLength(SOURCE_TEXT_MAX);
+    expect(out.container).toHaveLength(SOURCE_TEXT_MAX);
+    expect(out.doi).toHaveLength(SOURCE_TEXT_MAX);
+    expect(out.authors).toHaveLength(SOURCE_AUTHORS_MAX);
+    expect(out.authors?.[0]).toBe('Author 0');
+  });
+
+  test('drops an over-long or non-http(s) URL', () => {
+    expect(citationFromMetadata({ url: `https://e.com/${'a'.repeat(SOURCE_URL_MAX)}` }).url).toBeUndefined();
+    expect(citationFromMetadata({ url: 'ftp://files.example/paper.pdf' }).url).toBeUndefined();
+    expect(citationFromMetadata({ url: 'https://example.com/p' }).url).toBe('https://example.com/p');
+  });
+
+  test('never mutates the input', () => {
+    const meta = { title: 'T', authors: ['A'], year: 2000 };
+    const snapshot = JSON.parse(JSON.stringify(meta));
+    citationFromMetadata(meta);
+    expect(meta).toEqual(snapshot);
+  });
+
+  test('the derived record round-trips through the existing formatters', () => {
+    const source: Source = citationFromMetadata({
+      title: 'Sleep',
+      authors: ['Matthew Walker'],
+      year: 2017,
+      container: 'Scribner',
+    });
+    expect(referenceText(source, 'apa')).toContain('Walker, M. (2017).');
   });
 });

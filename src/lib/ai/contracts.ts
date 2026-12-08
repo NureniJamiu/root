@@ -8,12 +8,28 @@
 
 import { z } from 'zod';
 
+import { passageAnchorSchema } from '../../data/anchor';
+import type { PassageAnchor } from '../../data/anchor';
 import { nodeTypeSchema } from '../../data/schema';
 import { NODE_TITLE_MAX } from '../../data/limits';
 import type { EnabledNodeTypeId } from '../../data/model/enabled';
 import { relationIdSchema } from '../../data/model/relations';
 import type { RelationId } from '../../data/model/relations';
 import type { RuleId } from '../../data/model/rules';
+import {
+  DIMENSION_REASON_MAX,
+  confidenceSchema,
+  dimensionIdSchema,
+  dimensionStateSchema,
+  itemKindSchema,
+} from '../evidence-record';
+import type {
+  DimensionId,
+  DimensionState,
+  EvidenceItem,
+  EvidenceRecord,
+} from '../evidence-record';
+import type { LibraryEntry, ProjectInclusion } from '../library-store';
 import { typesFor } from './vocabulary';
 import type { AiModel, AiProvider, KeyedProvider } from './models';
 import type { AiFeature, Feature, Plan } from './plans';
@@ -134,6 +150,24 @@ export const researchRequestSchema = z.object({
 });
 export type ResearchRequest = z.infer<typeof researchRequestSchema>;
 
+/** Extract structured evidence from one Library_Entry's highest Paper_Text version (`ai.extract`). */
+export const extractRequestSchema = z.object({
+  entryId: z.string().uuid(),
+});
+export type ExtractRequest = z.infer<typeof extractRequestSchema>;
+
+/** Discover candidate works from the Scholarly_Registry for a project (`ai.discover`). */
+export const discoverRequestSchema = z.object({
+  projectId: z.string().uuid(),
+});
+export type DiscoverRequest = z.infer<typeof discoverRequestSchema>;
+
+/** Propose cross-paper observations and optional themes/connectors for a project (`ai.observe`). */
+export const observeRequestSchema = z.object({
+  projectId: z.string().uuid(),
+});
+export type ObserveRequest = z.infer<typeof observeRequestSchema>;
+
 /** Most ideas one walkthrough script covers. */
 export const SCRIPT_STEPS_MAX = 80;
 
@@ -207,6 +241,10 @@ export const ideaSuggestionSchema = z.object({
   type: nodeTypeSchema,
   parent: z.string().nullable(),
   relation: relationIdSchema.nullable(),
+  /** For a proposed Source_Card: the Library_Entry it represents (Requirement 18.10). */
+  libraryEntryId: z.string().uuid().optional(),
+  /** For a proposed Evidence_Relation connector: the Passage_Anchor backing it (Requirement 18.10). */
+  anchor: passageAnchorSchema.optional(),
 });
 export type IdeaSuggestion = z.infer<typeof ideaSuggestionSchema>;
 
@@ -303,6 +341,113 @@ export const describeOutputSchema = z.object({
   images: z.array(z.object({ ref: z.string(), caption: z.string(), text: z.string() })),
 });
 
+/**
+ * Passage_Anchor slice proposed by `ai.extract`. `libraryEntryId` is omitted
+ * because extraction runs on exactly one Library_Entry per request and draws
+ * every anchor from that entry's Paper_Text (Requirement 11.13).
+ */
+export const extractAnchorSchema = passageAnchorSchema.omit({ libraryEntryId: true });
+export type ExtractAnchor = z.infer<typeof extractAnchorSchema>;
+
+/** One Evidence_Item proposed by `ai.extract` (Requirements 11.1, 11.5). */
+export const extractItemSchema = z.object({
+  /** Optional local key (e.g. "s1") so interpretation items in the same run can name this item in `derivesFrom`. */
+  key: z.string().trim().min(1).max(40).optional(),
+  text: z.string().trim().min(1),
+  itemKind: itemKindSchema,
+  confidence: confidenceSchema,
+  /** Only meaningful for the `variables` Dimension. */
+  variableRole: z.string().trim().min(1).max(200).optional(),
+  /** For an `interpretation` item: ids or local keys of the `stated` items it derives from. */
+  derivesFrom: z.array(z.string().trim().min(1)).optional(),
+  anchor: extractAnchorSchema,
+});
+export type ExtractItem = z.infer<typeof extractItemSchema>;
+
+/** Per-dimension result proposed by `ai.extract` (Requirements 11.1, 11.4, 11.5). */
+export const extractDimensionOutputSchema = z.object({
+  dimensionId: dimensionIdSchema,
+  state: dimensionStateSchema.optional(),
+  reason: z.string().max(DIMENSION_REASON_MAX).optional(),
+  items: z.array(extractItemSchema).optional(),
+});
+export type ExtractDimensionOutput = z.infer<typeof extractDimensionOutputSchema>;
+
+/** Structured output of `ai.extract`: per-dimension states and anchored items. */
+export const extractOutputSchema = z.object({
+  dimensions: z.array(extractDimensionOutputSchema),
+});
+export type ExtractOutput = z.infer<typeof extractOutputSchema>;
+
+/** Most works `ai.discover` may propose in one request (Requirement 15.1). */
+export const DISCOVER_WORKS_MAX = 10;
+/** Maximum length of the plain-text reason recorded with a discovered work (Requirement 15.2). */
+export const DISCOVER_REASON_MAX = 500;
+
+/**
+ * One work proposed by `ai.discover`, referencing a numbered result ("W1")
+ * from the Scholarly_Registry response for this request, with a plain-text
+ * reason (≤500 chars) naming at least one project card used in the query
+ * (Requirements 15.2, 15.3).
+ */
+export const discoverProposalSchema = z.object({
+  /** Ref to a work from the Scholarly_Registry response (e.g. "W1"). */
+  ref: z.string().trim().min(1).max(40),
+  /** Plain-text reason (≤500 chars) naming at least one topic/problem/objective/research-question card used. */
+  reason: z.string().trim().min(1).max(DISCOVER_REASON_MAX),
+  /** Optional refs to the project cards ("I1", …) used to justify this work. */
+  cardRefs: z.array(z.string().trim().min(1).max(40)).optional(),
+});
+export type DiscoverProposal = z.infer<typeof discoverProposalSchema>;
+
+/** Structured output of `ai.discover`: up to 10 proposed works from the registry response. */
+export const discoverOutputSchema = z.object({
+  works: z.array(discoverProposalSchema).max(DISCOVER_WORKS_MAX),
+});
+export type DiscoverOutput = z.infer<typeof discoverOutputSchema>;
+
+/** One optional Theme_Card proposed by `ai.observe` (Requirement 17.7). */
+export const observeThemeProposalSchema = z.object({
+  /** Local key (e.g. "t1") so proposed connectors in the same observation can target this theme. */
+  key: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(NODE_TITLE_MAX),
+  body: z.string().max(PROMPT_BODY_MAX).optional(),
+});
+export type ObserveThemeProposal = z.infer<typeof observeThemeProposalSchema>;
+
+/**
+ * One optional connector proposed by `ai.observe` (Requirement 17.7).
+ * Endpoints may name an existing canvas card (id/ref) or a proposed theme's `key`.
+ */
+export const observeConnectorProposalSchema = z.object({
+  source: z.string().trim().min(1).max(80),
+  target: z.string().trim().min(1).max(80),
+  relation: relationIdSchema.nullable().optional(),
+  /** Passage_Anchor backing an Evidence_Relation connector, when applicable. */
+  anchor: passageAnchorSchema.optional(),
+});
+export type ObserveConnectorProposal = z.infer<typeof observeConnectorProposalSchema>;
+
+/**
+ * One AI Observation proposed by `ai.observe`: observation text, at least one
+ * cited Passage_Anchor, and optional Theme_Card / connector proposals
+ * (Requirements 17.5, 17.7).
+ */
+export const observeItemSchema = z.object({
+  title: z.string().trim().min(1).max(NODE_TITLE_MAX),
+  text: z.string().trim().min(1).max(PROMPT_BODY_MAX),
+  citedAnchors: z.array(passageAnchorSchema).min(1),
+  themes: z.array(observeThemeProposalSchema).optional(),
+  connectors: z.array(observeConnectorProposalSchema).optional(),
+});
+export type ObserveItem = z.infer<typeof observeItemSchema>;
+
+/** Structured output of `ai.observe`. */
+export const observeOutputSchema = z.object({
+  observations: z.array(observeItemSchema),
+});
+export type ObserveOutput = z.infer<typeof observeOutputSchema>;
+
 /* -------------------------------------------------------------------------- */
 /* Responses                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -360,10 +505,11 @@ export interface DraftResponse extends AiResultMeta {
   readonly draft: DraftOutput;
 }
 
-/** Something an answer or a finding points at: an idea, or a passage of a document. */
+/** Something an answer or a finding points at: an idea, a document passage, or an anchored library passage. */
 export type AiSource =
   | { readonly kind: 'idea'; readonly ideaId: string }
-  | { readonly kind: 'doc'; readonly documentId: string; readonly blockId: string | null };
+  | { readonly kind: 'doc'; readonly documentId: string; readonly blockId: string | null }
+  | { readonly kind: 'anchor'; readonly anchor: PassageAnchor };
 
 export interface ReviewIssue {
   readonly kind: ReviewKind;
@@ -401,6 +547,43 @@ export type TidySuggestion =
 
 export interface TidyResponse extends AiResultMeta {
   readonly suggestions: TidySuggestion[];
+}
+
+export interface ExtractResponse extends AiResultMeta {
+  readonly entryId: string;
+  readonly record: EvidenceRecord;
+  readonly addedItems: readonly EvidenceItem[];
+  readonly updatedDimensions: readonly {
+    readonly dimensionId: DimensionId;
+    readonly state: Exclude<DimensionState, 'pending'>;
+    readonly reason?: string;
+  }[];
+  readonly discardedCount: number;
+  /** Discarded proposals counted by reason (e.g. `anchor-invalid`, `duplicate`). */
+  readonly discardedByReason?: Readonly<Record<string, number>>;
+}
+
+/** One candidate work linked or created by `ai.discover` (Requirement 15). */
+export interface DiscoveredCandidate {
+  readonly inclusion: ProjectInclusion;
+  readonly entry: LibraryEntry;
+  /** True when linked to an existing Library_Entry by Normalised_DOI; false when a new metadata-only entry was created. */
+  readonly linkedExisting: boolean;
+}
+
+export interface DiscoverResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly candidates: readonly DiscoveredCandidate[];
+  readonly queries: readonly string[];
+  /** Number of proposed works skipped because they already have an inclusion in this project. */
+  readonly skippedCount: number;
+  /** Number of model proposals discarded because they were not in the Scholarly_Registry response. */
+  readonly discardedCount: number;
+}
+
+export interface ObserveResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly observations: readonly ObserveItem[];
 }
 
 /** How often suggestions were kept this month, per feature. */

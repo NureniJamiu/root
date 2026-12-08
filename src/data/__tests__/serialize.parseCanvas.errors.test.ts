@@ -62,7 +62,7 @@ function makeEdge(source: UUID, target: UUID, id: UUID = '30000000-0000-4000-800
 function makeCanvas(nodes: Node[], edges: Edge[] = []): Canvas {
   return {
     id: CANVAS_ID,
-    schemaVersion: 2,
+    schemaVersion: 3,
     title: '',
     nodes,
     edges,

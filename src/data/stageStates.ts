@@ -12,10 +12,11 @@
 import { ENABLED_NODE_TYPE_IDS } from './model/enabled';
 import type { EnabledNodeTypeId } from './model/enabled';
 import { NODE_TYPES } from './model/nodeTypes';
-import type { Issue } from './model/rules';
+import { OBSERVATION_ONLY_RULES } from './model/rules';
+import type { GraphView, Issue, LibraryGraphView } from './model/rules';
 import { STAGE_IDS } from './model/stages';
 import type { StageId } from './model/stages';
-import { runRules } from './rules';
+import { graphWithLibrary, runRules } from './rules';
 import type { Canvas } from './types';
 
 export type StageProgress = 'not-started' | 'in-progress';
@@ -41,14 +42,15 @@ export function stageTypes(stage: StageId): ReadonlySet<EnabledNodeTypeId> {
   return BY_STAGE.get(stage) ?? new Set();
 }
 
-const cache = new WeakMap<Canvas, readonly StageState[]>();
+const cache = new WeakMap<GraphView, readonly StageState[]>();
 
 /** Every stage, in journey order, with its state, card count and issues. */
-export function stageStates(c: Canvas): readonly StageState[] {
-  const cached = cache.get(c);
+export function stageStates(c: Canvas, library?: LibraryGraphView): readonly StageState[] {
+  const graph = graphWithLibrary(c, library);
+  const cached = cache.get(graph);
   if (cached) return cached;
   const typeOf = new Map(c.nodes.map((n) => [n.id, n.type]));
-  const issues = runRules(c);
+  const issues = runRules(graph).filter((i) => !OBSERVATION_ONLY_RULES.has(i.ruleId));
   const states = STAGE_IDS.map((stage): StageState => {
     const types = stageTypes(stage);
     const cards = c.nodes.filter((n) => types.has(n.type)).length;
@@ -63,6 +65,6 @@ export function stageStates(c: Canvas): readonly StageState[] {
       }),
     };
   });
-  cache.set(c, states);
+  cache.set(graph, states);
   return states;
 }

@@ -92,11 +92,21 @@ export {
   hideChild,
   setCanvasTitle,
   setCollapsed,
+  setEdgeAnchor,
   setEdgeRelation,
   updateEdge,
   updateNode,
 } from './mutators';
 export type { ConnectorEnds, ImageDescriptionPatch, NodePatch } from './mutators';
+
+export { passageAnchorSchema, resolveAnchor } from './anchor';
+export type {
+  AnchorBlock,
+  AnchorFailure,
+  AnchorResolution,
+  PassageAnchor,
+  ResolvableText,
+} from './anchor';
 
 export {
   childReveals,
@@ -133,7 +143,19 @@ export {
 
 export { cleanSource, sameSource } from './source';
 
-export { RULES, issuesByNode, issuesFor, runRules } from './rules';
+export {
+  RULES,
+  badgeIssuesByEdge,
+  badgeIssuesByNode,
+  badgeIssuesFor,
+  badgeIssuesForEdge,
+  graphWithLibrary,
+  issuesByEdge,
+  issuesByNode,
+  issuesFor,
+  issuesForEdge,
+  runRules,
+} from './rules';
 
 export { parseCanvas, serializeCanvas } from './serialize';
 export type { ParseCanvasResult } from './serialize';
@@ -141,15 +163,51 @@ export type { ParseCanvasResult } from './serialize';
 export { canvasActions, useCanvasStore } from './store';
 
 export {
+  cardTypeForEvidenceItem,
+  findPlacedEvidenceCard,
+  findSourceCard,
+  placeEvidenceItem,
+  placeSourceEntry,
+} from './placement';
+export type {
+  PlaceEvidenceItemOptions,
+  PlaceSourceEntryOptions,
+  PlaceableLibraryEntry,
+  PlacementOutcome,
+  PlacementRefusalReason,
+  PurePlacementResult,
+  UnacceptedDerivesFromItem,
+} from './placement';
+
+export {
   aiProposalActions,
+  applyObserveProposal,
+  buildObserveProposal,
   ghostId,
   GHOST_ID_PREFIX,
   includedIdeas,
+  includedObserveItems,
   isGhostId,
   setAiDecisionListener,
+  STALE_OBSERVE_NOTICE,
   useAiProposalStore,
 } from './aiProposals';
-export type { AiPending, AiProposal, AiProposalKind, AiProposalState, GhostIdea } from './aiProposals';
+export type {
+  AcceptObserveResult,
+  AiPending,
+  AiProposal,
+  AiProposalKind,
+  AiProposalState,
+  ApplyObserveProposalOptions,
+  BuildObserveProposalOptions,
+  GhostConnector,
+  GhostIdea,
+  GhostTheme,
+  ObserveGhostProposal,
+  ObserveSkipReason,
+  ObserveValidationContext,
+  SkippedObserveConnector,
+} from './aiProposals';
 export { noteFor, scriptText, speakerNotesActions, useSpeakerNotesStore } from './speakerNotes';
 export type { SpeakerNotes, SpeakerNotesState } from './speakerNotes';
 export type { CanvasState, NodeEdits } from './store';

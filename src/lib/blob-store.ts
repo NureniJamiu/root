@@ -7,6 +7,8 @@
  */
 
 import type { R2Bucket } from './cloudflare';
+import { bytesOf, stmt } from './sql';
+import type { Sql } from './sql';
 
 export interface Blob {
   readonly bytes: Uint8Array;
@@ -26,6 +28,11 @@ export const blobKeys = {
   project: (projectId: string) => `projects/${projectId}/`,
   canvasImage: (projectId: string, imageId: string) => `projects/${projectId}/images/${imageId}`,
   documentAsset: (projectId: string, assetId: string) => `projects/${projectId}/assets/${assetId}`,
+  // Library blobs live per user and per entry, apart from the project keys so
+  // they survive project deletion (see design decision D4).
+  libraryEntry: (u: string, e: string) => `library/${u}/${e}/`,
+  libraryOriginal: (u: string, e: string) => `library/${u}/${e}/original`,
+  libraryText: (u: string, e: string, v: number) => `library/${u}/${e}/text/v${v}`,
 };
 
 export function r2BlobStore(bucket: R2Bucket): BlobStore {
@@ -54,6 +61,64 @@ export function r2BlobStore(bucket: R2Bucket): BlobStore {
       } while (cursor);
     },
   };
+}
+
+/**
+ * The owning user of a library blob, taken from its key. Library keys are
+ * `library/<userId>/<entryId>/…` (design decision D4), so the second segment
+ * is the user. A key in any other shape has no owner.
+ */
+function userIdOfKey(key: string): string | null {
+  const parts = key.split('/');
+  return parts[0] === 'library' && parts.length > 2 && parts[1] ? parts[1] : null;
+}
+
+/**
+ * The Node fallback: on a local SQLite file there is no R2 binding, so library
+ * blobs (originals up to 25 MB, Paper_Text bodies) go in the `library_blob`
+ * table instead. The table's DDL lives in `schema.ts`. The `userId` column is
+ * read out of the key so one `BlobStore` interface serves both runtimes.
+ */
+export function sqliteBlobStore(sql: Sql): BlobStore {
+  function requireUser(key: string): string {
+    const userId = userIdOfKey(key);
+    if (!userId) throw new Error(`blob key is not a library key: ${key}`);
+    return userId;
+  }
+  return {
+    async put(key, bytes, mime) {
+      await sql.run(
+        'INSERT INTO library_blob (userId, key, mime, bytes) VALUES (?, ?, ?, ?) ' +
+          'ON CONFLICT (userId, key) DO UPDATE SET mime = excluded.mime, bytes = excluded.bytes',
+        requireUser(key),
+        key,
+        mime,
+        Uint8Array.from(bytes),
+      );
+    },
+    async get(key) {
+      const row = await sql.first<{ mime: string; bytes: unknown }>(
+        'SELECT mime, bytes FROM library_blob WHERE userId = ? AND key = ?',
+        requireUser(key),
+        key,
+      );
+      return row ? { bytes: bytesOf(row.bytes), mime: row.mime } : null;
+    },
+    async delete(keys) {
+      if (keys.length === 0) return;
+      await sql.batch(keys.map((key) => stmt('DELETE FROM library_blob WHERE userId = ? AND key = ?', requireUser(key), key)));
+    },
+    async deletePrefix(prefix) {
+      const userId = userIdOfKey(prefix) ?? userIdOfKey(`${prefix}x`);
+      if (!userId) throw new Error(`blob prefix is not a library prefix: ${prefix}`);
+      await sql.run('DELETE FROM library_blob WHERE userId = ? AND key LIKE ? ESCAPE ?', userId, `${likeEscape(prefix)}%`, '\\');
+    },
+  };
+}
+
+/** Escape the LIKE wildcards in a literal prefix so it matches verbatim. */
+function likeEscape(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
 /** An in-memory store, for tests of the R2 code path. */

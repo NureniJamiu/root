@@ -116,11 +116,11 @@ test('a canvas saved before schema v2 opens with the same cards, connectors and 
   await expect(card(page, QUESTION).getByTestId('node-evidence-badge')).toHaveCount(0);
   await expect(card(page, CONCLUSION).getByTestId('node-title')).toHaveText('Lead with annual');
 
-  // The stored canvas is now v2, with nothing inferred for the old items.
+  // The stored canvas is migrated to the current version, with nothing inferred for the old items.
   const stored = (await (await page.request.get(`/api/projects/${projectId}`)).json()) as {
     canvas: { schemaVersion: number; nodes: Array<{ provenance: { origin: string } }>; edges: Array<{ relationType: string }> };
   };
-  expect(stored.canvas.schemaVersion).toBe(2);
+  expect(stored.canvas.schemaVersion).toBe(3);
   expect(stored.canvas.nodes.map((n) => n.provenance.origin)).toEqual(['unrecorded', 'unrecorded', 'unrecorded']);
   expect(stored.canvas.edges.map((e) => e.relationType)).toEqual(['related-to']);
 });

@@ -39,7 +39,7 @@ import {
   useResearchAvailable,
 } from '../ai';
 import type { AiPanelTab } from '../ai';
-import { CanvasView, computeChildPosition, findFreePosition, getMeasuredSizes } from '../canvas';
+import { CanvasView, PassagePrompt, computeChildPosition, findFreePosition, getMeasuredSizes } from '../canvas';
 import type { CanvasViewControls, DragState } from '../canvas';
 import {
   CANVAS_TITLE_MAX,
@@ -51,7 +51,7 @@ import {
   useCanvasStore,
   visibleNodeIds,
 } from '../data';
-import type { IntakeAnswer, NodeType, Position, Source, StageId, UUID } from '../data';
+import type { IntakeAnswer, NodeType, PassageAnchor, Position, Source, StageId, UUID } from '../data';
 import { IntakeDialog } from './IntakeDialog';
 import type { IntakeResult } from './IntakeDialog';
 import { StagePanel } from './StagePanel';
@@ -82,6 +82,16 @@ import { useOptionalAuth } from '../auth';
 import { billingActions, takeBillingReturn } from '../billing';
 
 import { SourceReader } from '../layout/SourceReader';
+import type { PaperTextTarget } from '../layout/SourceReader';
+import { DiscoverPapersControl, LibraryView, useLibraryStore } from '../library';
+import type { LibraryEntryDetail } from '../library/api';
+import type { EvidenceItem } from '../lib/evidence-record';
+import {
+  ObservationsPanel,
+  ObservationsToggle,
+  observationsActions,
+  useProjectObservations,
+} from '../observations';
 import { Button } from '../ui/Button';
 
 import { DocumentPane } from './DocumentPane';
@@ -159,7 +169,7 @@ const DOC_WIDTH_KEY = 'root-ui:doc-width';
 function readViewMode(): ViewMode {
   try {
     const stored = localStorage.getItem(VIEW_MODE_KEY);
-    return stored === 'split' || stored === 'write' ? stored : 'canvas';
+    return stored === 'split' || stored === 'write' || stored === 'library' ? stored : 'canvas';
   } catch {
     return 'canvas';
   }
@@ -278,7 +288,7 @@ export function AppShell(): JSX.Element {
   /** Make sure the document column is on screen. */
   const showDocuments = useCallback(() => {
     setViewModeState((mode) => {
-      const next = mode === 'canvas' ? 'split' : mode;
+      const next = mode === 'canvas' || mode === 'library' ? 'split' : mode;
       try {
         localStorage.setItem(VIEW_MODE_KEY, next);
       } catch {
@@ -293,7 +303,7 @@ export function AppShell(): JSX.Element {
       if (!useCanvasStore.getState().canvas.nodes.some((n) => n.id === id)) return;
       revealOnCanvas(id);
       canvasActions.select(id);
-      setViewModeState((mode) => (mode === 'write' ? 'split' : mode));
+      setViewModeState((mode) => (mode === 'write' ? 'split' : mode === 'library' ? 'canvas' : mode));
       setTimeout(() => canvasControlsRef.current?.focusNode(id), 60);
     },
     [],
@@ -362,6 +372,57 @@ export function AppShell(): JSX.Element {
       return canvasActions.createIdea({ ...place, title, body: '', type, source }) !== null;
     },
     [placeNewIdea],
+  );
+
+  // Place an accepted/verified Evidence_Item from a Source_Card inspector onto the canvas (Req 13.3–13.5, 13.9, 13.12, 13.13).
+  const handlePlaceEvidenceItem = useCallback(
+    (item: EvidenceItem, entry: LibraryEntryDetail) => {
+      const libState = useLibraryStore.getState();
+      const inclusion =
+        entry.inclusions.find((i) => i.projectId === activeProjectId) ??
+        (activeProjectId
+          ? libState.inclusionsByProject[activeProjectId]?.find((i) => i.entryId === entry.id)
+          : undefined);
+      const { position } = placeNewIdea(null);
+      const result = canvasActions.placeEvidenceItem(item, entry, {
+        position,
+        inclusionStatus: inclusion?.status ?? null,
+      });
+      if (!result.ok) {
+        showNotice(result.message);
+        return;
+      }
+      setTimeout(() => canvasControlsRef.current?.focusNode(result.nodeId), 60);
+    },
+    [activeProjectId, placeNewIdea],
+  );
+
+  // Place a finding created from a Paper_Text selection in SourceReader onto the canvas in one undo step (Req 13.11, 13.14).
+  const handleExtractFinding = useCallback(
+    (item: EvidenceItem) => {
+      const libState = useLibraryStore.getState();
+      const entrySummary = libState.entries.find((e) => e.id === item.entryId);
+      const inclusion = activeProjectId
+        ? libState.inclusionsByProject[activeProjectId]?.find((i) => i.entryId === item.entryId)
+        : undefined;
+      const { position } = placeNewIdea(null);
+      const result = canvasActions.placeEvidenceItem(
+        item,
+        { id: item.entryId, metadata: entrySummary?.metadata ?? {} },
+        {
+          position,
+          // SourceReader only calls onExtractFinding when the entry has an accepted inclusion;
+          // still honor store inclusion status when loaded.
+          ...(inclusion ? { inclusionStatus: inclusion.status } : {}),
+        },
+      );
+      if (!result.ok) {
+        showNotice(result.message);
+        return;
+      }
+      setTimeout(() => canvasControlsRef.current?.focusNode(result.nodeId), 60);
+    },
+    [activeProjectId, placeNewIdea],
   );
 
   const editorServices = useMemo<DocumentEditorServices>(
@@ -433,14 +494,92 @@ export function AppShell(): JSX.Element {
   const aiBusy = useAiProposalStore((s) => s.pending !== null || s.proposal !== null);
   const [isAiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiPanel, setAiPanel] = useState<{ open: boolean; tab: AiPanelTab }>({ open: false, tab: 'ask' });
-  const [reader, setReader] = useState<{ open: boolean; url: string | null }>({ open: false, url: null });
+  const [isObservationsOpen, setIsObservationsOpen] = useState(false);
+  const [selectedLibraryEntryId, setSelectedLibraryEntryId] = useState<string | null>(null);
+  const [reader, setReader] = useState<{
+    open: boolean;
+    url: string | null;
+    paperTextTarget: PaperTextTarget | null;
+    passageEdgeId: UUID | null;
+  }>({ open: false, url: null, paperTextTarget: null, passageEdgeId: null });
+  const [passagePromptEdgeId, setPassagePromptEdgeId] = useState<UUID | null>(null);
+
+  const { currentCount: observationCount } = useProjectObservations(activeProjectId || null);
+
+  // Load persisted observation dismissals for the active project without opening the panel (Reqs 17.1, 17.10).
+  useEffect(() => {
+    if (!activeProjectId) return;
+    const controller = new AbortController();
+    void observationsActions.loadDismissed(activeProjectId, controller.signal);
+    return () => controller.abort();
+  }, [activeProjectId]);
+
+  const handleToggleObservations = useCallback(() => {
+    setIsObservationsOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setAiPanel((p) => ({ ...p, open: false }));
+        setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
+      }
+      return next;
+    });
+  }, []);
+
+  const handleOpenLibraryEntry = useCallback(
+    (entryId: string) => {
+      setSelectedLibraryEntryId(entryId);
+      setViewMode('library');
+    },
+    [setViewMode],
+  );
+
   const openAiPanel = useCallback((tab: AiPanelTab) => {
-    setReader((r) => ({ ...r, open: false }));
+    setIsObservationsOpen(false);
+    setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setAiPanel({ open: true, tab });
   }, []);
   const openReader = useCallback((url: string | null = null) => {
+    setIsObservationsOpen(false);
     setAiPanel((p) => ({ ...p, open: false }));
-    setReader((r) => ({ open: true, url: url ?? r.url }));
+    setReader((r) => ({ open: true, url: url ?? r.url, paperTextTarget: null, passageEdgeId: null }));
+  }, []);
+  const handleRequestPassagePrompt = useCallback((edgeId: UUID) => {
+    setPassagePromptEdgeId(edgeId);
+  }, []);
+  const handleSelectPassageInReader = useCallback((edgeId: UUID, entryId: string, title?: string) => {
+    setPassagePromptEdgeId(null);
+    setAiPanel((p) => ({ ...p, open: false }));
+    setReader({
+      open: true,
+      url: null,
+      paperTextTarget: {
+        entryId,
+        ...(title ? { title } : {}),
+        pickPassage: true,
+      },
+      passageEdgeId: edgeId,
+    });
+  }, []);
+  const handlePassageSelected = useCallback(
+    (anchor: PassageAnchor) => {
+      if (!reader.passageEdgeId) return;
+      canvasActions.setEdgeAnchor(reader.passageEdgeId, anchor);
+      setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
+    },
+    [reader.passageEdgeId],
+  );
+  const handleOpenPassageAnchor = useCallback((anchor: PassageAnchor) => {
+    setAiPanel((p) => ({ ...p, open: false }));
+    setReader({
+      open: true,
+      url: null,
+      paperTextTarget: {
+        entryId: anchor.libraryEntryId,
+        version: anchor.version,
+        anchor,
+      },
+      passageEdgeId: null,
+    });
   }, []);
 
   /** Where an AI citation leads: an idea on the canvas, or a passage in a document. */
@@ -485,6 +624,8 @@ export function AppShell(): JSX.Element {
   useEffect(() => {
     aiActions.cancel();
     aiProposalActions.clear();
+    setPassagePromptEdgeId(null);
+    setReader((r) => (r.paperTextTarget ? { ...r, open: false, paperTextTarget: null, passageEdgeId: null } : r));
   }, [activeProjectId]);
 
   const callbacks = useMemo<ToolbarCallbacks>(
@@ -678,11 +819,16 @@ export function AppShell(): JSX.Element {
 
   const isReady = activeProjectId !== '';
 
-  // Alt+1/2/3 switch between canvas, split and write, from anywhere but a form field.
+  // Alt+1/2/3/4 switch between canvas, split, write and library, from anywhere but a form field.
   useEffect(() => {
     function handleViewKey(e: KeyboardEvent) {
       if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
-      const mode = ({ Digit1: 'canvas', Digit2: 'split', Digit3: 'write' } as const)[e.code as 'Digit1'];
+      const mode = ({
+        Digit1: 'canvas',
+        Digit2: 'split',
+        Digit3: 'write',
+        Digit4: 'library',
+      } as const)[e.code as 'Digit1'];
       if (!mode) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
@@ -696,6 +842,7 @@ export function AppShell(): JSX.Element {
   // Global shortcuts: N adds an idea; Ctrl/Cmd+Z undoes, Shift+Z / Y redoes.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (viewMode === 'library') return;
       const target = e.target as HTMLElement | null;
       if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
         return;
@@ -721,7 +868,7 @@ export function AppShell(): JSX.Element {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleAddIdea, isReady]);
+  }, [handleAddIdea, isReady, viewMode]);
 
   // The canvas changes width with the view: keep the selected idea (or everything) in sight.
   const firstViewRef = useRef(true);
@@ -730,7 +877,7 @@ export function AppShell(): JSX.Element {
       firstViewRef.current = false;
       return undefined;
     }
-    if (viewMode === 'write') return undefined;
+    if (viewMode === 'write' || viewMode === 'library') return undefined;
     const timer = setTimeout(() => {
       const id = useCanvasStore.getState().selection.nodeId;
       if (id) canvasControlsRef.current?.focusNode(id);
@@ -739,8 +886,9 @@ export function AppShell(): JSX.Element {
     return () => clearTimeout(timer);
   }, [viewMode]);
 
-  const showCanvas = viewMode !== 'write';
-  const showDocs = viewMode !== 'canvas';
+  const showLibrary = viewMode === 'library';
+  const showCanvas = viewMode === 'canvas' || viewMode === 'split';
+  const showDocs = viewMode === 'split' || viewMode === 'write';
   const selectedIdea = selectedNodeId ? canvas.nodes.find((n) => n.id === selectedNodeId) ?? null : null;
 
   return (
@@ -827,6 +975,21 @@ export function AppShell(): JSX.Element {
                 Read
               </Button>
             }
+            observationsSlot={
+              <ObservationsToggle
+                open={isObservationsOpen}
+                count={observationCount}
+                onClick={handleToggleObservations}
+                disabled={!isReady}
+              />
+            }
+            discoverSlot={
+              <DiscoverPapersControl
+                projectId={isReady ? activeProjectId : null}
+                onOpenLibrary={() => setViewMode('library')}
+                variant="compact"
+              />
+            }
             aiSlot={
               <AiMenu
                 onMapTopic={handleMapTopic}
@@ -838,7 +1001,19 @@ export function AppShell(): JSX.Element {
           />
 
           <div ref={workRef} className="flex-1 min-h-0 w-full flex overflow-hidden relative">
-            {/* Center: Canvas Viewport (kept mounted in write view so it keeps its state) */}
+            {/* Evidence Library screen (never unmounts canvas so work is preserved) */}
+            {showLibrary && (
+              <LibraryView
+                projects={projects}
+                activeProjectId={activeProjectId || null}
+                selectedEntryId={selectedLibraryEntryId}
+                onSelectEntry={setSelectedLibraryEntryId}
+                onOpenAnchor={handleOpenPassageAnchor}
+                onClose={() => setViewMode('canvas')}
+              />
+            )}
+
+            {/* Center: Canvas Viewport (kept mounted in write/library views so it keeps its state) */}
             <div
               className={`flex-1 min-w-0 h-full relative overflow-hidden ${showCanvas ? '' : 'hidden'}`}
               aria-hidden={!showCanvas}
@@ -854,6 +1029,7 @@ export function AppShell(): JSX.Element {
                 highlightType={activeTypeFilter}
                 focusTypes={focusTypes}
                 onAiCancel={aiActions.cancel}
+                onRequestPassagePrompt={handleRequestPassagePrompt}
               />
 
               {isReady && canvas.workspace?.intake && (
@@ -951,6 +1127,9 @@ export function AppShell(): JSX.Element {
                 onDescribeImages={isReady && aiEnabled ? (id, all) => void handleDescribeImages(id, all) : undefined}
                 isDescribingImages={describingImages}
                 onReadSource={isReady ? (url) => openReader(url) : undefined}
+                onPlaceEvidenceItem={isReady ? handlePlaceEvidenceItem : undefined}
+                onRequestPassagePrompt={isReady ? handleRequestPassagePrompt : undefined}
+                onOpenPassageAnchor={isReady ? handleOpenPassageAnchor : undefined}
               />
             </div>
 
@@ -958,8 +1137,24 @@ export function AppShell(): JSX.Element {
               <SourceReader
                 open={reader.open}
                 initialUrl={reader.url}
-                onClose={() => setReader((r) => ({ ...r, open: false }))}
+                onClose={() => setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }))}
                 onExtract={handleExtract}
+                paperTextTarget={reader.paperTextTarget}
+                projectId={activeProjectId}
+                onExtractFinding={handleExtractFinding}
+                {...(reader.passageEdgeId ? { onSelectPassage: handlePassageSelected } : {})}
+              />
+            )}
+
+            {isReady && (
+              <ObservationsPanel
+                key={`obs:${activeProjectId}`}
+                projectId={activeProjectId}
+                open={isObservationsOpen}
+                onClose={() => setIsObservationsOpen(false)}
+                onFocusNode={focusIdea}
+                onOpenEntry={handleOpenLibraryEntry}
+                onOpenAnchor={handleOpenPassageAnchor}
               />
             )}
 
@@ -989,6 +1184,16 @@ export function AppShell(): JSX.Element {
             nodeId={deleteNodeId}
             onCancel={handleDeleteCancel}
             onConfirm={handleDeleteConfirm}
+          />
+        )}
+
+        {/* Passage prompt — rendered as a fixed overlay when anchoring an
+            evidence connector from a Source_Card (Req 10.10–10.13). */}
+        {passagePromptEdgeId !== null && (
+          <PassagePrompt
+            edgeId={passagePromptEdgeId}
+            onSelectPassageInReader={handleSelectPassageInReader}
+            onClose={() => setPassagePromptEdgeId(null)}
           />
         )}
 

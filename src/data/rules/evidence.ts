@@ -19,7 +19,7 @@
 
 import type { GraphView, Issue, Rule, RuleId } from '../model/rules';
 import type { UUID } from '../types';
-import { indexGraph } from './graph';
+import { indexGraph, relationOf } from './graph';
 
 /** Cards a conclusion's backing passes through, and that can be left open. */
 const QUESTION_TYPES: ReadonlySet<string> = new Set(['question', 'research-question']);
@@ -92,11 +92,20 @@ export const findingDangling: Rule = {
   ...DANGLING,
   run(g: GraphView): Issue[] {
     const { typeOf, reach } = indexGraph(g);
+    // `extracted-from` records where a finding came from, not that the argument uses it (Req 14.10).
+    const usageAdj = new Map<UUID, UUID[]>();
+    for (const e of g.edges) {
+      if (typeOf(e.source) === undefined || typeOf(e.target) === undefined) continue;
+      if (relationOf(e) === 'extracted-from') continue;
+      (usageAdj.get(e.source) ?? usageAdj.set(e.source, []).get(e.source)!).push(e.target);
+      (usageAdj.get(e.target) ?? usageAdj.set(e.target, []).get(e.target)!).push(e.source);
+    }
+    const via = (id: UUID): readonly UUID[] => usageAdj.get(id) ?? [];
     const settled = new Set<UUID>();
     const dangling = new Set<UUID>();
     for (const n of g.nodes) {
       if (n.type !== 'finding' || settled.has(n.id)) continue;
-      const group = [n.id, ...reach(n.id, (id) => typeOf(id) === 'finding')];
+      const group = [n.id, ...reach(n.id, (id) => typeOf(id) === 'finding', via)];
       const used = group.some((id) => typeOf(id) !== 'finding');
       for (const id of group) {
         if (typeOf(id) !== 'finding') continue;

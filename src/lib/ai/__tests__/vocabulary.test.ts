@@ -44,8 +44,12 @@ describe('vocabulary', () => {
   });
 
   it('explains exactly the types it is given, from the registry', () => {
-    const guide = typesGuide(typesFor('ai.capture'));
-    for (const t of ENABLED_NODE_TYPE_IDS) expect(guide).toContain(`- ${t}: ${NODE_TYPES[t].aiGuide}`);
+    const captureTypes = typesFor('ai.capture');
+    const guide = typesGuide(captureTypes);
+    for (const t of captureTypes) expect(guide).toContain(`- ${t}: ${NODE_TYPES[t].aiGuide}`);
+    // Types capture cannot propose (e.g. the Evidence family) are left out.
+    for (const t of ENABLED_NODE_TYPE_IDS)
+      if (!captureTypes.includes(t)) expect(guide).not.toContain(`- ${t}: ${NODE_TYPES[t].aiGuide}`);
     expect(typesGuide(typesFor('ai.map'))).not.toContain('research-question');
   });
 

@@ -29,11 +29,14 @@ import {
   askRequestSchema,
   captureRequestSchema,
   describeRequestSchema,
+  discoverRequestSchema,
   draftRequestSchema,
   expandRequestSchema,
+  extractRequestSchema,
   feedbackRequestSchema,
   keyRequestSchema,
   mapRequestSchema,
+  observeRequestSchema,
   researchRequestSchema,
   reviewRequestSchema,
   rewriteRequestSchema,
@@ -48,13 +51,20 @@ import type {
   AiErrorCode,
   AiResultMeta,
   AiTestResult,
+  DiscoveredCandidate,
   ReviewIssue,
 } from './contracts';
 import {
   AiInputError,
+  OBSERVE_PASSAGES_MAX,
+  RegistryUnavailableError,
   captureIdeas,
   describeImages,
+  discoverFramingCards,
+  discoverLiterature,
   draftDocument,
+  extractEvidence,
+  observeProject,
   pingModel,
   researchQuestion,
   reviewProject,
@@ -67,7 +77,7 @@ import {
   withoutRuleDuplicates,
   writeScript,
 } from './features';
-import type { TokenUsage } from './features';
+import type { ObserveEvidenceItemInput, ObserveEvidenceState, ObservePassage, TokenUsage } from './features';
 import { lastFour, openKey, sealKey } from './keys';
 import { AI_PROVIDERS, KEYED_PROVIDERS, PROVIDER_LABELS, estimateCostMicros, findModel, modelCatalog } from './models';
 import type { AiModel, AiProvider, KeyedProvider, ModelRole } from './models';
@@ -82,6 +92,10 @@ import type { Embedder } from './retrieval';
 import type { SearchIndex } from './search-index';
 import { SEARCH_PROVIDER_LABELS, searchAll } from './web-search';
 import type { SearchProvider } from './web-search';
+import { persistExtractOutput } from './extract-persist';
+import { normaliseDoi } from '../doi';
+import type { LibraryStore } from '../library-store';
+import type { ScholarlyRegistry } from '../scholarly-registry';
 
 export interface AiRouterOptions {
   readonly store: AiStore;
@@ -107,6 +121,10 @@ export interface AiRouterOptions {
   readonly buildEmbedder?: (modelId: string, apiKey: string) => Embedder | null;
   /** Where "Research this question" looks things up. Without any, research is off. */
   readonly research?: readonly SearchProvider[];
+  /** The Researcher's Evidence_Library store, for `ai.extract` / `ai.discover` / `ai.observe`. */
+  readonly library?: LibraryStore;
+  /** The Scholarly_Registry client, for `ai.discover`. */
+  readonly registry?: ScholarlyRegistry;
 }
 
 const DEFAULT_TIMEOUTS = {
@@ -118,6 +136,9 @@ const DEFAULT_TIMEOUTS = {
   review: 120_000,
   research: 150_000,
   describe: 90_000,
+  extract: 150_000,
+  discover: 120_000,
+  observe: 60_000,
 } as const;
 
 /** Results kept per search, and sources a research run reads at most. */
@@ -194,6 +215,7 @@ function isPassingFailure(error: unknown): boolean {
 function toHttpError(error: unknown, model?: AiModel): AiHttpError {
   if (error instanceof AiHttpError) return error;
   if (error instanceof AiInputError) return new AiHttpError(400, 'invalid', error.message);
+  if (error instanceof RegistryUnavailableError) return new AiHttpError(502, 'provider', error.message);
   if (NoObjectGeneratedError.isInstance(error)) {
     return new AiHttpError(502, 'bad-output', 'The model answered in a shape Root could not use. Try again.');
   }
@@ -861,6 +883,263 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         describeImages(model, body, signal),
       );
       res.json({ descriptions: result.output, ...(await meta(p)) });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /**
+   * Extract structured evidence for one Library_Entry (Requirements 6.4, 11.4,
+   * 11.5, 11.9, 11.11–11.13, 12.9, 12.10; design D8).
+   *
+   * Missing and foreign entries receive the same 404. Metadata-only entries are
+   * refused before touching the model or charging an AI action.
+   */
+  router.post('/extract', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(extractRequestSchema, req.body);
+      if (!opts.library) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read the evidence library for AI.');
+      }
+      const userId = res.locals.userId as string;
+      const entry = await opts.library.get(userId, body.entryId);
+      if (!entry) {
+        throw new AiHttpError(404, 'invalid', 'That library entry was not found.');
+      }
+      // Requirement 6.4: metadata-only entries send nothing and charge zero.
+      if (entry.contentState === 'metadata-only') {
+        throw new AiHttpError(
+          400,
+          'invalid',
+          'Cannot extract evidence from a metadata-only entry because no text is attached.',
+        );
+      }
+      const paperText = await opts.library.getLatestPaperText(userId, entry.id);
+      if (!paperText) {
+        throw new AiHttpError(400, 'invalid', 'No paper text is available to extract evidence from.');
+      }
+      const title =
+        typeof entry.metadata.title === 'string' && entry.metadata.title.trim().length > 0
+          ? entry.metadata.title.trim()
+          : undefined;
+
+      const { p, result } = await runFeature(req, res, 'ai.extract', 'fast', timeouts.extract, (model, signal) =>
+        extractEvidence(model, { paperText, ...(title ? { title } : {}) }, signal),
+      );
+
+      const persisted = await persistExtractOutput({
+        store: opts.library,
+        userId,
+        entryId: entry.id,
+        paperText,
+        output: result.output,
+        model: p.model.label,
+        nowIso: now().toISOString(),
+      });
+      if (!persisted) {
+        throw new AiHttpError(404, 'invalid', 'That library entry was not found.');
+      }
+
+      res.json({
+        entryId: entry.id,
+        record: persisted.record,
+        addedItems: persisted.addedItems,
+        updatedDimensions: persisted.updatedDimensions,
+        discardedCount: persisted.discardedCount,
+        discardedByReason: persisted.discardedByReason,
+        ...(await meta(p)),
+      });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /**
+   * Discover candidate literature for a project from the Scholarly_Registry
+   * (Requirements 3.8, 15.1, 15.2, 15.3, 15.7, 15.10, 15.11, 16.2, 16.7; design D8).
+   *
+   * Pro-gated; requires at least one topic, problem, objective or
+   * research-question card. Sends no registry query and creates nothing when
+   * blocked by the plan gate or missing framing cards.
+   */
+  router.post('/discover', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(discoverRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+
+      // Requirement 15.10: block before querying the registry or creating anything.
+      const plan = await planOf(userId);
+      if (!PLAN_DEFINITIONS[plan].features.includes('ai.discover')) {
+        throw new AiHttpError(403, 'upgrade', 'Your plan does not include this AI feature.', 'ai.discover');
+      }
+      if (!opts.library) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read the evidence library for AI.');
+      }
+      if (!opts.registry) {
+        throw new AiHttpError(503, 'no-model', 'This server has no scholarly registry set up for literature discovery.');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      if (discoverFramingCards(content.canvas).length === 0) {
+        throw new AiHttpError(
+          400,
+          'invalid',
+          'Add at least one topic, problem, objective, or research-question card to discover literature.',
+        );
+      }
+
+      const registry = opts.registry;
+      const { p, result } = await runFeature(req, res, 'ai.discover', 'fast', timeouts.discover, (model, signal) =>
+        discoverLiterature(model, { canvas: content.canvas, registry }, signal),
+      );
+
+      // Persist surviving proposals: skip already-included works, link by Normalised_DOI
+      // or create metadata-only ai-origin entries, and add candidate ai-origin inclusions.
+      const existingInclusions = await opts.library.listInclusions(userId, body.projectId);
+      const includedEntryIds = new Set(existingInclusions.map((inc) => inc.entryId));
+      const candidates: DiscoveredCandidate[] = [];
+      let skippedCount = 0;
+
+      for (const work of result.output.works) {
+        const normDoi = typeof work.record.doi === 'string' ? normaliseDoi(work.record.doi) : null;
+        const existingEntry = normDoi ? await opts.library.findByDoi(userId, normDoi) : null;
+
+        if (existingEntry) {
+          if (includedEntryIds.has(existingEntry.id)) {
+            skippedCount += 1;
+            continue;
+          }
+          const inclusion = await opts.library.include(userId, body.projectId, existingEntry.id, {
+            status: 'candidate',
+            origin: 'ai',
+            reason: work.reason,
+          });
+          if (inclusion) {
+            includedEntryIds.add(existingEntry.id);
+            candidates.push({ entry: existingEntry, inclusion, linkedExisting: true });
+          }
+          continue;
+        }
+
+        const created = await opts.library.create(userId, p.plan, {
+          contentState: 'metadata-only',
+          origin: 'ai',
+          metadata: structuredClone(work.record),
+        });
+        await opts.library.setMetadataOnlyRecord(userId, created.id);
+        const inclusion = await opts.library.include(userId, body.projectId, created.id, {
+          status: 'candidate',
+          origin: 'ai',
+          reason: work.reason,
+        });
+        if (inclusion) {
+          includedEntryIds.add(created.id);
+          candidates.push({ entry: created, inclusion, linkedExisting: false });
+        }
+      }
+
+      res.json({
+        projectId: body.projectId,
+        candidates,
+        queries: result.output.queries,
+        skippedCount,
+        discardedCount: result.output.discardedCount,
+        ...(await meta(p)),
+      });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /**
+   * Propose cross-paper observations and optional Theme_Card / connector
+   * proposals for a project (Requirements 17.5, 17.6, 17.8, 17.9, 17.11,
+   * 17.12, 18.6; design D8).
+   *
+   * Pro-gated with a 60-second timeout; sends at most 20 passages from
+   * `accepted`/`verified` Evidence_Items of `accepted` Project_Inclusions;
+   * returns proposals only and writes nothing to the library or project
+   * database as computed agreement.
+   */
+  router.post('/observe', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(observeRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+
+      // Requirement 17.11: block before reading library or touching the model.
+      const plan = await planOf(userId);
+      if (!PLAN_DEFINITIONS[plan].features.includes('ai.observe')) {
+        throw new AiHttpError(403, 'upgrade', 'Your plan does not include this AI feature.', 'ai.observe');
+      }
+      if (!opts.library) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read the evidence library for AI.');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      const inclusions = await opts.library.listInclusions(userId, body.projectId);
+      const acceptedInclusions = inclusions.filter((inc) => inc.status === 'accepted');
+
+      const allItems: ObserveEvidenceItemInput[] = [];
+      const verifiedPassages: ObservePassage[] = [];
+      const acceptedPassages: ObservePassage[] = [];
+
+      for (const inc of acceptedInclusions) {
+        const [entry, record] = await Promise.all([
+          opts.library.get(userId, inc.entryId),
+          opts.library.getRecord(userId, inc.entryId),
+        ]);
+        if (!entry || !record) continue;
+        const entryTitle =
+          typeof entry.metadata.title === 'string' && entry.metadata.title.trim().length > 0
+            ? entry.metadata.title.trim()
+            : undefined;
+        for (const dim of record.dimensions) {
+          for (const item of dim.items) {
+            allItems.push({
+              entryId: item.entryId,
+              reviewStatus: item.reviewStatus,
+              anchor: item.anchor,
+            });
+            if (
+              (item.reviewStatus === 'accepted' || item.reviewStatus === 'verified') &&
+              item.anchor &&
+              item.anchor.libraryEntryId === item.entryId
+            ) {
+              const passage: ObservePassage = {
+                entryId: item.entryId,
+                ...(entryTitle ? { entryTitle } : {}),
+                dimensionId: dim.dimensionId,
+                text: item.text,
+                reviewStatus: item.reviewStatus,
+                anchor: item.anchor,
+              };
+              if (item.reviewStatus === 'verified') verifiedPassages.push(passage);
+              else acceptedPassages.push(passage);
+            }
+          }
+        }
+      }
+
+      // Send at most 20 passages (Requirement 18.6), prioritizing verified items.
+      const passages = [...verifiedPassages, ...acceptedPassages].slice(0, OBSERVE_PASSAGES_MAX);
+      const evidenceState: ObserveEvidenceState = {
+        inclusions: inclusions.map((inc) => ({ entryId: inc.entryId, status: inc.status })),
+        items: allItems,
+      };
+
+      const { p, result } = await runFeature(req, res, 'ai.observe', 'fast', timeouts.observe, (model, signal) =>
+        observeProject(model, { canvas: content.canvas, passages, evidenceState }, signal),
+      );
+
+      // Proposals only — nothing is written to the database (Requirements 17.8, 17.9).
+      res.json({
+        projectId: body.projectId,
+        observations: result.output,
+        ...(await meta(p)),
+      });
     } catch (error) {
       fail(res, error);
     }

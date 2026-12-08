@@ -12,6 +12,7 @@
  * re-validates with `canvasSchema.safeParse` before committing.
  */
 
+import type { PassageAnchor } from './anchor';
 import { newId } from './ids';
 import { IMAGE_CAPTION_MAX, IMAGE_DATA_URL_MAX_BYTES, IMAGE_TEXT_MAX } from './limits';
 import { FALLBACK_RELATION, defaultRelation, fieldsForType, markEdited, researcherProvenance } from './model';
@@ -665,6 +666,8 @@ export function updateEdge(c: Canvas, edgeId: UUID, ends: ConnectorEnds): Canvas
     sourcePinned: ends.sourcePinned ?? current.sourcePinned,
     targetPinned: ends.targetPinned ?? current.targetPinned,
     relationType: current.relationType,
+    ...(current.hidden !== undefined ? { hidden: current.hidden } : {}),
+    ...(current.anchor !== undefined ? { anchor: current.anchor } : {}),
     // Attaching it to another card is an edit; moving an end to another side is not.
     provenance:
       ends.source !== current.source || ends.target !== current.target
@@ -709,6 +712,38 @@ export function setEdgeRelation(c: Canvas, edgeId: UUID, relationType: RelationI
   const current = c.edges.find((e) => e.id === edgeId);
   if (current === undefined || current.relationType === relationType) return c;
   const next: Edge = { ...current, relationType, provenance: markEdited(current.provenance) };
+  return { ...c, edges: c.edges.map((e) => (e.id === edgeId ? next : e)), updatedAt: now() };
+}
+
+function sameAnchor(a: PassageAnchor | undefined, b: PassageAnchor | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return (
+    a.libraryEntryId === b.libraryEntryId &&
+    a.version === b.version &&
+    a.page === b.page &&
+    a.start === b.start &&
+    a.end === b.end &&
+    a.quote === b.quote
+  );
+}
+
+/**
+ * Set (or clear with `null`) the `PassageAnchor` on the connector identified
+ * by `edgeId` (Requirements 10.11, 10.12). Unknown `edgeId` or an unchanged
+ * anchor returns `c` unchanged.
+ */
+export function setEdgeAnchor(c: Canvas, edgeId: UUID, anchor: PassageAnchor | null): Canvas {
+  const current = c.edges.find((e) => e.id === edgeId);
+  if (current === undefined) return c;
+  const nextAnchor = anchor ?? undefined;
+  if (sameAnchor(current.anchor, nextAnchor)) return c;
+  const { anchor: _removed, ...rest } = current;
+  const next: Edge = {
+    ...rest,
+    ...(nextAnchor !== undefined ? { anchor: { ...nextAnchor } } : {}),
+    provenance: markEdited(current.provenance),
+  };
   return { ...c, edges: c.edges.map((e) => (e.id === edgeId ? next : e)), updatedAt: now() };
 }
 

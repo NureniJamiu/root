@@ -37,7 +37,7 @@ function build(letters: string, edges: string[], collapsed: string[] = []): { c:
     source: id(e[0]!), target: id(e[1]!), sourceSide: 'right', targetSide: 'left', sourcePinned: false, targetPinned: false,
     relationType: 'related-to' as const, provenance: { origin: 'researcher' as const, edited: false },
   }));
-  return { c: { id: '20000000-0000-4000-8000-000000000000', schemaVersion: 2, title: '', nodes, edges: es, updatedAt: TS }, id };
+  return { c: { id: '20000000-0000-4000-8000-000000000000', schemaVersion: 3, title: '', nodes, edges: es, updatedAt: TS }, id };
 }
 
 const names = (c: Canvas, set: Set<string>): string => c.nodes.filter((n) => set.has(n.id)).map((n) => n.title).sort().join('');

@@ -27,8 +27,17 @@
 import { useMemo } from 'react';
 import type { Edge as RFEdge, Node as RFNode } from 'reactflow';
 
-import { FALLBACK_RELATION, isRelationAllowed, relationLabel, resolveEdgeSides, useCanvasStore } from '../data';
-import type { Canvas, Edge, Node, Position, UUID } from '../data';
+import {
+  FALLBACK_RELATION,
+  badgeIssuesForEdge,
+  graphWithLibrary,
+  isRelationAllowed,
+  relationLabel,
+  resolveEdgeSides,
+  useCanvasStore,
+} from '../data';
+import type { Canvas, Edge, LibraryGraphView, Node, Position, UUID } from '../data';
+import { useLibraryStore } from '../library';
 
 import {
   CONNECTOR_EDGE_TYPE,
@@ -55,6 +64,8 @@ export interface DeriveGraphOptions {
   readonly selectedEdgeId?: UUID | null;
   /** Hidden ideas a walkthrough has revealed; shown as if expanded. */
   readonly revealed?: readonly UUID[];
+  /** Optional library state for evaluating M1 connector rules (`anchor-unresolved`, etc.). */
+  readonly library?: LibraryGraphView | undefined;
 }
 
 export interface ReactFlowGraph {
@@ -108,6 +119,7 @@ export function deriveReactFlowGraph(
     });
   }
 
+  const graph = graphWithLibrary(canvas, options?.library);
   const edges: RFEdge<ConnectorEdgeData>[] = [];
   for (const edge of canvas.edges) {
     if (!visible.has(edge.source) || !visible.has(edge.target)) continue;
@@ -117,6 +129,16 @@ export function deriveReactFlowGraph(
     const from = byId.get(edge.source);
     const to = byId.get(edge.target);
     const sides = from && to ? resolveEdgeSides(edge, from.position, to.position) : edge;
+    const look = connectorLook(edge, from, to);
+    const edgeIssues = badgeIssuesForEdge(graph, edge.id).filter((i) => i.ruleId !== 'relation-invalid');
+    const data: ConnectorEdgeData =
+      edgeIssues.length > 0
+        ? {
+            ...look,
+            badgeLabel: edgeIssues.map((i) => i.label).join(' · '),
+            badgeHint: edgeIssues.map((i) => i.hint).join('\n'),
+          }
+        : look;
     edges.push({
       id: edge.id,
       source: edge.source,
@@ -125,7 +147,7 @@ export function deriveReactFlowGraph(
       targetHandle: targetHandleId(sides.targetSide),
       type: CONNECTOR_EDGE_TYPE,
       selected: options?.selectedEdgeId === edge.id,
-      data: connectorLook(edge, from, to),
+      data,
       reconnectable: true,
       interactionWidth: EDGE_INTERACTION_WIDTH,
     });
@@ -169,13 +191,14 @@ function selectSelectedEdgeId(s: { selection: { edgeId: UUID | null } }): UUID |
   return s.selection.edgeId;
 }
 
-/** React hook returning the RF-ready `{ nodes, edges }`, memoized on canvas and edge selection. */
+/** React hook returning the RF-ready `{ nodes, edges }`, memoized on canvas, edge selection and library state. */
 export function useReactFlowGraph(): ReactFlowGraph {
   const canvas = useCanvasStore(selectCanvas);
   const selectedEdgeId = useCanvasStore(selectSelectedEdgeId);
   const revealed = useWalkthroughStore((s) => s.revealed);
+  const library = useLibraryStore((s) => s.libraryGraphView);
   return useMemo(
-    () => deriveReactFlowGraph(canvas, { selectedEdgeId, revealed }),
-    [canvas, selectedEdgeId, revealed],
+    () => deriveReactFlowGraph(canvas, { selectedEdgeId, revealed, library }),
+    [canvas, selectedEdgeId, revealed, library],
   );
 }

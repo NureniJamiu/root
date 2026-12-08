@@ -43,7 +43,7 @@ describe('stageStates', () => {
 
   it('knows which types belong to a stage', () => {
     expect([...stageTypes('problem')]).toEqual(['problem', 'objective', 'research-question', 'hypothesis', 'variable']);
-    expect([...stageTypes('framework')]).toEqual([]);
+    expect([...stageTypes('framework')]).toEqual(['theme']);
     const c = emptyCanvas();
     expect(stageStates(c)).toBe(stageStates(c));
   });

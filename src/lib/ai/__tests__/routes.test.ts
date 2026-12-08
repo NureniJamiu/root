@@ -8,6 +8,10 @@ import type { LanguageModel } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { extractedProvenance } from '../../../data/model/provenance';
+import { memoryBlobStore } from '../../blob-store';
+import { createLibraryStore } from '../../library-store';
+import type { LibraryStore } from '../../library-store';
 import { createRateLimiter, createSqlAiStore } from '../ai-store';
 import type { AiStore } from '../ai-store';
 import { deriveKeyFromSecret } from '../keys';
@@ -31,10 +35,13 @@ interface Setup {
   limit?: number;
   /** Pick a model per catalog entry; wins over `model`. */
   modelFor?: (model: AiModel) => LanguageModel;
-  timeouts?: Partial<Record<'suggest' | 'draft' | 'rewrite' | 'test' | 'ask' | 'review' | 'research' | 'describe', number>>;
+  timeouts?: Partial<
+    Record<'suggest' | 'draft' | 'rewrite' | 'test' | 'ask' | 'review' | 'research' | 'describe' | 'observe', number>
+  >;
   projects?: Record<string, LoadedProject>;
   /** Research sources; none turns research off. */
   research?: SearchProvider[];
+  library?: LibraryStore;
 }
 
 /** A model whose every call fails the way a provider's HTTP error does. */
@@ -93,6 +100,7 @@ async function start(setup: Setup = {}) {
       loadProject: async (userId, projectId) => (userId === 'user-1' ? setup.projects?.[projectId] ?? null : null),
       buildEmbedder: (modelId) => ({ modelId, embed: async (values) => values.map(() => [1, 0]) }),
       ...(setup.research ? { research: setup.research } : {}),
+      ...(setup.library ? { library: setup.library } : {}),
       buildModel: (model, apiKey) => {
         calls.push({ model, apiKey });
         if (setup.modelFor) return setup.modelFor(model);
@@ -324,10 +332,11 @@ describe('/api/ai', () => {
       const res = await call('/review', { body: { projectId: PROJECT } });
       expect(res.status).toBe(200);
       const body = await res.json();
-      // The same rules as the cards: the conclusion has no evidence and the finding is not used.
+      // The same rules as the cards: the conclusion has no evidence and the finding is not used (and unsourced).
       expect(body.issues.map((i: { kind: string; ruleId?: string }) => [i.kind, i.ruleId ?? null])).toEqual([
         ['unsupported', 'conclusion-unbacked'],
         ['gap', 'finding-dangling'],
+        ['gap', 'finding-unsourced'],
         ['gap', null],
       ]);
       expect(body.issues[0].ruleVersion).toBe(2);
@@ -348,10 +357,11 @@ describe('/api/ai', () => {
       expect(kindsAndRules(body.issues)).toEqual([
         ['unsupported', 'conclusion-unbacked'],
         ['gap', 'finding-dangling'],
+        ['gap', 'finding-unsourced'],
         ['gap', null],
         ['gap', null],
       ]);
-      expect(body.issues.slice(2).map((i: { message: string; sources: unknown }) => [i.message, i.sources])).toEqual([
+      expect(body.issues.slice(3).map((i: { message: string; sources: unknown }) => [i.message, i.sources])).toEqual([
         ['Says nothing about naps.', [{ kind: 'idea', ideaId: CONCLUSION }]],
         ['No sample size given.', [{ kind: 'idea', ideaId: IDEA }]],
       ]);
@@ -364,7 +374,7 @@ describe('/api/ai', () => {
       };
       const { call } = await start({ projects: { [PROJECT]: linked }, model: jsonModel({ issues: [] }) });
       const body = await (await call('/review', { body: { projectId: PROJECT } })).json();
-      expect(body.issues).toEqual([]);
+      expect(body.issues.map((i: { ruleId?: string }) => i.ruleId)).toEqual(['finding-unsourced']);
     });
 
     it('makes ideas from text and suggests tidying', async () => {
@@ -449,6 +459,192 @@ describe('/api/ai', () => {
       expect((await ok.json()).descriptions).toEqual([{ imageId: IMG, caption: 'A chart.', text: '' }]);
       const bad = await call('/describe', { body: { images: [{ id: IMG, dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' }] } });
       expect(bad.status).toBe(400);
+    });
+  });
+
+  describe('observe (ai.observe)', () => {
+    const PROJECT = '00000000-0000-4000-8000-0000000000c1';
+    const NODE = '00000000-0000-4000-8000-0000000000c2';
+    const observeProjectCanvas = {
+      title: 'Sleep Study',
+      nodes: [{ id: NODE, title: 'Sleep improves recall', body: '', type: 'topic' as const }],
+      edges: [],
+    };
+    const observeProjects: Record<string, LoadedProject> = {
+      [PROJECT]: {
+        title: 'Sleep Study',
+        canvas: observeProjectCanvas,
+        graph: { nodes: observeProjectCanvas.nodes, edges: [] },
+        documents: [],
+      },
+    };
+
+    async function seedLibrary() {
+      const sql = memorySql();
+      const library = createLibraryStore(sql, memoryBlobStore());
+      const acceptedEntry = await library.create('user-1', 'pro', {
+        origin: 'researcher',
+        contentState: 'full-text',
+        metadata: { title: 'Accepted Paper' },
+      });
+      const text = 'Short naps consolidate declarative memory. Candidate-only note.';
+      await library.addPaperTextVersion(
+        'user-1',
+        acceptedEntry.id,
+        text,
+        [{ kind: 'paragraph', page: 1, start: 0, end: text.length, extractable: true }],
+        1,
+      );
+      const validAnchor = {
+        libraryEntryId: acceptedEntry.id,
+        version: 1,
+        page: 1,
+        start: 0,
+        end: 42,
+        quote: text.slice(0, 42),
+      };
+      const candidateAnchor = {
+        libraryEntryId: acceptedEntry.id,
+        version: 1,
+        page: 1,
+        start: 43,
+        end: text.length,
+        quote: text.slice(43),
+      };
+      await library.addItem('user-1', acceptedEntry.id, {
+        id: '00000000-0000-4000-8000-000000000201',
+        entryId: acceptedEntry.id,
+        dimensionId: 'findings',
+        text: 'Naps consolidate memory.',
+        itemKind: 'stated',
+        confidence: 'supported',
+        reviewStatus: 'accepted',
+        anchor: validAnchor,
+        provenance: extractedProvenance(validAnchor, { by: 'researcher' }),
+      });
+      await library.addItem('user-1', acceptedEntry.id, {
+        id: '00000000-0000-4000-8000-000000000202',
+        entryId: acceptedEntry.id,
+        dimensionId: 'findings',
+        text: 'Unreviewed candidate.',
+        itemKind: 'stated',
+        confidence: 'uncertain',
+        reviewStatus: 'candidate',
+        anchor: candidateAnchor,
+        provenance: extractedProvenance(candidateAnchor, { by: 'researcher' }),
+      });
+      await library.include('user-1', PROJECT, acceptedEntry.id, { status: 'accepted', origin: 'researcher' });
+
+      // A candidate inclusion whose verified item must NOT be citable.
+      const candidateEntry = await library.create('user-1', 'pro', {
+        origin: 'ai',
+        contentState: 'full-text',
+        metadata: { title: 'Candidate Paper' },
+      });
+      const candText = 'Unaccepted inclusion text.';
+      await library.addPaperTextVersion(
+        'user-1',
+        candidateEntry.id,
+        candText,
+        [{ kind: 'paragraph', page: 1, start: 0, end: candText.length, extractable: true }],
+        1,
+      );
+      const unacceptedIncAnchor = {
+        libraryEntryId: candidateEntry.id,
+        version: 1,
+        page: 1,
+        start: 0,
+        end: candText.length,
+        quote: candText,
+      };
+      await library.addItem('user-1', candidateEntry.id, {
+        id: '00000000-0000-4000-8000-000000000203',
+        entryId: candidateEntry.id,
+        dimensionId: 'findings',
+        text: 'From candidate inclusion.',
+        itemKind: 'stated',
+        confidence: 'supported',
+        reviewStatus: 'verified',
+        anchor: unacceptedIncAnchor,
+        provenance: extractedProvenance(unacceptedIncAnchor, { by: 'researcher' }),
+      });
+      await library.include('user-1', PROJECT, candidateEntry.id, { status: 'candidate', origin: 'ai' });
+
+      return { library, acceptedEntry, validAnchor, candidateAnchor, unacceptedIncAnchor };
+    }
+
+    it('is Pro-gated and refuses Free users with 403 upgrade before touching the model', async () => {
+      const { library } = await seedLibrary();
+      const model = jsonModel({ observations: [] });
+      const { call } = await start({ projects: observeProjects, library, model, plan: 'free' });
+      const res = await call('/observe', { body: { projectId: PROJECT } });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'upgrade', feature: 'ai.observe' });
+      expect(model.doGenerateCalls).toHaveLength(0);
+    });
+
+    it('returns 404 for missing or foreign project', async () => {
+      const { library } = await seedLibrary();
+      const { call } = await start({ projects: observeProjects, library, model: jsonModel({ observations: [] }) });
+      const missing = await call('/observe', { body: { projectId: '00000000-0000-4000-8000-0000000000ff' } });
+      const foreign = await call('/observe', { body: { projectId: PROJECT }, user: 'user-2' });
+      expect(missing.status).toBe(404);
+      expect(foreign.status).toBe(404);
+    });
+
+    it('returns grounded proposals only, drops invalid citations, and writes nothing to the library store', async () => {
+      const { library, acceptedEntry, validAnchor, candidateAnchor, unacceptedIncAnchor } = await seedLibrary();
+      const beforeRecord = await library.getRecord('user-1', acceptedEntry.id);
+      const beforeInclusions = await library.listInclusions('user-1', PROJECT);
+
+      const model = jsonModel({
+        observations: [
+          {
+            title: 'Memory consolidation pattern',
+            text: 'Accepted evidence points to nap consolidation.',
+            citedAnchors: [validAnchor, candidateAnchor, unacceptedIncAnchor],
+            themes: [{ key: 't1', title: 'Nap consolidation' }],
+          },
+          {
+            title: 'Ungrounded observation',
+            text: 'Relies only on unaccepted evidence.',
+            citedAnchors: [candidateAnchor, unacceptedIncAnchor],
+          },
+        ],
+      });
+
+      const { call, store } = await start({ projects: observeProjects, library, model });
+      const res = await call('/observe', { body: { projectId: PROJECT } });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.projectId).toBe(PROJECT);
+      expect(body.observations).toEqual([
+        {
+          title: 'Memory consolidation pattern',
+          text: 'Accepted evidence points to nap consolidation.',
+          citedAnchors: [validAnchor],
+          themes: [{ key: 't1', title: 'Nap consolidation' }],
+        },
+      ]);
+      expect(body.model).toBeTruthy();
+      expect(body.allowance).toBeTruthy();
+      expect(await store.countActions('user-1', '2000-01-01T00:00:00.000Z')).toBe(1);
+
+      // Nothing stored in the library as computed agreement (Requirements 17.8, 17.9).
+      expect(await library.getRecord('user-1', acceptedEntry.id)).toEqual(beforeRecord);
+      expect(await library.listInclusions('user-1', PROJECT)).toEqual(beforeInclusions);
+    });
+
+    it('returns 504 when observe exceeds its timeout (Req 17.12)', async () => {
+      const { library } = await seedLibrary();
+      const { call } = await start({
+        projects: observeProjects,
+        library,
+        model: silentModel(),
+        timeouts: { observe: 50 },
+      });
+      const res = await call('/observe', { body: { projectId: PROJECT } });
+      expect(res.status).toBe(504);
     });
   });
 });

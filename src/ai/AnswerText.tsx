@@ -11,6 +11,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 import { useCanvasStore } from '../data';
+import type { PassageAnchor } from '../data/anchor';
 import { parseSourceMarker } from '../lib/ai/citations';
 import { typeColorToken } from '../nodes';
 import type { TypeColorToken } from '../nodes';
@@ -21,6 +22,8 @@ import type { Inline } from '../lib/markdown';
 export interface SourceNavigation {
   readonly onIdea: (ideaId: string) => void;
   readonly onPassage: (documentId: string, blockId: string | null) => void;
+  /** Open the Source_Reader at an anchored library passage (Requirement 18.3). */
+  readonly onAnchor?: (anchor: PassageAnchor) => void;
   /** A document's title, or null when it no longer exists. */
   readonly documentTitle: (documentId: string) => string | null;
 }
@@ -31,9 +34,10 @@ const TYPE_DOT: Record<TypeColorToken, string> = {
   question: 'bg-question',
   conclusion: 'bg-conclusion',
   framing: 'bg-framing',
+  evidence: 'bg-evidence',
 };
 
-const MARKER = /\[\[((?:idea|doc):[^\]]+)\]\]/g;
+const MARKER = /\[\[((?:idea|doc|anchor):[^\]]+)\]\]/g;
 
 /** A chip for one source; shows what it points at, or that it is gone. */
 export function SourceChip({ source, nav }: { readonly source: AiSource; readonly nav: SourceNavigation }): JSX.Element {
@@ -52,6 +56,22 @@ export function SourceChip({ source, nav }: { readonly source: AiSource; readonl
       >
         <span className={`ai-chip-dot ${TYPE_DOT[typeColorToken(idea.type)]}`} aria-hidden="true" />
         {idea.title || 'Untitled idea'}
+      </button>
+    );
+  }
+  if (source.kind === 'anchor') {
+    const { anchor } = source;
+    const excerpt = anchor.quote.length > 48 ? `${anchor.quote.slice(0, 47)}…` : anchor.quote;
+    return (
+      <button
+        type="button"
+        className="ai-chip"
+        onClick={() => nav.onAnchor?.(anchor)}
+        title={`Open source at p. ${anchor.page}: “${excerpt}”`}
+        data-testid="ai-source-anchor"
+      >
+        <span aria-hidden="true">¶</span>
+        p. {anchor.page}
       </button>
     );
   }

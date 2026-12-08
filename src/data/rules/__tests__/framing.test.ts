@@ -8,11 +8,13 @@ import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
 import { arbCanvas } from '../../__tests__/arbitraries';
+import { OBSERVATION_ONLY_RULES } from '../../model/rules';
 import type { Canvas } from '../../types';
 import { issuesFor, runRules } from '..';
 import { build } from './build';
 
-const kinds = (c: Canvas, id: string): string[] => issuesFor(c, id).map((i) => i.ruleId);
+const badgeIssues = (c: Canvas, id: string) => issuesFor(c, id).filter((i) => !OBSERVATION_ONLY_RULES.has(i.ruleId));
+const kinds = (c: Canvas, id: string): string[] => badgeIssues(c, id).map((i) => i.ruleId);
 
 describe('rq-without-objective', () => {
   test('a research question on its own, or only related to an objective, has no objective', () => {
@@ -94,7 +96,7 @@ describe('relation-invalid', () => {
   test('a relation the map does not allow for its cards is flagged on the card it was drawn from', () => {
     // A question retyped to a conclusion leaves an `answers` connector that no longer fits.
     const { c, id, edgeId } = build(['f1', 'c1'], ['f1>c1:answers']);
-    expect(issuesFor(c, id('f1'))).toEqual([
+    expect(badgeIssues(c, id('f1'))).toEqual([
       expect.objectContaining({
         ruleId: 'relation-invalid',
         nodeIds: [id('f1'), id('c1')],
@@ -166,7 +168,8 @@ describe('old canvases', () => {
     fc.assert(
       fc.property(arbCanvas, (c) => {
         const migrated = asMigrated(c);
-        expect(runRules(migrated).every((i) => EVIDENCE.has(i.ruleId))).toBe(true);
+        const badges = runRules(migrated).filter((i) => !OBSERVATION_ONLY_RULES.has(i.ruleId));
+        expect(badges.every((i) => EVIDENCE.has(i.ruleId))).toBe(true);
       }),
       { numRuns: 200 },
     );

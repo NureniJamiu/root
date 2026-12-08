@@ -15,7 +15,7 @@ import { embedMany } from 'ai';
 import type { EmbeddingModel } from 'ai';
 
 import { EMBEDDING_DIMENSIONS } from './providers';
-import { buildChunks, chunksSize } from './project-content';
+import { LIBRARY_PASSAGES_MAX, buildChunks, chunksSize } from './project-content';
 import type { Chunk, ProjectContent } from './project-content';
 import type { SearchHit, SearchIndex } from './search-index';
 
@@ -149,16 +149,35 @@ export interface Gathered {
   readonly semantic: boolean;
 }
 
+/** Keep all non-library chunks and at most `LIBRARY_PASSAGES_MAX` (20) library chunks (Requirement 18.6). */
+function capLibraryChunks(chunks: readonly Chunk[]): Chunk[] {
+  let libCount = 0;
+  return chunks.filter((c) => {
+    if (c.source.kind !== 'library') return true;
+    if (libCount >= LIBRARY_PASSAGES_MAX) return false;
+    libCount += 1;
+    return true;
+  });
+}
+
 /** Bring the index up to date and pick the passages for a prompt. */
 export async function gatherContext(input: GatherInput): Promise<Gathered> {
-  const chunks = buildChunks(input.content);
+  const projectChunks = buildChunks(input.content);
   const { index, userId, projectId, embedder } = input;
-  const stale = await index.sync(userId, projectId, chunks, embedder?.modelId ?? null);
+  const stale = await index.sync(userId, projectId, projectChunks, embedder?.modelId ?? null);
+  const libChunks = await index.listLibraryChunks(userId, projectId);
+  const allChunks = libChunks.length > 0 ? [...projectChunks, ...libChunks] : projectChunks;
 
-  if (chunksSize(chunks) <= input.budget) return { chunks, mode: 'whole', semantic: false };
+  if (chunksSize(allChunks) <= input.budget && libChunks.length <= LIBRARY_PASSAGES_MAX) {
+    return { chunks: allChunks, mode: 'whole', semantic: false };
+  }
   if (input.query === null) {
-    // No question: ideas first (they carry the argument), then documents.
-    const ordered = [...chunks.filter((c) => c.source.kind === 'idea'), ...chunks.filter((c) => c.source.kind === 'doc')];
+    // No question: ideas first (they carry the argument), then documents, then up to 20 library passages.
+    const ordered = [
+      ...projectChunks.filter((c) => c.source.kind === 'idea'),
+      ...projectChunks.filter((c) => c.source.kind === 'doc'),
+      ...libChunks.slice(0, LIBRARY_PASSAGES_MAX),
+    ];
     return { chunks: withinBudget(ordered, input.budget), mode: 'search', semantic: false };
   }
 
@@ -186,10 +205,11 @@ export async function gatherContext(input: GatherInput): Promise<Gathered> {
     }
   }
 
-  const ranked = fuseRankings(lists).slice(0, 16);
+  const ranked = fuseRankings(lists).slice(0, 30);
   if (ranked.length === 0) {
-    // Nothing matched: give the model the ideas, so it can still say what is there.
-    return { chunks: withinBudget(chunks, input.budget), mode: 'search', semantic };
+    // Nothing matched: give the model the ideas, documents, and up to 20 library passages.
+    const fallback = [...projectChunks, ...libChunks.slice(0, LIBRARY_PASSAGES_MAX)];
+    return { chunks: withinBudget(fallback, input.budget), mode: 'search', semantic };
   }
-  return { chunks: expandHits(ranked, chunks, input.budget), mode: 'search', semantic };
+  return { chunks: capLibraryChunks(expandHits(ranked, allChunks, input.budget)), mode: 'search', semantic };
 }

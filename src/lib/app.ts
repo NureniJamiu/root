@@ -17,18 +17,32 @@ import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
+import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
+import type { DocumentStore } from './document-store';
+import {
+  createLibraryRouter,
+  createProjectInclusionsRouter,
+  createProjectObservationsRouter,
+} from './library-api';
+import { createLibraryStore } from './library-store';
+import type { LibraryStore } from './library-store';
+import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
 import { devMailboxEnabled, lastMailTo } from './mailer';
 import { createProjectStore, ProjectError } from './project-store';
+import type { ProjectStore } from './project-store';
 import type { Sql } from './sql';
 import { createRateLimiter, createSqlAiStore } from './ai/ai-store';
 import type { RateLimiter } from './ai/ai-store';
 import { deriveKeyFromSecret } from './ai/keys';
 import { isPlan } from './ai/plans';
 import { toPromptCanvas } from './ai/project-content';
+import type { LoadedProject } from './ai/project-content';
 import { readAiEnv } from './ai/providers';
 import { createAiRouter } from './ai/routes';
+import type { AiRouterOptions } from './ai/routes';
 import { readResearchEnv, searchProvidersFor } from './ai/web-search';
+import type { FetchLike } from './ai/web-search';
 import { createSearchIndex } from './ai/search-index';
 import { createSqlBillingStore } from './billing/billing-store';
 import { createBillingRouter, readBillingEnv } from './billing/routes';
@@ -44,9 +58,62 @@ export interface AppDeps {
   readonly aiLimiter: RateLimiter;
   /** Settings: `process.env` on Node, the Worker's vars and secrets on Workers. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /**
+   * Kick the ingestion runner promptly after an Entry_Point enqueues a job
+   * (deferred from task 6.10). On Node this is a no-op — the `setInterval` loop
+   * in `server.ts` claims the job on its next tick; on Workers it maps to
+   * `ctx.waitUntil(runTick(...))`. Defaults to a no-op when omitted.
+   */
+  readonly scheduleTick?: () => void;
+  /** Optional `fetch` override for the Scholarly_Registry (used by `E2E_MOCKS=1`). */
+  readonly registryFetch?: FetchLike;
+  /** Optional `buildModel` override for `/api/ai/*` (used by `E2E_MOCKS=1`). */
+  readonly buildModel?: AiRouterOptions['buildModel'];
 }
 
-export async function createApp({ sql, auth, blobs, aiLimiter, env }: AppDeps): Promise<express.Express> {
+export interface ProjectLoaderStores {
+  readonly projects: Pick<ProjectStore, 'get'>;
+  readonly documents: Pick<DocumentStore, 'list' | 'get'>;
+  readonly library: Pick<LibraryStore, 'graphView'>;
+}
+
+/**
+ * Load a saved project for AI features (`ai.ask`, `ai.review`): its prompt
+ * canvas, documents, and full `GraphView` with the user+project's
+ * `LibraryGraphView` attached so the server gap check runs the same rules on
+ * the same inputs as the client (M1 plan D7, Requirement 14.12).
+ */
+export async function loadProject(
+  stores: ProjectLoaderStores,
+  userId: string,
+  projectId: string,
+): Promise<LoadedProject | null> {
+  const project = await stores.projects.get(userId, projectId);
+  if (!project) return null;
+  const [summaries, libraryView] = await Promise.all([
+    stores.documents.list(userId, projectId),
+    stores.library.graphView(userId, projectId),
+  ]);
+  const docs = await Promise.all(summaries.map((summary) => stores.documents.get(userId, projectId, summary.id)));
+  return {
+    title: project.title,
+    canvas: toPromptCanvas(project.canvas),
+    // The gap check's rules read the whole canvas plus the project's library state, as the cards do.
+    graph: { ...project.canvas, library: libraryView },
+    documents: docs.flatMap((doc) => (doc ? [{ id: doc.id, title: doc.title, content: doc.content }] : [])),
+  };
+}
+
+export async function createApp({
+  sql,
+  auth,
+  blobs,
+  aiLimiter,
+  env,
+  scheduleTick,
+  registryFetch,
+  buildModel,
+}: AppDeps): Promise<express.Express> {
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
   // Let Better Auth finish setting up now. On Workers the app is built during
@@ -111,7 +178,12 @@ export async function createApp({ sql, auth, blobs, aiLimiter, env }: AppDeps): 
   const documentJson = express.json({ limit: '3mb' });
   const imageBody = express.raw({ type: 'image/*', limit: '5mb' });
 
-  const projects = createProjectStore(sql, blobs);
+  const library = createLibraryStore(sql, blobs ?? sqliteBlobStore(sql));
+  const projects = createProjectStore(sql, blobs, {
+    // Deleting a project clears its Project_Inclusions in the same batch; the
+    // Library_Entries themselves survive (the library is per user, shared).
+    removalStatements: (userId, id) => library.inclusionRemovalStatements(userId, id),
+  });
   const documents = createDocumentStore(sql, blobs);
   const searchIndex = createSearchIndex(sql);
 
@@ -284,6 +356,7 @@ export async function createApp({ sql, auth, blobs, aiLimiter, env }: AppDeps): 
   // Everyone is on Pro in development so every feature can be tried; Free in production.
   const aiDefaultPlan = isPlan(env.AI_DEFAULT_PLAN) ? env.AI_DEFAULT_PLAN : isProduction ? 'free' : 'pro';
   const aiStore = createSqlAiStore(sql);
+  const registry = createScholarlyRegistry(readRegistryEnv(env), registryFetch);
   app.use(
     '/api/ai',
     requireUser,
@@ -295,25 +368,49 @@ export async function createApp({ sql, auth, blobs, aiLimiter, env }: AppDeps): 
       ),
       defaultPlan: aiDefaultPlan,
       limiter: aiLimiter,
+      ...(buildModel ? { buildModel } : {}),
       index: searchIndex,
       // Research this question: Wikipedia and OpenAlex (free), plus the web with a Tavily key.
       research: searchProvidersFor(readResearchEnv(env)),
-      // Ask and the gap check read the saved project: canvas and documents, never images.
-      loadProject: async (userId, projectId) => {
-        const project = await projects.get(userId, projectId);
-        if (!project) return null;
-        const summaries = await documents.list(userId, projectId);
-        const docs = await Promise.all(summaries.map((summary) => documents.get(userId, projectId, summary.id)));
-        return {
-          title: project.title,
-          canvas: toPromptCanvas(project.canvas),
-          // The gap check's rules read the whole canvas, as the cards do.
-          graph: project.canvas,
-          documents: docs.flatMap((doc) => (doc ? [{ id: doc.id, title: doc.title, content: doc.content }] : [])),
-        };
-      },
+      // Ask and the gap check read the saved project: canvas, documents and library state, never images.
+      loadProject: (userId, projectId) => loadProject({ projects, documents, library }, userId, projectId),
+      // Evidence Library store and Scholarly_Registry for `ai.extract`, `ai.discover` and `ai.observe`.
+      library,
+      registry,
     }),
   );
+
+  /* ------------------------------------------------------------------------ */
+  /* Evidence Library API Routes                                              */
+  /* ------------------------------------------------------------------------ */
+
+  // The one Library_Store built above (for the project-deletion cascade) is
+  // shared with the routers so the request path and the ingestion runner use
+  // the same store. `requireUser` in front puts the owner on res.locals.userId.
+  const libraryRouterOpts = {
+    store: library,
+    ai: aiStore,
+    defaultPlan: aiDefaultPlan,
+    index: searchIndex,
+    registry,
+    ownsProject: (userId: string, projectId: string) => projects.owns(userId, projectId),
+    // Entry_Point routes (task 8.3) kick the runner so a job starts promptly;
+    // on Node the interval loop would pick it up anyway.
+    ...(scheduleTick ? { scheduleTick } : {}),
+    // Resolve inclusion project titles for the entry-detail route.
+    projectTitles: async (userId: string, projectIds: readonly string[]) => {
+      if (projectIds.length === 0) return {};
+      const summaries = await projects.list(userId);
+      const wanted = new Set(projectIds);
+      const titles: Record<string, string | null> = {};
+      for (const summary of summaries) if (wanted.has(summary.id)) titles[summary.id] = summary.title;
+      return titles;
+    },
+  };
+  app.use('/api/library', requireUser, createLibraryRouter(libraryRouterOpts));
+  // `/api/projects` is already behind `requireUser` above.
+  app.use('/api/projects/:pid/inclusions', createProjectInclusionsRouter(libraryRouterOpts));
+  app.use('/api/projects/:pid/observations', createProjectObservationsRouter(libraryRouterOpts));
 
   /* ------------------------------------------------------------------------ */
   /* Source reader                                                            */

@@ -38,6 +38,9 @@ export const EDGE_COLOR_BY_RELATION: Readonly<Record<Exclude<RelationId, 'relate
   answers: 'rgb(var(--finding))',
   supports: 'rgb(var(--finding))',
   contradicts: 'rgb(var(--question))',
+  'notes-limitation': 'rgb(var(--question))',
+  'derived-from': 'rgb(var(--finding))',
+  'extracted-from': 'rgb(var(--finding))',
 });
 
 /** Stroke of a connector whose relation does not fit its two cards (the warning colour). */

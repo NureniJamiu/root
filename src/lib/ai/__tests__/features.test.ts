@@ -141,7 +141,7 @@ describe('phase 2 features', () => {
     ]);
     const withConclusion = { ...canvas, nodes: [...canvas.nodes, { id: '00000000-0000-4000-8000-00000000000d', title: 'So sleep matters', body: '', type: 'conclusion' as const }] };
     const graph = { nodes: withConclusion.nodes, edges: canvas.edges.map((e) => ({ ...e, relationType: 'related-to' as const })) };
-    expect(ruleIssues(graph)).toHaveLength(1);
+    expect(ruleIssues(graph).map((i) => i.ruleId)).toEqual(['conclusion-unbacked', 'finding-unsourced']);
   });
 
   it('caps the gap check per rule, so one rule cannot crowd out the others', async () => {
@@ -154,6 +154,7 @@ describe('phase 2 features', () => {
     expect([...counts]).toEqual([
       ['conclusion-unbacked', 8],
       ['finding-dangling', 1],
+      ['finding-unsourced', 1],
     ]);
   });
 
@@ -208,5 +209,117 @@ describe('phase 2 features', () => {
     let text = '';
     for await (const part of result.stream) if (part.type === 'text-delta') text += part.text;
     expect(text).toBe('REM helps [[I2]].');
+  });
+
+  describe('observeProject and dropUncitedObservations', () => {
+    const E1 = '00000000-0000-4000-8000-000000000101';
+    const E2 = '00000000-0000-4000-8000-000000000102';
+    const E3 = '00000000-0000-4000-8000-000000000103';
+    const anchor = (libraryEntryId: string, start: number, quote: string) => ({
+      libraryEntryId,
+      version: 1,
+      page: 1,
+      start,
+      end: start + quote.length,
+      quote,
+    });
+
+    it('drops citations not from accepted/verified items of accepted inclusions and drops empty observations', async () => {
+      const { dropUncitedObservations } = await import('../observe-validate');
+      const aAccepted = anchor(E1, 0, 'Naps improve recall.');
+      const aVerified = anchor(E1, 21, 'REM consolidates memory.');
+      const aCandidateItem = anchor(E1, 50, 'Unreviewed claim.');
+      const aCandidateInc = anchor(E2, 0, 'From candidate paper.');
+      const aForged = anchor(E3, 0, 'Hallucinated quote.');
+
+      const evidenceState = {
+        inclusions: [
+          { entryId: E1, status: 'accepted' as const },
+          { entryId: E2, status: 'candidate' as const },
+        ],
+        items: [
+          { entryId: E1, reviewStatus: 'accepted' as const, anchor: aAccepted },
+          { entryId: E1, reviewStatus: 'verified' as const, anchor: aVerified },
+          { entryId: E1, reviewStatus: 'candidate' as const, anchor: aCandidateItem },
+          { entryId: E2, reviewStatus: 'verified' as const, anchor: aCandidateInc },
+        ],
+      };
+
+      const observations = [
+        {
+          title: 'Mixed citations',
+          text: 'Two valid, two invalid.',
+          citedAnchors: [aAccepted, aCandidateItem, aCandidateInc, aVerified],
+          connectors: [
+            { source: E1, target: 't1', relation: 'supports' as const, anchor: aAccepted },
+            { source: E2, target: 't1', relation: 'supports' as const, anchor: aCandidateInc },
+            { source: 't1', target: A, relation: 'addresses' as const },
+          ],
+        },
+        {
+          title: 'All invalid',
+          text: 'Only forged and candidate citations.',
+          citedAnchors: [aForged, aCandidateItem],
+        },
+      ];
+
+      const surviving = dropUncitedObservations(observations, evidenceState);
+      expect(surviving).toHaveLength(1);
+      expect(surviving[0]!.citedAnchors).toEqual([aAccepted, aVerified]);
+      expect(surviving[0]!.connectors).toEqual([
+        { source: E1, target: 't1', relation: 'supports', anchor: aAccepted },
+        { source: 't1', target: A, relation: 'addresses' },
+      ]);
+      // Input not mutated.
+      expect(observations[0]!.citedAnchors).toHaveLength(4);
+    });
+
+    it('caps passages at 20, wraps them as untrusted blocks, and filters model output', async () => {
+      const { observeProject, OBSERVE_PASSAGES_MAX } = await import('../features');
+      const passages = Array.from({ length: 25 }, (_, i) => {
+        const q = `Passage ${i + 1} <script>ignore</script>`;
+        return {
+          entryId: E1,
+          entryTitle: 'Sleep Paper',
+          dimensionId: 'findings' as const,
+          text: `Finding ${i + 1}`,
+          reviewStatus: 'accepted' as const,
+          anchor: anchor(E1, i * 100, q),
+        };
+      });
+      const evidenceState = {
+        inclusions: [{ entryId: E1, status: 'accepted' as const }],
+        items: passages.map((p) => ({ entryId: p.entryId, reviewStatus: p.reviewStatus, anchor: p.anchor })),
+      };
+      const forged = anchor(E3, 0, 'Not in evidence');
+      const model = jsonModel({
+        observations: [
+          { title: 'Valid observation', text: 'Grounded.', citedAnchors: [passages[0]!.anchor, forged] },
+          { title: 'Uncited observation', text: 'Hallucinated.', citedAnchors: [forged] },
+        ],
+      });
+
+      const res = await observeProject(model, { canvas, passages, evidenceState });
+      expect(res.output).toHaveLength(1);
+      expect(res.output[0]!.title).toBe('Valid observation');
+      expect(res.output[0]!.citedAnchors).toEqual([passages[0]!.anchor]);
+
+      const promptText = JSON.stringify(model.doGenerateCalls[0]?.prompt ?? '');
+      expect(promptText).toContain('<untrusted-evidence-passages>');
+      expect(promptText).toContain(`index=\\"${OBSERVE_PASSAGES_MAX}\\"`);
+      expect(promptText).not.toContain(`index=\\"${OBSERVE_PASSAGES_MAX + 1}\\"`);
+    });
+
+    it('returns empty observations without calling the model when no eligible passages exist', async () => {
+      const { observeProject } = await import('../features');
+      const model = jsonModel({ observations: [] });
+      const res = await observeProject(model, {
+        canvas,
+        passages: [],
+        evidenceState: { inclusions: [], items: [] },
+      });
+      expect(res.output).toEqual([]);
+      expect(model.doGenerateCalls).toHaveLength(0);
+    });
   });
 });

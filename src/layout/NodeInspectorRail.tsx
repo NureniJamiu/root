@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import {
   allowedRelations,
+  badgeIssuesByEdge,
+  badgeIssuesByNode,
   canvasActions,
+  graphWithLibrary,
   isRelationAllowed,
-  issuesByNode,
   nodeLabel,
   nodeOrdinals,
   nodeTypeLabel,
@@ -11,12 +13,16 @@ import {
   useCanvasStore,
   useDocLinksStore,
 } from '../data';
-import type { Edge, Issue, Node, RelationType, RuleId, Side, Source, UUID } from '../data';
+import type { Edge, Issue, Node, PassageAnchor, RelationType, RuleId, Side, Source, UUID } from '../data';
+import type { EvidenceItem } from '../lib/evidence-record';
+import { useLibraryStore } from '../library';
+import type { LibraryEntryDetail } from '../library';
+import { needsPassagePrompt, sourceCardForEvidenceEdge } from '../canvas';
 import type { DragState } from '../canvas';
 import type { SaveStatus } from '../lib/save-queue';
 import { formatReference } from '../lib/citation';
 import { Button } from '../ui/Button';
-import { IDEA_DRAG_MIME, MarkdownText, typeColor } from '../nodes';
+import { IDEA_DRAG_MIME, MarkdownText, SourceCardInspector, typeColor } from '../nodes';
 import { ImageMosaic } from './ImageGallery';
 
 export interface NodeInspectorRailProps {
@@ -47,6 +53,12 @@ export interface NodeInspectorRailProps {
   readonly isDescribingImages?: boolean;
   /** Open an idea's source address in the reader. */
   readonly onReadSource?: ((url: string) => void) | undefined;
+  /** Place an accepted/verified Evidence_Item from a selected Source_Card onto the canvas. */
+  readonly onPlaceEvidenceItem?: ((item: EvidenceItem, entry: LibraryEntryDetail) => void) | undefined;
+  /** Open the Passage_Prompt for an evidence connector from a Source_Card (Req 10.10). */
+  readonly onRequestPassagePrompt?: ((edgeId: UUID) => void) | undefined;
+  /** Open a connector's stored Passage_Anchor in the Source_Reader (Req 10.7). */
+  readonly onOpenPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
 }
 
 const SAVE_LABELS: Record<SaveStatus, string> = {
@@ -87,7 +99,17 @@ const SIDE_OPTIONS: readonly Side[] = ['top', 'right', 'bottom', 'left'];
  * allows for its two cards, read from the first card to the second, plus the
  * current relation when it does not fit (it stays until the person changes it).
  */
-function RelationPicker({ edge, from, to }: { readonly edge: Edge; readonly from: Node; readonly to: Node }): JSX.Element {
+function RelationPicker({
+  edge,
+  from,
+  to,
+  onRequestPassagePrompt,
+}: {
+  readonly edge: Edge;
+  readonly from: Node;
+  readonly to: Node;
+  readonly onRequestPassagePrompt?: ((edgeId: UUID) => void) | undefined;
+}): JSX.Element {
   const fits = isRelationAllowed(edge.relationType, from.type, to.type);
   const options: RelationType[] = allowedRelations(from.type, to.type);
   if (!fits) options.unshift(edge.relationType);
@@ -97,7 +119,13 @@ function RelationPicker({ edge, from, to }: { readonly edge: Edge; readonly from
         <span className="text-muted text-[8.5px] uppercase">Relation</span>
         <select
           value={edge.relationType}
-          onChange={(e) => canvasActions.setEdgeRelation(edge.id, e.target.value as RelationType)}
+          onChange={(e) => {
+            const nextRelation = e.target.value as RelationType;
+            canvasActions.setEdgeRelation(edge.id, nextRelation);
+            if (needsPassagePrompt({ ...edge, relationType: nextRelation }, [from, to])) {
+              onRequestPassagePrompt?.(edge.id);
+            }
+          }}
           className="font-mono text-[9px] bg-panel border border-rule rounded-[2px] px-1 py-0.5 text-ink focus:outline-none focus:border-topic cursor-pointer"
           data-testid="connector-relation"
         >
@@ -127,14 +155,26 @@ function ConnectorPanel({
   byId,
   labelOf,
   nameOf,
+  edgeIssues,
+  onRequestPassagePrompt,
+  onOpenPassageAnchor,
 }: {
   readonly edge: Edge;
   readonly byId: ReadonlyMap<UUID, Node>;
   readonly labelOf: (node: Node) => string;
   readonly nameOf: (node: Node) => string;
+  readonly edgeIssues: readonly Issue[];
+  readonly onRequestPassagePrompt?: ((edgeId: UUID) => void) | undefined;
+  readonly onOpenPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
 }): JSX.Element {
   const from = byId.get(edge.source);
   const to = byId.get(edge.target);
+  const endpoints: readonly Node[] = from && to ? [from, to] : [];
+  const hasSourceEvidenceSubject = endpoints.length === 2 && sourceCardForEvidenceEdge(edge, endpoints) !== null;
+  const canAnchorEdge =
+    edge.anchor === undefined &&
+    (edgeIssues.some((i) => i.ruleId === 'evidence-edge-unanchored') ||
+      (endpoints.length === 2 && needsPassagePrompt(edge, endpoints)));
   const row = (
     label: string,
     node: Node | undefined,
@@ -181,8 +221,62 @@ function ConnectorPanel({
       <div className="border border-rule bg-paper rounded-[2px] p-2.5 flex flex-col gap-2.5 font-mono text-[9.5px]">
         {row('From', from, edge.sourceSide, 'sourceSide', edge.sourcePinned)}
         {row('To', to, edge.targetSide, 'targetSide', edge.targetPinned)}
-        {from && to && <RelationPicker edge={edge} from={from} to={to} />}
+        {from && to && (
+          <RelationPicker
+            edge={edge}
+            from={from}
+            to={to}
+            onRequestPassagePrompt={onRequestPassagePrompt}
+          />
+        )}
       </div>
+      {edge.anchor && (
+        <section
+          className="border border-rule bg-paper rounded-[2px] p-2.5 flex flex-col gap-1.5"
+          data-testid="connector-anchor"
+        >
+          <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
+            <span>Passage anchor</span>
+            <span>p. {edge.anchor.page}</span>
+          </div>
+          <blockquote className="m-0 pl-2.5 border-l-2 border-topic font-serif italic text-[12.5px] leading-[18px] text-ink-3 whitespace-pre-wrap">
+            {edge.anchor.quote}
+          </blockquote>
+          <div className="flex items-center gap-3 pt-0.5">
+            {onOpenPassageAnchor && (
+              <button
+                type="button"
+                onClick={() => onOpenPassageAnchor(edge.anchor!)}
+                className="font-mono text-[10px] text-topic hover:underline cursor-pointer"
+                data-testid="btn-connector-read-passage"
+              >
+                Read passage
+              </button>
+            )}
+            {onRequestPassagePrompt && hasSourceEvidenceSubject && (
+              <button
+                type="button"
+                onClick={() => onRequestPassagePrompt(edge.id)}
+                className="font-mono text-[10px] text-muted hover:text-ink hover:underline cursor-pointer"
+                data-testid="btn-anchor-connector"
+              >
+                Change passage
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+      {canAnchorEdge && onRequestPassagePrompt && (
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => onRequestPassagePrompt(edge.id)}
+          className="font-mono text-[10px] h-8 justify-center"
+          data-testid="btn-anchor-connector"
+        >
+          Anchor to passage
+        </Button>
+      )}
       <p className="font-serif text-[12px] leading-[18px] text-ink-3 m-0">
         With the connector selected, drag either end to attach it to another card or side. A side you pick stays pinned when the card moves; double-click the connector, or use Auto-route, to let it follow the facing sides again.
       </p>
@@ -317,6 +411,10 @@ const ISSUE_GROUPS: readonly { readonly ruleId: RuleId; readonly slug: string; r
   { ruleId: 'objective-off-problem', slug: 'objective-off-problem', title: 'Objectives not tied to the problem' },
   { ruleId: 'hypothesis-without-variable', slug: 'hypothesis-without-variable', title: 'Hypotheses with no variables' },
   { ruleId: 'relation-invalid', slug: 'relation-invalid', title: "Cards with connectors that don't fit" },
+  { ruleId: 'source-unresolved', slug: 'source-unresolved', title: 'Sources not included in this project' },
+  { ruleId: 'anchor-unresolved', slug: 'anchor-unresolved', title: 'Cards with unavailable passages' },
+  { ruleId: 'interpretation-underived', slug: 'interpretation-underived', title: 'Interpretations with no backing finding' },
+  { ruleId: 'theme-without-evidence', slug: 'theme-without-evidence', title: 'Themes with no supporting evidence' },
 ];
 
 /** Types some check looks at; the overview shows once the canvas holds one of them. */
@@ -326,6 +424,9 @@ const CHECKED_TYPES: ReadonlySet<string> = new Set([
   'research-question',
   'objective',
   'hypothesis',
+  'source',
+  'theme',
+  'interpretation',
 ]);
 
 /** Types only the problem-framing checks look at. */
@@ -399,20 +500,25 @@ export function NodeInspectorRail({
   onDescribeImages,
   isDescribingImages = false,
   onReadSource,
+  onPlaceEvidenceItem,
+  onRequestPassagePrompt,
+  onOpenPassageAnchor,
 }: NodeInspectorRailProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
+  const library = useLibraryStore((s) => s.libraryGraphView);
   const selectionId = useCanvasStore((s) => s.selection.nodeId);
   const selectedEdgeId = useCanvasStore((s) => s.selection.edgeId);
 
-  // Indexes built once per canvas change, not once per lookup.
-  const { byId, ordinals, issues } = useMemo(
-    () => ({
+  // Indexes built once per canvas/library change, not once per lookup.
+  const { byId, ordinals, issues, edgeIssues } = useMemo(() => {
+    const graph = graphWithLibrary(canvas, library);
+    return {
       byId: new Map(canvas.nodes.map((n) => [n.id, n])),
       ordinals: nodeOrdinals(canvas),
-      issues: issuesByNode(canvas),
-    }),
-    [canvas],
-  );
+      issues: badgeIssuesByNode(graph),
+      edgeIssues: badgeIssuesByEdge(graph),
+    };
+  }, [canvas, library]);
 
   const selectedNode: Node | undefined = selectionId ? byId.get(selectionId) : undefined;
   const citingDocs = useDocLinksStore((st) => (selectionId ? st.byIdea[selectionId] : undefined));
@@ -507,6 +613,10 @@ export function NodeInspectorRail({
 
             {issues.has(selectedNode.id) && (
               <EvidenceSection issues={issues.get(selectedNode.id) ?? []} byId={byId} labelOf={labelOf} />
+            )}
+
+            {selectedNode.type === 'source' && (
+              <SourceCardInspector node={selectedNode} onPlaceItem={onPlaceEvidenceItem} />
             )}
 
             {/* Notes */}
@@ -657,7 +767,20 @@ export function NodeInspectorRail({
 
           </>
         ) : selectedEdge ? (
-          <ConnectorPanel edge={selectedEdge} byId={byId} labelOf={labelOf} nameOf={nameOf} />
+          <>
+            <ConnectorPanel
+              edge={selectedEdge}
+              byId={byId}
+              labelOf={labelOf}
+              nameOf={nameOf}
+              edgeIssues={edgeIssues.get(selectedEdge.id) ?? []}
+              onRequestPassagePrompt={onRequestPassagePrompt}
+              onOpenPassageAnchor={onOpenPassageAnchor}
+            />
+            {(edgeIssues.get(selectedEdge.id)?.length ?? 0) > 0 && (
+              <EvidenceSection issues={edgeIssues.get(selectedEdge.id) ?? []} byId={byId} labelOf={labelOf} />
+            )}
+          </>
         ) : (
           /* Empty Selection State */
           <div className="flex flex-col items-center text-center pt-8 pb-4">
