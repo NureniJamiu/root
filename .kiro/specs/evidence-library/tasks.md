@@ -128,7 +128,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Include twice creates one inclusion; project deletion keeps entries and other projects' inclusions; entry deletion removes everything and later reads return `null`; Library_Limit excludes metadata-only entries and refuses a file attach at the limit
     - _Requirements: 1.5, 1.6, 1.8, 1.9, 1.10, 1.12, 1.13_
 
-- [ ] 4. Pure libraries
+- [x] 4. Pure libraries
   - [x] 4.1 Create `src/lib/doi.ts` with `normaliseDoi`, `isDoiShape` and `normaliseTitle`
     - Trim, strip a case-insensitive `https://doi.org/`, `http://doi.org/`, `https://dx.doi.org/`, `http://dx.doi.org/` or `doi:` prefix, lowercase; `isDoiShape` checks `10.<registrant>/<non-empty suffix>`
     - `normaliseTitle`: lowercase, remove punctuation, collapse whitespace, trim
@@ -237,15 +237,15 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Review operations: accept (records acceptance time), reject (kept, hidden from placement), edit, mark verified, edit of a `verified` item's text or anchor returns it to `accepted`, set Dimension_State (via `canSetDimensionState`, flag `setByResearcher`), accept-all with a single-step `undoAcceptAll`; each change is one read-decide-batch so a failure keeps prior values
     - _Requirements: 6.3, 10.3, 10.4, 10.6, 11.3, 11.16, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11, 12.12, 12.13_
 
-  - [ ] 4.24 Write property test for metadata-only dimensions
+  - [x] 4.24 Write property test for metadata-only dimensions
     - **Property 18: metadata-only clears the ten extractable dimensions**
     - **Validates: Requirements 6.3**
 
-  - [ ] 4.25 Write property test for accept-all and single undo
+  - [x] 4.25 Write property test for accept-all and single undo
     - **Property 19: Accept-all then single undo is a round-trip**
     - **Validates: Requirements 12.8**
 
-  - [ ] 4.26 Write property test for Dimension_State changes
+  - [x] 4.26 Write property test for Dimension_State changes
     - **Property 20: Dimension_State change respects its items**
     - **Validates: Requirements 12.12**
 
