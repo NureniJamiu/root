@@ -31,3 +31,12 @@ export { CanvasView } from './CanvasView';
 export type { CanvasViewProps, CanvasViewProbeProps, CanvasViewControls, DragState } from './CanvasView';
 export { connectionToEnds, nearestSide } from './reconnect';
 export { presentationOrder, useWalkthroughStore, walkthroughActions } from './walkthrough';
+export {
+  PASSAGE_PROMPT_RELATIONS,
+  PassagePrompt,
+  needsPassagePrompt,
+  pickableEvidenceItems,
+  sourceCardForEvidenceEdge,
+  sourceLibraryEntryId,
+} from './PassagePrompt';
+export type { PassagePromptProps } from './PassagePrompt';

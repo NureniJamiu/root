@@ -60,6 +60,7 @@ import { relayoutEdges, useReactFlowGraph } from './useReactFlowGraph';
 import { useBranchMotion } from './useBranchMotion';
 import { connectionToEnds, handleIdToSide, nearestSide } from './reconnect';
 import { NODE_HEIGHT, computeTreeLayout, findFreePosition } from './placement';
+import { needsPassagePrompt } from './PassagePrompt';
 
 /* -------------------------------------------------------------------------- */
 /* Constants                                                                  */
@@ -132,6 +133,8 @@ export interface CanvasViewProps {
   readonly onDragChange?: (dragState: DragState | null) => void;
   /** Stops an AI request in flight (the review bar's Stop button). */
   readonly onAiCancel?: () => void;
+  /** Called when a newly created Source_Card evidence connector needs a Passage_Prompt (Req 10.10). */
+  readonly onRequestPassagePrompt?: (edgeId: UUID) => void;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -151,6 +154,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
     onControlsReady,
     onDragChange,
     onAiCancel,
+    onRequestPassagePrompt,
   } = props;
 
   const reactFlow = useReactFlow();
@@ -479,11 +483,26 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
     [],
   );
 
-  const handleConnect = useCallback((connection: Connection) => {
-    if (gestureRef.current) gestureRef.current.made = true;
-    const ends = connectionToEnds(useCanvasStore.getState().canvas, connection);
-    if (ends) canvasActions.connect(ends);
-  }, []);
+  const maybePromptPassage = useCallback(
+    (edgeId: UUID | null) => {
+      if (!edgeId || !onRequestPassagePrompt) return;
+      const current = useCanvasStore.getState().canvas;
+      const edge = current.edges.find((e) => e.id === edgeId);
+      if (edge && needsPassagePrompt(edge, current.nodes)) {
+        onRequestPassagePrompt(edgeId);
+      }
+    },
+    [onRequestPassagePrompt],
+  );
+
+  const handleConnect = useCallback(
+    (connection: Connection) => {
+      if (gestureRef.current) gestureRef.current.made = true;
+      const ends = connectionToEnds(useCanvasStore.getState().canvas, connection);
+      if (ends) maybePromptPassage(canvasActions.connect(ends));
+    },
+    [maybePromptPassage],
+  );
 
   const handleReconnectStart = useCallback(
     (_event: React.MouseEvent, edge: RFEdge, handleType: 'source' | 'target') => {
@@ -542,7 +561,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
 
     if (gesture.kind === 'new') {
       if (hit.id === gesture.fromNodeId) return;
-      canvasActions.connect({
+      const createdId = canvasActions.connect({
         source: gesture.fromNodeId,
         target: hit.id,
         sourceSide: gesture.fromSide ?? computeFacingSidesFor(gesture.fromNodeId, hit.id).sourceSide,
@@ -550,10 +569,11 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
         sourcePinned: true,
         targetPinned: true,
       });
+      maybePromptPassage(createdId);
     } else {
       reattach(gesture.edge.id, gesture.movingEnd, hit.id, side);
     }
-  }, [reattach]);
+  }, [maybePromptPassage, reattach]);
 
   // Double-clicking a connector hands both ends back to automatic routing.
   const handleEdgeDoubleClick = useCallback((_event: React.MouseEvent, edge: RFEdge) => {

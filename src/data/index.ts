@@ -92,11 +92,21 @@ export {
   hideChild,
   setCanvasTitle,
   setCollapsed,
+  setEdgeAnchor,
   setEdgeRelation,
   updateEdge,
   updateNode,
 } from './mutators';
 export type { ConnectorEnds, ImageDescriptionPatch, NodePatch } from './mutators';
+
+export { passageAnchorSchema, resolveAnchor } from './anchor';
+export type {
+  AnchorBlock,
+  AnchorFailure,
+  AnchorResolution,
+  PassageAnchor,
+  ResolvableText,
+} from './anchor';
 
 export {
   childReveals,
@@ -171,14 +181,33 @@ export type {
 
 export {
   aiProposalActions,
+  applyObserveProposal,
+  buildObserveProposal,
   ghostId,
   GHOST_ID_PREFIX,
   includedIdeas,
+  includedObserveItems,
   isGhostId,
   setAiDecisionListener,
+  STALE_OBSERVE_NOTICE,
   useAiProposalStore,
 } from './aiProposals';
-export type { AiPending, AiProposal, AiProposalKind, AiProposalState, GhostIdea } from './aiProposals';
+export type {
+  AcceptObserveResult,
+  AiPending,
+  AiProposal,
+  AiProposalKind,
+  AiProposalState,
+  ApplyObserveProposalOptions,
+  BuildObserveProposalOptions,
+  GhostConnector,
+  GhostIdea,
+  GhostTheme,
+  ObserveGhostProposal,
+  ObserveSkipReason,
+  ObserveValidationContext,
+  SkippedObserveConnector,
+} from './aiProposals';
 export { noteFor, scriptText, speakerNotesActions, useSpeakerNotesStore } from './speakerNotes';
 export type { SpeakerNotes, SpeakerNotesState } from './speakerNotes';
 export type { CanvasState, NodeEdits } from './store';

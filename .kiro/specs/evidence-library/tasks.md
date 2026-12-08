@@ -502,7 +502,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Failed writes re-show the stored values
     - _Requirements: 1.7, 1.13, 3.4, 3.7, 5.6, 6.2, 6.7, 7.6, 7.7, 7.10, 11.8, 12.1, 12.2, 12.3, 12.4, 12.5, 12.7, 12.8, 12.13, 15.5, 15.6, 16.3, 16.4, 16.6_
 
-  - [ ] 14.4 Write component tests for the Library_View
+  - [x] 14.4 Write component tests for the Library_View
     - Delete confirmation lists projects or says none include it; candidate items show the AI-proposal label and actions; Confidence label text; metadata-only label and attach action
     - _Requirements: 1.7, 6.2, 11.8, 12.1_
 
@@ -523,15 +523,15 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Every placement is one undo step and leaves Library_Store records unchanged
     - _Requirements: 9.11, 13.1, 13.2, 13.3, 13.4, 13.5, 13.9, 13.10, 13.12, 13.13_
 
-  - [ ] 14.8 Write property test for placement idempotence
+  - [x] 14.8 Write property test for placement idempotence
     - **Property 22: Canvas placement is idempotent**
     - **Validates: Requirements 13.2, 13.12**
 
-  - [ ] 14.9 Write property test for placement undo/redo
+  - [x] 14.9 Write property test for placement undo/redo
     - **Property 23: Canvas placement is one undo/redo step**
     - **Validates: Requirements 13.9**
 
-  - [ ] 14.10 Add the Passage_Prompt
+  - [x] 14.10 Add the Passage_Prompt
     - When a Source_Card connector is given or changed to `supports`, `contradicts` or `notes-limitation` without an anchor, offer "select a passage" (opens the Source_Reader and stores the selection as an anchor against the shown version) or "pick an Evidence_Item" (copies that item's anchor); closing keeps the connector unanchored
     - _Requirements: 10.10, 10.11, 10.12, 10.13_
 
@@ -543,7 +543,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Opens only from its control; closed control shows the Current_Observation count (hidden at zero); lists deterministic Observations including the two Observation-only rules, contradiction entries with both titles, the incomplete-citation list, and AI Observations (Pro control or Pro-required label; error message on failure or 60 s timeout); dismissals persist per project and return when the fingerprint changes
     - _Requirements: 14.9, 14.14, 17.1, 17.2, 17.3, 17.4, 17.5, 17.8, 17.10, 17.11, 17.12_
 
-  - [ ] 14.13 Extend `src/data/aiProposals.ts` for `ai.observe` ghost proposals
+  - [x] 14.13 Extend `src/data/aiProposals.ts` for `ai.observe` ghost proposals
     - Ghost Theme_Cards and connectors carrying Passage_Anchors; accepting stamps `ai` provenance with `ai.observe`; proposals whose endpoint card or item no longer exists are not added and the panel says so
     - _Requirements: 17.7, 17.13, 18.7_
 

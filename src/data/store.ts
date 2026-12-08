@@ -58,10 +58,12 @@ import {
   setCanvasTitle as mutSetCanvasTitle,
   setWorkspace as mutSetWorkspace,
   setCollapsed as mutSetCollapsed,
+  setEdgeAnchor as mutSetEdgeAnchor,
   setEdgeRelation as mutSetEdgeRelation,
   updateEdge as mutUpdateEdge,
   updateNode as mutUpdateNode,
 } from './mutators';
+import type { PassageAnchor } from './anchor';
 import type { ConnectorEnds, ImageDescriptionPatch, NodePatch } from './mutators';
 import {
   placeEvidenceItem as mutPlaceEvidenceItem,
@@ -657,14 +659,25 @@ export const canvasActions = {
 
   /**
    * Add a connector between two sides. Rejected silently (no write, no undo
-   * step) for self-connections, unknown nodes and exact duplicates.
+   * step) for self-connections, unknown nodes and exact duplicates. Returns
+   * the new connector's id, or `null` when nothing was added.
    */
-  connect(ends: ConnectorEnds): void {
+  connect(ends: ConnectorEnds, relationType?: RelationId): UUID | null {
+    let created: UUID | null = null;
     commitCanvasWrite(
       'connect',
-      (s) => mutConnect(s.canvas, ends),
+      (s) => {
+        const after = mutConnect(s.canvas, ends, relationType);
+        if (after !== s.canvas && after.edges.length === s.canvas.edges.length + 1) {
+          created = after.edges[after.edges.length - 1]?.id ?? null;
+        }
+        return after;
+      },
       () => ({}),
     );
+    return created !== null && useCanvasStore.getState().canvas.edges.some((e) => e.id === created)
+      ? created
+      : null;
   },
 
   /** Re-attach a connector: move either end to another card or side. */
@@ -690,6 +703,15 @@ export const canvasActions = {
     commitCanvasWrite(
       'setEdgeRelation',
       (s) => mutSetEdgeRelation(s.canvas, edgeId, relationType),
+      () => ({}),
+    );
+  },
+
+  /** Set or clear a connector's Passage_Anchor; one undo step (Requirements 10.11, 10.12). */
+  setEdgeAnchor(edgeId: UUID, anchor: PassageAnchor | null): void {
+    commitCanvasWrite(
+      'setEdgeAnchor',
+      (s) => mutSetEdgeAnchor(s.canvas, edgeId, anchor),
       () => ({}),
     );
   },

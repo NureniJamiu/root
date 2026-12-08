@@ -39,7 +39,7 @@ import {
   useResearchAvailable,
 } from '../ai';
 import type { AiPanelTab } from '../ai';
-import { CanvasView, computeChildPosition, findFreePosition, getMeasuredSizes } from '../canvas';
+import { CanvasView, PassagePrompt, computeChildPosition, findFreePosition, getMeasuredSizes } from '../canvas';
 import type { CanvasViewControls, DragState } from '../canvas';
 import {
   CANVAS_TITLE_MAX,
@@ -51,7 +51,7 @@ import {
   useCanvasStore,
   visibleNodeIds,
 } from '../data';
-import type { IntakeAnswer, NodeType, Position, Source, StageId, UUID } from '../data';
+import type { IntakeAnswer, NodeType, PassageAnchor, Position, Source, StageId, UUID } from '../data';
 import { IntakeDialog } from './IntakeDialog';
 import type { IntakeResult } from './IntakeDialog';
 import { StagePanel } from './StagePanel';
@@ -82,6 +82,7 @@ import { useOptionalAuth } from '../auth';
 import { billingActions, takeBillingReturn } from '../billing';
 
 import { SourceReader } from '../layout/SourceReader';
+import type { PaperTextTarget } from '../layout/SourceReader';
 import { LibraryView, useLibraryStore } from '../library';
 import type { LibraryEntryDetail } from '../library/api';
 import type { EvidenceItem } from '../lib/evidence-record';
@@ -487,14 +488,59 @@ export function AppShell(): JSX.Element {
   const aiBusy = useAiProposalStore((s) => s.pending !== null || s.proposal !== null);
   const [isAiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiPanel, setAiPanel] = useState<{ open: boolean; tab: AiPanelTab }>({ open: false, tab: 'ask' });
-  const [reader, setReader] = useState<{ open: boolean; url: string | null }>({ open: false, url: null });
+  const [reader, setReader] = useState<{
+    open: boolean;
+    url: string | null;
+    paperTextTarget: PaperTextTarget | null;
+    passageEdgeId: UUID | null;
+  }>({ open: false, url: null, paperTextTarget: null, passageEdgeId: null });
+  const [passagePromptEdgeId, setPassagePromptEdgeId] = useState<UUID | null>(null);
+
   const openAiPanel = useCallback((tab: AiPanelTab) => {
-    setReader((r) => ({ ...r, open: false }));
+    setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setAiPanel({ open: true, tab });
   }, []);
   const openReader = useCallback((url: string | null = null) => {
     setAiPanel((p) => ({ ...p, open: false }));
-    setReader((r) => ({ open: true, url: url ?? r.url }));
+    setReader((r) => ({ open: true, url: url ?? r.url, paperTextTarget: null, passageEdgeId: null }));
+  }, []);
+  const handleRequestPassagePrompt = useCallback((edgeId: UUID) => {
+    setPassagePromptEdgeId(edgeId);
+  }, []);
+  const handleSelectPassageInReader = useCallback((edgeId: UUID, entryId: string, title?: string) => {
+    setPassagePromptEdgeId(null);
+    setAiPanel((p) => ({ ...p, open: false }));
+    setReader({
+      open: true,
+      url: null,
+      paperTextTarget: {
+        entryId,
+        ...(title ? { title } : {}),
+        pickPassage: true,
+      },
+      passageEdgeId: edgeId,
+    });
+  }, []);
+  const handlePassageSelected = useCallback(
+    (anchor: PassageAnchor) => {
+      if (!reader.passageEdgeId) return;
+      canvasActions.setEdgeAnchor(reader.passageEdgeId, anchor);
+      setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
+    },
+    [reader.passageEdgeId],
+  );
+  const handleOpenPassageAnchor = useCallback((anchor: PassageAnchor) => {
+    setAiPanel((p) => ({ ...p, open: false }));
+    setReader({
+      open: true,
+      url: null,
+      paperTextTarget: {
+        entryId: anchor.libraryEntryId,
+        version: anchor.version,
+        anchor,
+      },
+      passageEdgeId: null,
+    });
   }, []);
 
   /** Where an AI citation leads: an idea on the canvas, or a passage in a document. */
@@ -539,6 +585,8 @@ export function AppShell(): JSX.Element {
   useEffect(() => {
     aiActions.cancel();
     aiProposalActions.clear();
+    setPassagePromptEdgeId(null);
+    setReader((r) => (r.paperTextTarget ? { ...r, open: false, paperTextTarget: null, passageEdgeId: null } : r));
   }, [activeProjectId]);
 
   const callbacks = useMemo<ToolbarCallbacks>(
@@ -924,6 +972,7 @@ export function AppShell(): JSX.Element {
                 highlightType={activeTypeFilter}
                 focusTypes={focusTypes}
                 onAiCancel={aiActions.cancel}
+                onRequestPassagePrompt={handleRequestPassagePrompt}
               />
 
               {isReady && canvas.workspace?.intake && (
@@ -1022,6 +1071,8 @@ export function AppShell(): JSX.Element {
                 isDescribingImages={describingImages}
                 onReadSource={isReady ? (url) => openReader(url) : undefined}
                 onPlaceEvidenceItem={isReady ? handlePlaceEvidenceItem : undefined}
+                onRequestPassagePrompt={isReady ? handleRequestPassagePrompt : undefined}
+                onOpenPassageAnchor={isReady ? handleOpenPassageAnchor : undefined}
               />
             </div>
 
@@ -1029,10 +1080,12 @@ export function AppShell(): JSX.Element {
               <SourceReader
                 open={reader.open}
                 initialUrl={reader.url}
-                onClose={() => setReader((r) => ({ ...r, open: false }))}
+                onClose={() => setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }))}
                 onExtract={handleExtract}
+                paperTextTarget={reader.paperTextTarget}
                 projectId={activeProjectId}
                 onExtractFinding={handleExtractFinding}
+                {...(reader.passageEdgeId ? { onSelectPassage: handlePassageSelected } : {})}
               />
             )}
 
@@ -1062,6 +1115,16 @@ export function AppShell(): JSX.Element {
             nodeId={deleteNodeId}
             onCancel={handleDeleteCancel}
             onConfirm={handleDeleteConfirm}
+          />
+        )}
+
+        {/* Passage prompt — rendered as a fixed overlay when anchoring an
+            evidence connector from a Source_Card (Req 10.10–10.13). */}
+        {passagePromptEdgeId !== null && (
+          <PassagePrompt
+            edgeId={passagePromptEdgeId}
+            onSelectPassageInReader={handleSelectPassageInReader}
+            onClose={() => setPassagePromptEdgeId(null)}
           />
         )}
 
