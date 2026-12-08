@@ -249,16 +249,16 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - **Property 20: Dimension_State change respects its items**
     - **Validates: Requirements 12.12**
 
-- [ ] 5. Checkpoint: storage and pure libraries
+- [x] 5. Checkpoint: storage and pure libraries
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 6. Ingestion pipeline and leased runner (D1, D2)
-  - [ ] 6.1 Add Ingestion_Job methods to `library-store.ts`
+  - [x] 6.1 Add Ingestion_Job methods to `library-store.ts`
     - `createJob` (status `queued`, written in the same batch as the entry); `claimJob(owner, now, leaseMs)` via compare-and-set `UPDATE … WHERE status IN ('queued','running') AND (leaseExpiresAt IS NULL OR leaseExpiresAt < ?)`; `renewLease`, `completeStage` (adds to `stageDone`, advances `stage`), `failJob(stage, reason)` (also sets Content_State `failed`), `retryJob` (only from `failed`: back to `queued`, Content_State `processing`, `stage` = failed stage; otherwise refused unchanged)
     - `sweepStalled(now)`: fails jobs whose `stageStartedAt` is over 15 minutes old or whose running lease expired, reason "interrupted", keeping completed-stage results
     - _Requirements: 4.1, 4.5, 4.6, 4.10, 4.11_
 
-  - [ ] 6.2 Add the server-side PDF adapter to `src/lib/pdf-extract.ts`
+  - [x] 6.2 Add the server-side PDF adapter to `src/lib/pdf-extract.ts`
     - Add the `unpdf` dependency (serverless pdf.js); stream page by page into the `buildPaperText` core; HTML Original_Files become page 1 through the existing reader text extraction
     - Corrupt or password-protected PDFs throw a typed "could not be processed" error
     - _Requirements: 5.4, 5.6, 5.8, 5.10_
@@ -267,12 +267,12 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - A 2-page fixture PDF yields two pages of blocks; a page without a text layer is not extractable; a corrupt file raises the typed error
     - _Requirements: 5.4, 5.6, 5.10_
 
-  - [ ] 6.4 Add the Scholarly_Registry client for the library
+  - [x] 6.4 Add the Scholarly_Registry client for the library
     - Extend the OpenAlex client in `src/lib/ai/web-search.ts` (or a thin `src/lib/registry.ts` over it) with an injectable `fetch`: DOI lookup and Library_Search (15-second timeout, at most 25 results with open-access flag), title search, open-access full-text location, and the verification fetch (10 seconds, 3 attempts)
     - Typed results distinguish no record, unavailable and timeout
     - _Requirements: 2.3, 2.6, 2.11, 2.12, 7.1, 7.9, 7.11_
 
-  - [ ] 6.5 Add library passages to the project search index
+  - [x] 6.5 Add library passages to the project search index
     - Add a `library` variant to `ChunkSource` and functions in `src/lib/ai/search-index.ts` to index an entry's highest Paper_Text version for a project (`key = lib:<entryId>:v<version>:<start>`), remove by key prefix, and replace on a new version; a failed index write leaves no partial set
     - _Requirements: 18.1, 18.2, 18.8, 18.9_
 

@@ -1,7 +1,15 @@
 /**
- * The project search index: every idea and document passage, searchable by
- * words (SQLite FTS5) and by meaning (embedding vectors), in the same
- * database as everything else (a SQLite file locally, D1 on Workers).
+ * The project search index: every idea, document passage and included
+ * Library_Entry passage, searchable by words (SQLite FTS5) and by meaning
+ * (embedding vectors), in the same database as everything else (a SQLite file
+ * locally, D1 on Workers).
+ *
+ * Library passages are stored the same way as document passages — only the
+ * `ChunkSource` variant and key scheme (`lib:<entryId>:v<version>:<start>`)
+ * differ — so keyword and vector search treat them as just more chunks. They
+ * enter via `syncLibraryEntry` (a project's passages for one accepted entry)
+ * and leave via `removeLibraryEntryStatements` (an inclusion drop or deletion)
+ * or `removeProjectStatements` (the project's removal, which clears them too).
  *
  * The index is brought up to date when the AI needs it (`sync`): passages are
  * compared by a hash of their text, so only new or changed ones are stored
@@ -13,7 +21,7 @@
 import { bytesOf, stmt } from '../sql';
 import type { Sql, SqlStatement } from '../sql';
 
-import { chunkHash } from './project-content';
+import { chunkHash, libraryEntryKeyPrefix } from './project-content';
 import type { Chunk, ChunkSource } from './project-content';
 
 export interface IndexedChunk extends Chunk {
@@ -31,6 +39,23 @@ export interface SearchIndex {
    * passages that have no vector from `embedModel` yet.
    */
   sync(userId: string, projectId: string, chunks: readonly Chunk[], embedModel: string | null): Promise<IndexedChunk[]>;
+  /**
+   * Make a project's indexed passages for one Library_Entry match `chunks`
+   * (the entry's highest Paper_Text version). Passages of a superseded version
+   * are removed and the new version's are stored, hashed and embedded exactly
+   * like document passages; unchanged passages keep their vectors, so re-sync
+   * only re-embeds what changed. Other projects' and the project's own
+   * idea/document passages are untouched. The whole replacement is one batch,
+   * so a failed write leaves no partial set (Requirement 18.8, 18.9). Returns
+   * the new/changed passages that have no vector from `embedModel` yet.
+   */
+  syncLibraryEntry(
+    userId: string,
+    projectId: string,
+    entryId: string,
+    chunks: readonly Chunk[],
+    embedModel: string | null,
+  ): Promise<IndexedChunk[]>;
   /** Store vectors for passages returned by `sync`. */
   setEmbeddings(
     model: string,
@@ -42,6 +67,12 @@ export interface SearchIndex {
   vectorSearch(userId: string, projectId: string, model: string, vector: readonly number[], limit: number): Promise<SearchHit[]>;
   /** The writes that drop a project's passages, for a batch with the project's own. */
   removeProjectStatements(projectId: string): SqlStatement[];
+  /**
+   * The writes that drop a Library_Entry's passages (all versions) from one
+   * project, for a batch with the inclusion change that removes them, so they
+   * are gone before the change is reported as saved (Requirement 18.2).
+   */
+  removeLibraryEntryStatements(projectId: string, entryId: string): SqlStatement[];
 }
 
 /** Vectors are stored as little-endian float32. */
@@ -100,8 +131,86 @@ interface ChunkRow {
   hasEmbedding: number;
 }
 
+/**
+ * Reconcile the stored chunks in `existing` (already read for one project) to
+ * match `chunks`: insert new passages, re-store (and clear the vector of)
+ * changed ones by hash, delete the leftovers, and collect the passages that
+ * still need a vector from `embedModel`. Shared by `sync` (the whole project)
+ * and `syncLibraryEntry` (one Library_Entry's passages), so library passages
+ * are stored, hashed, embedded and deduped exactly like document passages.
+ */
+function reconcile(
+  userId: string,
+  projectId: string,
+  chunks: readonly Chunk[],
+  embedModel: string | null,
+  existing: Map<string, ChunkRow>,
+  stamp: string,
+): { writes: SqlStatement[]; stale: Array<{ chunk: Chunk; rowid: number } | { chunk: Chunk; insert: number }> } {
+  const writes: SqlStatement[] = [];
+  /** Passages needing a vector; a new one gets its rowid from its INSERT in the batch. */
+  const stale: Array<{ chunk: Chunk; rowid: number } | { chunk: Chunk; insert: number }> = [];
+  for (const chunk of chunks) {
+    const hash = chunkHash(chunk);
+    const row = existing.get(chunk.key);
+    existing.delete(chunk.key);
+    const source = JSON.stringify(chunk.source);
+    const ideaIds = JSON.stringify(chunk.ideaIds);
+    if (!row) {
+      writes.push(
+        stmt(
+          `INSERT INTO "ai_chunk" ("userId", "projectId", "key", "source", "title", "text", "ideaIds", "hash", "updatedAt")
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING "rowid"`,
+          userId,
+          projectId,
+          chunk.key,
+          source,
+          chunk.title,
+          chunk.text,
+          ideaIds,
+          hash,
+          stamp,
+        ),
+      );
+      if (embedModel) stale.push({ chunk, insert: writes.length - 1 });
+    } else if (row.hash !== hash) {
+      writes.push(
+        stmt(
+          `UPDATE "ai_chunk" SET "source" = ?, "title" = ?, "text" = ?, "ideaIds" = ?, "hash" = ?,
+                  "embedModel" = NULL, "embedding" = NULL, "updatedAt" = ?
+            WHERE "rowid" = ?`,
+          source,
+          chunk.title,
+          chunk.text,
+          ideaIds,
+          hash,
+          stamp,
+          row.rowid,
+        ),
+      );
+      if (embedModel) stale.push({ chunk, rowid: row.rowid });
+    } else if (embedModel && (!row.hasEmbedding || row.embedModel !== embedModel)) {
+      stale.push({ chunk, rowid: row.rowid });
+    }
+  }
+  for (const gone of existing.values()) writes.push(stmt('DELETE FROM "ai_chunk" WHERE "rowid" = ?', gone.rowid));
+  return { writes, stale };
+}
+
 /** The index on `sql`; its tables are in `../schema.ts`. */
 export function createSearchIndex(sql: Sql): SearchIndex {
+  /** Run a reconcile batch and resolve the stale passages' rowids. */
+  async function applyReconcile(
+    writes: SqlStatement[],
+    stale: Array<{ chunk: Chunk; rowid: number } | { chunk: Chunk; insert: number }>,
+  ): Promise<IndexedChunk[]> {
+    const results = await sql.batch(writes);
+    return stale.map((s) => ({
+      ...s.chunk,
+      rowid: 'rowid' in s ? s.rowid : Number(results[s.insert]!.rows[0]!.rowid),
+    }));
+  }
+
   return {
     async sync(userId, projectId, chunks, embedModel) {
       const stamp = new Date().toISOString();
@@ -113,59 +222,25 @@ export function createSearchIndex(sql: Sql): SearchIndex {
         userId,
       );
       const existing = new Map(rows.map((r) => [r.key, r]));
-      const writes: SqlStatement[] = [];
-      /** Passages needing a vector; a new one gets its rowid from its INSERT in the batch. */
-      const stale: Array<{ chunk: Chunk; rowid: number } | { chunk: Chunk; insert: number }> = [];
-      for (const chunk of chunks) {
-        const hash = chunkHash(chunk);
-        const row = existing.get(chunk.key);
-        existing.delete(chunk.key);
-        const source = JSON.stringify(chunk.source);
-        const ideaIds = JSON.stringify(chunk.ideaIds);
-        if (!row) {
-          writes.push(
-            stmt(
-              `INSERT INTO "ai_chunk" ("userId", "projectId", "key", "source", "title", "text", "ideaIds", "hash", "updatedAt")
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING "rowid"`,
-              userId,
-              projectId,
-              chunk.key,
-              source,
-              chunk.title,
-              chunk.text,
-              ideaIds,
-              hash,
-              stamp,
-            ),
-          );
-          if (embedModel) stale.push({ chunk, insert: writes.length - 1 });
-        } else if (row.hash !== hash) {
-          writes.push(
-            stmt(
-              `UPDATE "ai_chunk" SET "source" = ?, "title" = ?, "text" = ?, "ideaIds" = ?, "hash" = ?,
-                      "embedModel" = NULL, "embedding" = NULL, "updatedAt" = ?
-                WHERE "rowid" = ?`,
-              source,
-              chunk.title,
-              chunk.text,
-              ideaIds,
-              hash,
-              stamp,
-              row.rowid,
-            ),
-          );
-          if (embedModel) stale.push({ chunk, rowid: row.rowid });
-        } else if (embedModel && (!row.hasEmbedding || row.embedModel !== embedModel)) {
-          stale.push({ chunk, rowid: row.rowid });
-        }
-      }
-      for (const gone of existing.values()) writes.push(stmt('DELETE FROM "ai_chunk" WHERE "rowid" = ?', gone.rowid));
+      const { writes, stale } = reconcile(userId, projectId, chunks, embedModel, existing, stamp);
+      return applyReconcile(writes, stale);
+    },
 
-      const results = await sql.batch(writes);
-      return stale.map((s) => ({
-        ...s.chunk,
-        rowid: 'rowid' in s ? s.rowid : Number(results[s.insert]!.rows[0]!.rowid),
-      }));
+    async syncLibraryEntry(userId, projectId, entryId, chunks, embedModel) {
+      const stamp = new Date().toISOString();
+      // Only this entry's passages (every version) are reconciled, so a new
+      // version's blocks replace the old version's and other passages stay put.
+      const rows = await sql.all<ChunkRow>(
+        `SELECT "rowid", "key", "source", "title", "text", "ideaIds", "hash", "embedModel",
+                ("embedding" IS NOT NULL) AS "hasEmbedding"
+           FROM "ai_chunk" WHERE "projectId" = ? AND "userId" = ? AND "key" LIKE ?`,
+        projectId,
+        userId,
+        `${libraryEntryKeyPrefix(entryId)}%`,
+      );
+      const existing = new Map(rows.map((r) => [r.key, r]));
+      const { writes, stale } = reconcile(userId, projectId, chunks, embedModel, existing, stamp);
+      return applyReconcile(writes, stale);
     },
 
     async setEmbeddings(model, vectors) {
@@ -209,6 +284,13 @@ export function createSearchIndex(sql: Sql): SearchIndex {
 
     removeProjectStatements(projectId) {
       return [stmt('DELETE FROM "ai_chunk" WHERE "projectId" = ?', projectId)];
+    },
+
+    removeLibraryEntryStatements(projectId, entryId) {
+      // UUID entry ids carry no LIKE wildcard, so the prefix match is exact.
+      return [
+        stmt('DELETE FROM "ai_chunk" WHERE "projectId" = ? AND "key" LIKE ?', projectId, `${libraryEntryKeyPrefix(entryId)}%`),
+      ];
     },
   };
 }

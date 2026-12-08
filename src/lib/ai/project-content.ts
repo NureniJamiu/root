@@ -50,7 +50,21 @@ export interface DocBlock {
 
 export type ChunkSource =
   | { readonly kind: 'idea'; readonly ideaId: string }
-  | { readonly kind: 'doc'; readonly documentId: string; readonly blockId: string | null };
+  | { readonly kind: 'doc'; readonly documentId: string; readonly blockId: string | null }
+  /**
+   * A block of an included Library_Entry's Paper_Text, indexed per project so
+   * the AI can quote the exact passage. The offsets let a citation anchor back
+   * to the paper: `fullText.slice(start, end)` is the passage, on `page`, in
+   * Paper_Text `version` of entry `entryId`.
+   */
+  | {
+      readonly kind: 'library';
+      readonly entryId: string;
+      readonly version: number;
+      readonly page: number;
+      readonly start: number;
+      readonly end: number;
+    };
 
 /** A passage the search index stores and prompts quote. */
 export interface Chunk {
@@ -66,6 +80,77 @@ export interface Chunk {
 
 /** Longest document passage, in characters, before a new one starts. */
 const PASSAGE_MAX = 1_200;
+
+/* -------------------------------------------------------------------------- */
+/* Library passages                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One Paper_Text block as a library passage is indexed: its 1-based `page` and
+ * the `[start, end)` offsets into the version's `fullText`. This mirrors the
+ * Library_Store's `PaperTextBlock` shape without importing it, so this pure
+ * module stays free of the store.
+ */
+export interface LibraryBlock {
+  readonly page: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+/** A Library_Entry's Paper_Text version, as the index reads it for a project. */
+export interface LibraryPassageSource {
+  readonly entryId: string;
+  readonly version: number;
+  /** The entry's title (its citation title), shown with each passage. */
+  readonly title: string;
+  /** The version's concatenated text; blocks index into it. */
+  readonly fullText: string;
+  /** The version's blocks in reading order. */
+  readonly blocks: readonly LibraryBlock[];
+}
+
+/** The stable key of a library passage: `lib:<entryId>:v<version>:<start>`. */
+export function libraryChunkKey(entryId: string, version: number, start: number): string {
+  return `lib:${entryId}:v${version}:${start}`;
+}
+
+/** The key prefix that matches every passage of a Library_Entry, all versions. */
+export function libraryEntryKeyPrefix(entryId: string): string {
+  return `lib:${entryId}:`;
+}
+
+/**
+ * The search-index passages for one included Library_Entry's Paper_Text
+ * version: one chunk per block, keyed by `lib:<entryId>:v<version>:<start>` so
+ * the key is stable per (entry, version, block) and cannot collide with the
+ * `idea:`/`doc:` keys. The chunk carries the page and offsets so a citation can
+ * anchor back to the paper. Empty-text blocks (none, by `buildPaperText`) are
+ * skipped so every chunk has text.
+ */
+export function libraryChunks(source: LibraryPassageSource): Chunk[] {
+  const title = source.title.trim() || 'Untitled source';
+  const chunks: Chunk[] = [];
+  for (const block of source.blocks) {
+    const text = source.fullText.slice(block.start, block.end);
+    if (text.trim() === '') continue;
+    chunks.push({
+      key: libraryChunkKey(source.entryId, source.version, block.start),
+      source: {
+        kind: 'library',
+        entryId: source.entryId,
+        version: source.version,
+        page: block.page,
+        start: block.start,
+        end: block.end,
+      },
+      title,
+      text,
+      // A library passage cites no canvas ideas; neighbour expansion skips it.
+      ideaIds: [],
+    });
+  }
+  return chunks;
+}
 
 /** The parts of a canvas `toPromptCanvas` reads (the full canvas type fits). */
 export interface CanvasLike {
@@ -293,11 +378,14 @@ export function numberChunks(chunks: readonly Chunk[], intro: string): NumberedC
       const ref = `I${ideaLines.length + 1}`;
       refs.set(ref, { kind: 'idea', ideaId: chunk.source.ideaId });
       ideaLines.push(`${ref}: ${chunk.text.replace(/\n/g, '\n    ')}`);
-    } else {
+    } else if (chunk.source.kind === 'doc') {
       const ref = `D${docLines.length + 1}`;
       refs.set(ref, { kind: 'doc', documentId: chunk.source.documentId, blockId: chunk.source.blockId });
       docLines.push(`${ref} (from “${chunk.title}”): ${chunk.text.replace(/\n/g, '\n    ')}`);
     }
+    // Library passages are sent to the model as separate untrusted blocks that
+    // carry their Passage_Anchor (Requirement 18.6), not through this numbered
+    // idea/document context, so they take no "I"/"D" ref here.
   }
   const parts = [intro];
   if (ideaLines.length > 0) parts.push(`Ideas on the canvas:\n${ideaLines.join('\n')}`);

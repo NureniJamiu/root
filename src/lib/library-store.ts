@@ -82,6 +82,45 @@ export type InclusionStatus = 'candidate' | 'accepted' | 'rejected';
 /** The Researcher's rating of a Library_Entry for one project (per-inclusion). */
 export type SourceRelevance = 'high' | 'moderate' | 'low' | 'not-assessed';
 
+/**
+ * The ordered Pipeline_Stages an Ingestion_Job passes through (decisions D1,
+ * D2). A job's `stage` is the stage it is at or about to run; `stageDone` is
+ * the set of stages whose work is already persisted. Resume (Requirement 4.6)
+ * runs the first stage of this list not in `stageDone`, so the order here is
+ * the canonical pipeline order. This is the single source of truth: the
+ * Pipeline_Stage functions in `src/lib/ingestion.ts` (task 6.6) import it.
+ */
+export const INGESTION_STAGES = [
+  'ingesting',
+  'processing',
+  'metadata',
+  'verifying',
+  'extracting',
+  'indexing',
+] as const;
+
+/** One Pipeline_Stage of the Ingestion_Pipeline. */
+export type IngestionStage = (typeof INGESTION_STAGES)[number];
+
+/** The lifecycle status of an Ingestion_Job. */
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+
+/**
+ * How long a job may sit in one Pipeline_Stage before the sweep fails it as
+ * "interrupted" (Requirement 4.10): 15 minutes, in milliseconds.
+ */
+export const STALL_MS = 15 * 60 * 1000;
+
+/**
+ * The first Pipeline_Stage not yet in `done`, i.e. where a job resumes
+ * (Requirement 4.6). Returns `null` when every stage is done. Pure.
+ */
+export function nextStage(done: Iterable<string>): IngestionStage | null {
+  const set = new Set(done);
+  for (const stage of INGESTION_STAGES) if (!set.has(stage)) return stage;
+  return null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
 /* -------------------------------------------------------------------------- */
@@ -246,6 +285,44 @@ export interface SuspectedPair {
   entryB: string;
 }
 
+/**
+ * An Ingestion_Job: one pass of a Library_Entry through the Ingestion_Pipeline.
+ * A job is owned by the user whose entry it ingests (`userId`), but the runner
+ * claims it across users by lease (decision D1). `stage` is the stage it is at;
+ * `stageDone` is the set of stages whose results are persisted; a job resumes
+ * from the first stage not in that set (Requirement 4.6).
+ */
+export interface IngestionJob {
+  id: string;
+  entryId: string;
+  status: JobStatus;
+  /** The current Pipeline_Stage (where the runner resumes). */
+  stage: IngestionStage;
+  /** The stages already completed, in pipeline order. */
+  stageDone: IngestionStage[];
+  /** The stage a `failed` job failed in, else `null`. */
+  failedStage: IngestionStage | null;
+  /** A plain-language failure reason (no stack traces), else `null`. */
+  reason: string | null;
+  /** The runner currently holding this job, else `null`. */
+  leaseOwner: string | null;
+  /** When the current lease expires (ISO), else `null`. */
+  leaseExpiresAt: string | null;
+  /** When the current stage started (ISO), for the 15-minute stall sweep. */
+  stageStartedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What {@link LibraryStore.createJob} records when it enqueues a job. */
+export interface CreateJobInput {
+  /** An explicit id (e.g. allocated by the Entry_Point); otherwise minted. */
+  id?: string;
+  entryId: string;
+  /** The stage to start at; defaults to the first Pipeline_Stage. */
+  stage?: IngestionStage;
+}
+
 /** A request the store refuses, with the HTTP status the route should use. */
 export class LibraryError extends Error {
   constructor(
@@ -373,6 +450,55 @@ interface DismissedRow {
  */
 function canonicalPair(a: string, b: string): [string, string] {
   return a <= b ? [a, b] : [b, a];
+}
+
+interface JobRow {
+  id: string;
+  entryId: string;
+  status: JobStatus;
+  stage: IngestionStage;
+  stageDone: string;
+  failedStage: IngestionStage | null;
+  reason: string | null;
+  leaseOwner: string | null;
+  leaseExpiresAt: string | null;
+  stageStartedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const JOB_COLUMNS =
+  'id, entryId, status, stage, stageDone, failedStage, reason, ' +
+  'leaseOwner, leaseExpiresAt, stageStartedAt, createdAt, updatedAt';
+
+/** Decode the stored `stageDone` JSON, keeping only known stages, in pipeline order. */
+function parseStageDone(json: string): IngestionStage[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const present = new Set(raw.filter((s): s is string => typeof s === 'string'));
+  return INGESTION_STAGES.filter((stage) => present.has(stage));
+}
+
+function toJob(row: JobRow): IngestionJob {
+  return {
+    id: row.id,
+    entryId: row.entryId,
+    status: row.status,
+    stage: row.stage,
+    stageDone: parseStageDone(row.stageDone),
+    failedStage: row.failedStage,
+    reason: row.reason,
+    leaseOwner: row.leaseOwner,
+    leaseExpiresAt: row.leaseExpiresAt,
+    stageStartedAt: row.stageStartedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
 }
 
 const paperTextDecoder = new TextDecoder();
@@ -1751,6 +1877,351 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       };
       await sql.batch(writeRecordStatements(next, now));
       return readRecord(userId, entryId);
+    },
+
+    /* -- Ingestion_Jobs ----------------------------------------------------- */
+
+    /**
+     * The `ingestion_job` INSERT statement for an entry, for a batch with the
+     * entry's own INSERT so the Entry_Point writes both atomically (decision D1,
+     * Requirement 4.1). The job starts `queued` at `stage` (the first
+     * Pipeline_Stage by default) with an empty `stageDone` and no lease. The
+     * caller is responsible for the entry existing and for `userId` ownership;
+     * this is a pure statement builder and does not read.
+     */
+    jobInsertStatement(userId: string, input: CreateJobInput, now: string): SqlStatement {
+      const id = input.id ?? crypto.randomUUID();
+      return stmt(
+        `INSERT INTO ingestion_job
+           (id, entryId, userId, status, stage, stageDone, createdAt, updatedAt)
+         VALUES (?, ?, ?, 'queued', ?, '[]', ?, ?)`,
+        id,
+        input.entryId,
+        userId,
+        input.stage ?? INGESTION_STAGES[0],
+        now,
+        now,
+      );
+    },
+
+    /**
+     * Enqueue an Ingestion_Job for an entry: status `queued`, an initial stage
+     * (the first Pipeline_Stage by default), empty `stageDone`, no lease
+     * (Requirement 4.1). Returns the created job, or `null` for a missing or
+     * foreign entry. A route that creates the entry in the same request should
+     * instead use {@link jobInsertStatement} in the entry's batch; this method
+     * is for enqueuing against an entry that already exists (e.g. a file attach,
+     * Requirement 2.10).
+     */
+    async createJob(userId: string, input: CreateJobInput): Promise<IngestionJob | null> {
+      if (!(await getRow(userId, input.entryId))) return null;
+      const now = new Date().toISOString();
+      const id = input.id ?? crypto.randomUUID();
+      if (await sql.first('SELECT 1 FROM ingestion_job WHERE id = ?', id)) {
+        throw new LibraryError(409, 'invalid', 'an ingestion job with this id already exists');
+      }
+      await sql.batch([this.jobInsertStatement(userId, { ...input, id }, now)]);
+      return this.getJob(userId, id);
+    },
+
+    /** One Ingestion_Job by id, or `null` for a missing or foreign job. */
+    async getJob(userId: string, id: string): Promise<IngestionJob | null> {
+      const row = await sql.first<JobRow>(
+        `SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ? AND userId = ?`,
+        id,
+        userId,
+      );
+      return row ? toJob(row) : null;
+    },
+
+    /**
+     * The Ingestion_Job for an entry, or `null` when the entry has none or is
+     * missing/foreign. An entry has at most one job at a time; when several
+     * exist (a retry re-enqueues the same row, but an attach may create a new
+     * one over the entry's life), the most recent is returned.
+     */
+    async getJobForEntry(userId: string, entryId: string): Promise<IngestionJob | null> {
+      const row = await sql.first<JobRow>(
+        `SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE entryId = ? AND userId = ? ORDER BY createdAt DESC`,
+        entryId,
+        userId,
+      );
+      return row ? toJob(row) : null;
+    },
+
+    /** The user's Ingestion_Jobs, newest first. */
+    async listJobs(userId: string): Promise<IngestionJob[]> {
+      const rows = await sql.all<JobRow>(
+        `SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE userId = ? ORDER BY createdAt DESC`,
+        userId,
+      );
+      return rows.map(toJob);
+    },
+
+    /**
+     * The user's Ingestion_Jobs with the given ids (for the polling endpoint),
+     * newest first. Ids the user does not own are silently dropped, so a poll
+     * cannot probe another Researcher's jobs (Requirement 4.3).
+     */
+    async jobsByIds(userId: string, ids: string[]): Promise<IngestionJob[]> {
+      if (ids.length === 0) return [];
+      const placeholders = ids.map(() => '?').join(', ');
+      const rows = await sql.all<JobRow>(
+        `SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE userId = ? AND id IN (${placeholders}) ORDER BY createdAt DESC`,
+        userId,
+        ...ids,
+      );
+      return rows.map(toJob);
+    },
+
+    /**
+     * Claim the next runnable Ingestion_Job for `owner` — this is the runner's
+     * atomic claim and is **cross-user by lease** (decision D1), so it is not
+     * `userId`-scoped. A job is runnable when it is `queued`, or `running` with
+     * a lease that has expired at or before `now` (a crashed runtime). The claim
+     * is a compare-and-set `UPDATE … WHERE status IN ('queued','running') AND
+     * (leaseExpiresAt IS NULL OR leaseExpiresAt < ?)` against one job's id, so
+     * two runners racing for the same job see exactly one win: the loser's
+     * UPDATE changes zero rows and it tries the next candidate. Sets the job
+     * `running`, records `leaseOwner`, `leaseExpiresAt = now + leaseMs` and
+     * `stageStartedAt = now`. Returns the claimed job, or `null` when none is
+     * runnable. `now` is an ISO string; `leaseMs` the lease length.
+     */
+    async claimJob(owner: string, now: string, leaseMs: number): Promise<IngestionJob | null> {
+      const leaseExpiresAt = new Date(new Date(now).getTime() + leaseMs).toISOString();
+      // Candidates oldest-first, so the queue is fair; the `idx_job_claim` index
+      // on (status, leaseExpiresAt) serves this scan.
+      const candidates = await sql.all<{ id: string }>(
+        `SELECT id FROM ingestion_job
+          WHERE status IN ('queued', 'running')
+            AND (leaseExpiresAt IS NULL OR leaseExpiresAt < ?)
+          ORDER BY createdAt ASC`,
+        now,
+      );
+      for (const { id } of candidates) {
+        // Compare-and-set against this one job: only the runner whose UPDATE
+        // changes the row has claimed it (the WHERE re-checks the lease so a
+        // racing runner that claimed it a moment ago changes zero rows here).
+        const result = await sql.run(
+          `UPDATE ingestion_job
+             SET status = 'running', leaseOwner = ?, leaseExpiresAt = ?, stageStartedAt = ?, updatedAt = ?
+           WHERE id = ?
+             AND status IN ('queued', 'running')
+             AND (leaseExpiresAt IS NULL OR leaseExpiresAt < ?)`,
+          owner,
+          leaseExpiresAt,
+          now,
+          now,
+          id,
+          now,
+        );
+        if (result.changes > 0) {
+          const row = await sql.first<JobRow>(`SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ?`, id);
+          return row ? toJob(row) : null;
+        }
+      }
+      return null;
+    },
+
+    /**
+     * Extend a claimed job's lease to `now + leaseMs`, for a runner still working
+     * a long stage (decision D1). Only the current `leaseOwner` may renew, and
+     * only while the job is `running`, so a renew after the job was swept to
+     * `failed` or claimed by another runtime changes nothing. Returns the updated
+     * job, or `null` when the renew did not apply.
+     */
+    async renewLease(id: string, owner: string, now: string, leaseMs: number): Promise<IngestionJob | null> {
+      const leaseExpiresAt = new Date(new Date(now).getTime() + leaseMs).toISOString();
+      const result = await sql.run(
+        `UPDATE ingestion_job
+           SET leaseExpiresAt = ?, updatedAt = ?
+         WHERE id = ? AND status = 'running' AND leaseOwner = ?`,
+        leaseExpiresAt,
+        now,
+        id,
+        owner,
+      );
+      if (result.changes === 0) return null;
+      const row = await sql.first<JobRow>(`SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ?`, id);
+      return row ? toJob(row) : null;
+    },
+
+    /**
+     * Mark a Pipeline_Stage complete: add `stage` to the job's `stageDone` set
+     * and advance `stage` to the first stage not yet done (decision D1,
+     * Requirement 4.6). The job stays `running` and keeps its lease; completing
+     * the last stage leaves `stage` at that last stage with every stage in
+     * `stageDone` (use {@link completeJob} to finish). Also refreshes
+     * `stageStartedAt` to `now` so the stall sweep measures the new stage.
+     * Only the current `leaseOwner` may advance a `running` job. Returns the
+     * updated job, or `null` when it did not apply.
+     */
+    async completeStage(
+      id: string,
+      owner: string,
+      stage: IngestionStage,
+      now: string,
+    ): Promise<IngestionJob | null> {
+      const current = await sql.first<JobRow>(`SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ?`, id);
+      if (!current || current.status !== 'running' || current.leaseOwner !== owner) return null;
+      const done = parseStageDone(current.stageDone);
+      const nextDone = done.includes(stage) ? done : INGESTION_STAGES.filter((s) => done.includes(s) || s === stage);
+      const advanced = nextStage(nextDone) ?? stage;
+      await sql.run(
+        `UPDATE ingestion_job
+           SET stageDone = ?, stage = ?, stageStartedAt = ?, updatedAt = ?
+         WHERE id = ? AND leaseOwner = ?`,
+        JSON.stringify(nextDone),
+        advanced,
+        now,
+        now,
+        id,
+        owner,
+      );
+      return this.getJobById(id);
+    },
+
+    /**
+     * Mark a job `succeeded` once every Pipeline_Stage has run (Requirement 4.4).
+     * Clears the lease. Only the current `leaseOwner` may complete a `running`
+     * job. Returns the updated job, or `null` when it did not apply.
+     */
+    async completeJob(id: string, owner: string, now: string): Promise<IngestionJob | null> {
+      const result = await sql.run(
+        `UPDATE ingestion_job
+           SET status = 'succeeded', leaseOwner = NULL, leaseExpiresAt = NULL, updatedAt = ?
+         WHERE id = ? AND status = 'running' AND leaseOwner = ?`,
+        now,
+        id,
+        owner,
+      );
+      if (result.changes === 0) return null;
+      return this.getJobById(id);
+    },
+
+    /**
+     * Fail a job in `stage` with a plain-language `reason` (no stack traces,
+     * Requirement 4.5): set status `failed`, record `failedStage` and `reason`,
+     * clear the lease, and set the entry's Content_State to `failed`, all in one
+     * batch so the two rows move together. Completed stages' `stageDone` and
+     * their Original_File / Paper_Text results are kept for a later retry. Only
+     * the current `leaseOwner` may fail a `running` job; a `queued` job (e.g.
+     * swept) may be failed by the sweeper regardless of owner — see
+     * {@link sweepStalled}. Returns the updated job, or `null` when it did not
+     * apply.
+     */
+    async failJob(
+      id: string,
+      owner: string,
+      stage: IngestionStage,
+      reason: string,
+      now: string,
+    ): Promise<IngestionJob | null> {
+      const current = await sql.first<JobRow>(`SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ?`, id);
+      if (!current || current.status !== 'running' || current.leaseOwner !== owner) return null;
+      await sql.batch([
+        stmt(
+          `UPDATE ingestion_job
+             SET status = 'failed', failedStage = ?, reason = ?, leaseOwner = NULL, leaseExpiresAt = NULL, updatedAt = ?
+           WHERE id = ?`,
+          stage,
+          reason,
+          now,
+          id,
+        ),
+        stmt(
+          "UPDATE library_entry SET contentState = 'failed', updatedAt = ? WHERE id = ?",
+          now,
+          current.entryId,
+        ),
+      ]);
+      return this.getJobById(id);
+    },
+
+    /**
+     * Retry a `failed` job (Requirement 4.6): set it back to `queued`, the
+     * entry's Content_State to `processing`, and `stage` to the stage it resumes
+     * from — the first stage not in `stageDone`, which for a fresh failure is the
+     * failed stage. Completed stages are not re-run and their results are kept.
+     * A retry of a job that is not `failed` is refused and leaves the job
+     * unchanged (Requirement 4.11): this returns `null` so the route can answer
+     * "already in progress or finished". Returns the requeued job on success.
+     */
+    async retryJob(userId: string, id: string, now: string): Promise<IngestionJob | null> {
+      const current = await sql.first<JobRow>(
+        `SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ? AND userId = ?`,
+        id,
+        userId,
+      );
+      if (!current || current.status !== 'failed') return null;
+      const resumeStage = nextStage(parseStageDone(current.stageDone)) ?? current.failedStage ?? current.stage;
+      await sql.batch([
+        stmt(
+          `UPDATE ingestion_job
+             SET status = 'queued', stage = ?, failedStage = NULL, reason = NULL,
+                 leaseOwner = NULL, leaseExpiresAt = NULL, stageStartedAt = NULL, updatedAt = ?
+           WHERE id = ? AND userId = ?`,
+          resumeStage,
+          now,
+          id,
+          userId,
+        ),
+        stmt(
+          "UPDATE library_entry SET contentState = 'processing', updatedAt = ? WHERE id = ? AND userId = ?",
+          now,
+          current.entryId,
+          userId,
+        ),
+      ]);
+      return this.getJob(userId, id);
+    },
+
+    /**
+     * Sweep stalled Ingestion_Jobs (Requirement 4.10): fail every `running` job
+     * whose current stage started more than 15 minutes before `now`, or whose
+     * lease has expired at or before `now` (the runtime stopped mid-job), with
+     * reason "interrupted". Completed stages and their results are kept so a
+     * retry resumes. Each swept job also sets its entry's Content_State to
+     * `failed`. Cross-user by design (the sweeper is part of the runner).
+     * Returns the ids of the jobs it failed.
+     */
+    async sweepStalled(now: string): Promise<string[]> {
+      const cutoff = new Date(new Date(now).getTime() - STALL_MS).toISOString();
+      const stalled = await sql.all<{ id: string; entryId: string; stage: IngestionStage }>(
+        `SELECT id, entryId, stage FROM ingestion_job
+          WHERE status = 'running'
+            AND ((stageStartedAt IS NOT NULL AND stageStartedAt < ?)
+                 OR (leaseExpiresAt IS NOT NULL AND leaseExpiresAt <= ?))`,
+        cutoff,
+        now,
+      );
+      if (stalled.length === 0) return [];
+      const statements: SqlStatement[] = [];
+      for (const job of stalled) {
+        statements.push(
+          stmt(
+            `UPDATE ingestion_job
+               SET status = 'failed', failedStage = ?, reason = 'interrupted', leaseOwner = NULL, leaseExpiresAt = NULL, updatedAt = ?
+             WHERE id = ? AND status = 'running'`,
+            job.stage,
+            now,
+            job.id,
+          ),
+          stmt(
+            "UPDATE library_entry SET contentState = 'failed', updatedAt = ? WHERE id = ?",
+            now,
+            job.entryId,
+          ),
+        );
+      }
+      await sql.batch(statements);
+      return stalled.map((j) => j.id);
+    },
+
+    /** One Ingestion_Job by id across users, for the runner's own reads. */
+    async getJobById(id: string): Promise<IngestionJob | null> {
+      const row = await sql.first<JobRow>(`SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ?`, id);
+      return row ? toJob(row) : null;
     },
   };
 }

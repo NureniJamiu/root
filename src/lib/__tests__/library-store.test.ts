@@ -621,4 +621,173 @@ describe('library store', () => {
       expect(await store.isDismissed(USER, a.id, b.id)).toBe(false);
     });
   });
+
+  // Light coverage; property 6.8/6.9 and integration 6.11 cover resume and the
+  // concurrent runner fully. These check the store's claim/lease/resume
+  // contract directly.
+  describe('Ingestion_Jobs', () => {
+    const LEASE_MS = 60_000;
+
+    async function entryWithJob(stage?: import('../library-store').IngestionStage) {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      const job = await store.createJob(USER, stage ? { entryId: entry.id, stage } : { entryId: entry.id });
+      return { entry, job: job! };
+    }
+
+    it('enqueues a queued job at the first stage with an empty stageDone', async () => {
+      const { job } = await entryWithJob();
+      expect(job).toMatchObject({ status: 'queued', stage: 'ingesting', stageDone: [] });
+      expect(job.leaseOwner).toBeNull();
+      expect(job.leaseExpiresAt).toBeNull();
+      expect(await store.getJob(USER, job.id)).toMatchObject({ status: 'queued' });
+      expect(await store.getJobForEntry(USER, job.entryId)).toMatchObject({ id: job.id });
+    });
+
+    it('enqueues in the same batch as the entry via jobInsertStatement', async () => {
+      const now = new Date().toISOString();
+      const id = 'entry-batched';
+      await sql.batch([
+        // Minimal entry insert mirroring the Entry_Point path.
+        {
+          sql:
+            'INSERT INTO library_entry (id, userId, contentState, verificationStatus, origin, sourceQuality, metadata, createdAt, updatedAt) ' +
+            "VALUES (?, ?, 'processing', 'pending', 'researcher', 'not-assessed', '{}', ?, ?)",
+          params: [id, USER, now, now],
+        },
+        store.jobInsertStatement(USER, { id: 'job-batched', entryId: id }, now),
+      ]);
+      expect(await store.getJob(USER, 'job-batched')).toMatchObject({ entryId: id, status: 'queued' });
+    });
+
+    it('returns null for a missing or foreign entry and never probes another user', async () => {
+      const { job } = await entryWithJob();
+      expect(await store.createJob(USER, { entryId: 'no-such-entry' })).toBeNull();
+      expect(await store.getJob(OTHER, job.id)).toBeNull();
+      expect(await store.jobsByIds(OTHER, [job.id])).toEqual([]);
+      expect(await store.jobsByIds(USER, [job.id]).then((j) => j.map((x) => x.id))).toEqual([job.id]);
+    });
+
+    it('claims a queued job, taking the lease and starting the stage clock', async () => {
+      const { job } = await entryWithJob();
+      const now = '2024-01-01T00:00:00.000Z';
+      const claimed = await store.claimJob('runner-a', now, LEASE_MS);
+      expect(claimed).toMatchObject({ id: job.id, status: 'running', leaseOwner: 'runner-a', stageStartedAt: now });
+      expect(claimed!.leaseExpiresAt).toBe('2024-01-01T00:01:00.000Z');
+      // Nothing else to claim now.
+      expect(await store.claimJob('runner-b', now, LEASE_MS)).toBeNull();
+    });
+
+    it('two runners never claim the same job (compare-and-set)', async () => {
+      await entryWithJob();
+      await entryWithJob();
+      const now = '2024-01-01T00:00:00.000Z';
+      const a = await store.claimJob('runner-a', now, LEASE_MS);
+      const b = await store.claimJob('runner-b', now, LEASE_MS);
+      expect(a).not.toBeNull();
+      expect(b).not.toBeNull();
+      expect(a!.id).not.toBe(b!.id); // each got a distinct job
+      // A third claim finds nothing runnable while both leases are live.
+      expect(await store.claimJob('runner-c', now, LEASE_MS)).toBeNull();
+    });
+
+    it('does not claim a running job until its lease expires', async () => {
+      const { job } = await entryWithJob();
+      const claimed = await store.claimJob('runner-a', '2024-01-01T00:00:00.000Z', LEASE_MS);
+      expect(claimed!.id).toBe(job.id);
+      // Before expiry: not claimable.
+      expect(await store.claimJob('runner-b', '2024-01-01T00:00:30.000Z', LEASE_MS)).toBeNull();
+      // After expiry: a new runner reclaims the crashed job.
+      const reclaimed = await store.claimJob('runner-b', '2024-01-01T00:02:00.000Z', LEASE_MS);
+      expect(reclaimed).toMatchObject({ id: job.id, leaseOwner: 'runner-b' });
+    });
+
+    it('renews a lease only for the current owner while running', async () => {
+      const { job } = await entryWithJob();
+      await store.claimJob('runner-a', '2024-01-01T00:00:00.000Z', LEASE_MS);
+      expect(await store.renewLease(job.id, 'runner-b', '2024-01-01T00:00:10.000Z', LEASE_MS)).toBeNull();
+      const renewed = await store.renewLease(job.id, 'runner-a', '2024-01-01T00:00:10.000Z', LEASE_MS);
+      expect(renewed!.leaseExpiresAt).toBe('2024-01-01T00:01:10.000Z');
+    });
+
+    it('completeStage appends to stageDone and advances to the next stage', async () => {
+      const { job } = await entryWithJob();
+      const now = '2024-01-01T00:00:00.000Z';
+      await store.claimJob('runner-a', now, LEASE_MS);
+      const afterIngesting = await store.completeStage(job.id, 'runner-a', 'ingesting', now);
+      expect(afterIngesting).toMatchObject({ stage: 'processing', stageDone: ['ingesting'] });
+      const afterProcessing = await store.completeStage(job.id, 'runner-a', 'processing', now);
+      expect(afterProcessing).toMatchObject({ stage: 'metadata', stageDone: ['ingesting', 'processing'] });
+      // A non-owner cannot advance it.
+      expect(await store.completeStage(job.id, 'runner-b', 'metadata', now)).toBeNull();
+    });
+
+    it('fails a job with a plain reason and marks the entry failed, keeping stageDone', async () => {
+      const { entry, job } = await entryWithJob();
+      const now = '2024-01-01T00:00:00.000Z';
+      await store.claimJob('runner-a', now, LEASE_MS);
+      await store.completeStage(job.id, 'runner-a', 'ingesting', now);
+      const failed = await store.failJob(job.id, 'runner-a', 'processing', 'the PDF could not be read', now);
+      expect(failed).toMatchObject({ status: 'failed', failedStage: 'processing', reason: 'the PDF could not be read', stageDone: ['ingesting'] });
+      expect(failed!.leaseOwner).toBeNull();
+      expect((await store.get(USER, entry.id))!.contentState).toBe('failed');
+    });
+
+    it('retries a failed job from the first not-done stage, not re-running completed ones', async () => {
+      const { entry, job } = await entryWithJob();
+      const now = '2024-01-01T00:00:00.000Z';
+      await store.claimJob('runner-a', now, LEASE_MS);
+      await store.completeStage(job.id, 'runner-a', 'ingesting', now);
+      await store.completeStage(job.id, 'runner-a', 'processing', now);
+      await store.failJob(job.id, 'runner-a', 'metadata', 'registry blew up', now);
+
+      const retried = await store.retryJob(USER, job.id, '2024-01-01T00:05:00.000Z');
+      expect(retried).toMatchObject({ status: 'queued', stage: 'metadata', failedStage: null, reason: null, stageDone: ['ingesting', 'processing'] });
+      expect((await store.get(USER, entry.id))!.contentState).toBe('processing');
+    });
+
+    it('refuses a retry of a job that is not failed, leaving it unchanged', async () => {
+      const { job } = await entryWithJob();
+      // queued: not retryable.
+      expect(await store.retryJob(USER, job.id, '2024-01-01T00:00:00.000Z')).toBeNull();
+      expect(await store.getJob(USER, job.id)).toMatchObject({ status: 'queued' });
+      // running: still not retryable.
+      await store.claimJob('runner-a', '2024-01-01T00:00:00.000Z', LEASE_MS);
+      expect(await store.retryJob(USER, job.id, '2024-01-01T00:00:10.000Z')).toBeNull();
+      expect(await store.getJob(USER, job.id)).toMatchObject({ status: 'running' });
+      // A foreign retry is refused too.
+      await store.failJob(job.id, 'runner-a', 'ingesting', 'x', '2024-01-01T00:00:20.000Z');
+      expect(await store.retryJob(OTHER, job.id, '2024-01-01T00:00:30.000Z')).toBeNull();
+    });
+
+    it('sweeps a stage stalled past 15 minutes to failed "interrupted", keeping results', async () => {
+      const { entry, job } = await entryWithJob();
+      const start = '2024-01-01T00:00:00.000Z';
+      await store.claimJob('runner-a', start, LEASE_MS);
+      await store.completeStage(job.id, 'runner-a', 'ingesting', start);
+      // 16 minutes later with a still-live lease (long lease), the stage clock is stale.
+      await store.renewLease(job.id, 'runner-a', '2024-01-01T00:15:30.000Z', 60 * 60 * 1000);
+      const swept = await store.sweepStalled('2024-01-01T00:16:01.000Z');
+      expect(swept).toEqual([job.id]);
+      const after = await store.getJob(USER, job.id);
+      expect(after).toMatchObject({ status: 'failed', reason: 'interrupted', failedStage: 'processing', stageDone: ['ingesting'] });
+      expect((await store.get(USER, entry.id))!.contentState).toBe('failed');
+    });
+
+    it('sweeps a running job whose lease expired to failed "interrupted"', async () => {
+      const { job } = await entryWithJob();
+      await store.claimJob('runner-a', '2024-01-01T00:00:00.000Z', LEASE_MS);
+      // Lease expired at 00:01:00; sweep a minute later, well inside 15 minutes.
+      const swept = await store.sweepStalled('2024-01-01T00:02:00.000Z');
+      expect(swept).toEqual([job.id]);
+      expect(await store.getJob(USER, job.id)).toMatchObject({ status: 'failed', reason: 'interrupted' });
+    });
+
+    it('leaves a healthy running job untouched during a sweep', async () => {
+      const { job } = await entryWithJob();
+      await store.claimJob('runner-a', '2024-01-01T00:00:00.000Z', LEASE_MS);
+      // 30s in, lease still live, stage fresh: nothing to sweep.
+      expect(await store.sweepStalled('2024-01-01T00:00:30.000Z')).toEqual([]);
+      expect(await store.getJob(USER, job.id)).toMatchObject({ status: 'running' });
+    });
+  });
 });
