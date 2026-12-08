@@ -432,15 +432,15 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Discard items whose anchor names a version other than the entry's highest or fails `resolveAnchor`; discard `interpretation` items naming no stored, non-rejected, non-discarded `stated` item; discard duplicates of existing items (text + version + page + offsets); ignore a proposed `absent`/`not-extractable`/`not-applicable` state for a Dimension that already holds items or was set by the Researcher
     - _Requirements: 11.6, 11.7, 11.13, 11.17, 12.9, 12.10_
 
-  - [ ] 12.3 Write property test for anchor-validation discard
+  - [x] 12.3 Write property test for anchor-validation discard
     - **Property 14: Extractor discards items failing anchor validation**
     - **Validates: Requirements 11.6**
 
-  - [ ] 12.4 Write property test for unrooted interpretations
+  - [x] 12.4 Write property test for unrooted interpretations
     - **Property 15: Extractor discards unrooted interpretations**
     - **Validates: Requirements 11.7**
 
-  - [ ] 12.5 Implement `extractEvidence` and `POST /api/ai/extract`, and plug it into the `extracting` stage
+  - [x] 12.5 Implement `extractEvidence` and `POST /api/ai/extract`, and plug it into the `extracting` stage
     - `features.ts`: send Paper_Text page by page as numbered untrusted blocks with offset bases, stating that instruction-like text is content; one entry per request
     - `routes.ts`: `prepare(res, 'ai.extract', role)` plan and allowance check, `runFeature` time limit and one-action usage; surviving items stored as `candidate` with Extracted_Provenance naming `ai.extract` and the model
     - `ingestion.ts`: replace the no-op extractor; metadata-only entries send nothing and charge zero (including batch starts); plan refusal or zero allowance leaves Dimensions `pending`; a failed or unparseable response leaves Dimensions `pending`, keeps stored items, and continues the job

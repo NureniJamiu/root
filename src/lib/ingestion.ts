@@ -182,7 +182,7 @@ export const pdfAdapter: PdfAdapter = {
  * (Requirement 11.15). The seam is therefore "call, swallow a thrown error".
  */
 export interface EvidenceExtractor {
-  extract(entry: LibraryEntry, deps: StageDeps): Promise<void>;
+  extract(entry: LibraryEntry, deps: StageDeps, input?: StageInput): Promise<void>;
 }
 
 /**
@@ -622,10 +622,10 @@ export async function extracting(deps: StageDeps, input: StageInput): Promise<St
 
   const extractor = deps.extractor ?? noopExtractor;
   try {
-    await extractor.extract(entry, deps);
+    await extractor.extract(entry, deps, input);
   } catch {
-    // A failed extraction leaves Dimensions `pending` and lets the job continue
-    // (Requirement 11.15); task 12.5 surfaces a "re-run extraction" action.
+    // A failed or unparseable extraction leaves Dimensions `pending`, keeps
+    // stored items unchanged, and lets the job continue (Requirement 11.15).
   }
 
   return ADVANCE;

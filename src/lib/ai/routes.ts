@@ -31,6 +31,7 @@ import {
   describeRequestSchema,
   draftRequestSchema,
   expandRequestSchema,
+  extractRequestSchema,
   feedbackRequestSchema,
   keyRequestSchema,
   mapRequestSchema,
@@ -55,6 +56,7 @@ import {
   captureIdeas,
   describeImages,
   draftDocument,
+  extractEvidence,
   pingModel,
   researchQuestion,
   reviewProject,
@@ -82,6 +84,8 @@ import type { Embedder } from './retrieval';
 import type { SearchIndex } from './search-index';
 import { SEARCH_PROVIDER_LABELS, searchAll } from './web-search';
 import type { SearchProvider } from './web-search';
+import { persistExtractOutput } from './extract-persist';
+import type { LibraryStore } from '../library-store';
 
 export interface AiRouterOptions {
   readonly store: AiStore;
@@ -107,6 +111,8 @@ export interface AiRouterOptions {
   readonly buildEmbedder?: (modelId: string, apiKey: string) => Embedder | null;
   /** Where "Research this question" looks things up. Without any, research is off. */
   readonly research?: readonly SearchProvider[];
+  /** The Researcher's Evidence_Library store, for `ai.extract` / `ai.discover` / `ai.observe`. */
+  readonly library?: LibraryStore;
 }
 
 const DEFAULT_TIMEOUTS = {
@@ -118,6 +124,7 @@ const DEFAULT_TIMEOUTS = {
   review: 120_000,
   research: 150_000,
   describe: 90_000,
+  extract: 150_000,
 } as const;
 
 /** Results kept per search, and sources a research run reads at most. */
@@ -861,6 +868,72 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         describeImages(model, body, signal),
       );
       res.json({ descriptions: result.output, ...(await meta(p)) });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /**
+   * Extract structured evidence for one Library_Entry (Requirements 6.4, 11.4,
+   * 11.5, 11.9, 11.11–11.13, 12.9, 12.10; design D8).
+   *
+   * Missing and foreign entries receive the same 404. Metadata-only entries are
+   * refused before touching the model or charging an AI action.
+   */
+  router.post('/extract', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(extractRequestSchema, req.body);
+      if (!opts.library) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read the evidence library for AI.');
+      }
+      const userId = res.locals.userId as string;
+      const entry = await opts.library.get(userId, body.entryId);
+      if (!entry) {
+        throw new AiHttpError(404, 'invalid', 'That library entry was not found.');
+      }
+      // Requirement 6.4: metadata-only entries send nothing and charge zero.
+      if (entry.contentState === 'metadata-only') {
+        throw new AiHttpError(
+          400,
+          'invalid',
+          'Cannot extract evidence from a metadata-only entry because no text is attached.',
+        );
+      }
+      const paperText = await opts.library.getLatestPaperText(userId, entry.id);
+      if (!paperText) {
+        throw new AiHttpError(400, 'invalid', 'No paper text is available to extract evidence from.');
+      }
+      const title =
+        typeof entry.metadata.title === 'string' && entry.metadata.title.trim().length > 0
+          ? entry.metadata.title.trim()
+          : undefined;
+
+      const { p, result } = await runFeature(req, res, 'ai.extract', 'fast', timeouts.extract, (model, signal) =>
+        extractEvidence(model, { paperText, ...(title ? { title } : {}) }, signal),
+      );
+
+      const persisted = await persistExtractOutput({
+        store: opts.library,
+        userId,
+        entryId: entry.id,
+        paperText,
+        output: result.output,
+        model: p.model.label,
+        nowIso: now().toISOString(),
+      });
+      if (!persisted) {
+        throw new AiHttpError(404, 'invalid', 'That library entry was not found.');
+      }
+
+      res.json({
+        entryId: entry.id,
+        record: persisted.record,
+        addedItems: persisted.addedItems,
+        updatedDimensions: persisted.updatedDimensions,
+        discardedCount: persisted.discardedCount,
+        ...(await meta(p)),
+      });
     } catch (error) {
       fail(res, error);
     }

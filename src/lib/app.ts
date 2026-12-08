@@ -360,6 +360,8 @@ export async function createApp({
       research: searchProvidersFor(readResearchEnv(env)),
       // Ask and the gap check read the saved project: canvas, documents and library state, never images.
       loadProject: (userId, projectId) => loadProject({ projects, documents, library }, userId, projectId),
+      // Evidence Library store for `ai.extract` (and later `ai.discover` / `ai.observe`).
+      library,
     }),
   );
 

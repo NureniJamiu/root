@@ -46,8 +46,8 @@ describe('ingestionDeps', () => {
     expect(deps.pdf).toBe(pdfAdapter);
     expect(typeof deps.fetch).toBe('function');
     expect(deps.clock).toBe(systemClock);
-    // The optional seams stay at their ingestion.ts defaults for now (task 12.5).
-    expect(deps.extractor).toBeUndefined();
+    // The real AI extractor is wired by default (task 12.5); other optional seams stay undefined.
+    expect(typeof deps.extractor?.extract).toBe('function');
     expect(deps.fullText).toBeUndefined();
     expect(deps.embedModel).toBeUndefined();
   });

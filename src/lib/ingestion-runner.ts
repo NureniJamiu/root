@@ -31,7 +31,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { BlobStore } from './blob-store';
+import { createSqlAiStore } from './ai/ai-store';
 import type { AiStore } from './ai/ai-store';
+import { createAiEvidenceExtractor } from './ai/extract-persist';
+import { isPlan } from './ai/plans';
+import { readAiEnv } from './ai/providers';
 import type { FetchLike } from './ai/web-search';
 import { createSearchIndex } from './ai/search-index';
 import {
@@ -42,6 +46,7 @@ import {
 } from './ingestion';
 import type {
   Clock,
+  EvidenceExtractor,
   JobOwner,
   JobOwnerResolver,
   RunTickOptions,
@@ -72,18 +77,33 @@ export interface IngestionDepsInput {
   readonly fetch?: FetchLike;
   /** The clock the stages read; defaults to {@link systemClock}. */
   readonly clock?: Clock;
+  /** Swappable for tests: overrides the default AI evidence extractor. */
+  readonly extractor?: EvidenceExtractor;
 }
 
 /**
  * Build the {@link StageDeps} the Pipeline_Stages expect, identically for both
  * runtimes. The Library_Store is `createLibraryStore(sql, blobs)` — the same
  * construction `src/lib/app.ts` uses for the request path — so the runner's
- * store and the API's store are one store over one `Sql`. The optional seams
- * (`embedModel`, `extractor`, `fullText`) are left at their `ingestion.ts`
- * defaults for now; the AI extractor arrives in task 12.5.
+ * store and the API's store are one store over one `Sql`. Wires the real AI
+ * evidence extractor (`ai.extract`) into `extracting` unless overridden.
  */
 export function ingestionDeps(input: IngestionDepsInput): StageDeps {
   const fetchImpl: FetchLike = input.fetch ?? ((url, init) => fetch(url, init));
+  const isProduction = input.env.NODE_ENV === 'production';
+  const defaultPlan = isPlan(input.env.AI_DEFAULT_PLAN)
+    ? input.env.AI_DEFAULT_PLAN
+    : isProduction
+      ? 'free'
+      : 'pro';
+  const extractor =
+    input.extractor ??
+    createAiEvidenceExtractor({
+      aiStore: createSqlAiStore(input.sql),
+      env: readAiEnv(input.env),
+      keySecret: input.env.AI_KEY_SECRET || input.env.BETTER_AUTH_SECRET || 'root-development-only-secret',
+      defaultPlan,
+    });
   return {
     store: createLibraryStore(input.sql, input.blobs),
     blobs: input.blobs,
@@ -92,6 +112,7 @@ export function ingestionDeps(input: IngestionDepsInput): StageDeps {
     pdf: pdfAdapter,
     fetch: fetchImpl,
     clock: input.clock ?? systemClock,
+    extractor,
   };
 }
 

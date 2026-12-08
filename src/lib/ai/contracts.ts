@@ -22,6 +22,12 @@ import {
   dimensionStateSchema,
   itemKindSchema,
 } from '../evidence-record';
+import type {
+  DimensionId,
+  DimensionState,
+  EvidenceItem,
+  EvidenceRecord,
+} from '../evidence-record';
 import { typesFor } from './vocabulary';
 import type { AiModel, AiProvider, KeyedProvider } from './models';
 import type { AiFeature, Feature, Plan } from './plans';
@@ -534,6 +540,18 @@ export type TidySuggestion =
 
 export interface TidyResponse extends AiResultMeta {
   readonly suggestions: TidySuggestion[];
+}
+
+export interface ExtractResponse extends AiResultMeta {
+  readonly entryId: string;
+  readonly record: EvidenceRecord;
+  readonly addedItems: readonly EvidenceItem[];
+  readonly updatedDimensions: readonly {
+    readonly dimensionId: DimensionId;
+    readonly state: Exclude<DimensionState, 'pending'>;
+    readonly reason?: string;
+  }[];
+  readonly discardedCount: number;
 }
 
 /** How often suggestions were kept this month, per feature. */
