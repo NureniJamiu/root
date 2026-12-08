@@ -263,7 +263,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Corrupt or password-protected PDFs throw a typed "could not be processed" error
     - _Requirements: 5.4, 5.6, 5.8, 5.10_
 
-  - [ ] 6.3 Write unit tests for the PDF adapter
+  - [x] 6.3 Write unit tests for the PDF adapter
     - A 2-page fixture PDF yields two pages of blocks; a page without a text layer is not extractable; a corrupt file raises the typed error
     - _Requirements: 5.4, 5.6, 5.10_
 
@@ -276,7 +276,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Add a `library` variant to `ChunkSource` and functions in `src/lib/ai/search-index.ts` to index an entry's highest Paper_Text version for a project (`key = lib:<entryId>:v<version>:<start>`), remove by key prefix, and replace on a new version; a failed index write leaves no partial set
     - _Requirements: 18.1, 18.2, 18.8, 18.9_
 
-  - [ ] 6.6 Create the Pipeline_Stage functions in `src/lib/ingestion.ts`
+  - [x] 6.6 Create the Pipeline_Stage functions in `src/lib/ingestion.ts`
     - `ingesting`: obtain bytes (upload, URL fetch, or open-access lookup for DOI/search/import entries), SHA-256 duplicate check, Library_Limit check, store the Original_File before `processing`; no file obtained → Content_State `metadata-only`, `metadataOnlyRecord`, job `succeeded`
     - `processing`: new Paper_Text version, Dimensions `pending`, not-extractable page notes and >400-page note
     - `metadata`: read title/authors/DOI from the content; DOI duplicate → reuse the existing entry (attach the file to a metadata-only match under the Library_Limit) and drop the incoming entry and job
