@@ -515,7 +515,6 @@ export function LibraryEntryDetail({
       active = false;
       controller.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.id, entry.updatedAt, entry.contentState]);
 
   const currentEntry: LibraryEntry = detail ?? entry;

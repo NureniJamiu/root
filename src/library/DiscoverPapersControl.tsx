@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { aiConfigActions, useAiFeature } from '../ai';
+import { aiConfigActions, useAiFeature } from '../ai/aiConfig';
 import { useCanvasStore } from '../data';
 import { Button } from '../ui/Button';
 import * as libraryApi from './api';

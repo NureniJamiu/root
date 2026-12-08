@@ -555,7 +555,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - In the project workspace: Pro-gated button, reasons for a missing topic/problem/objective/research-question card or registry failure, results shown as candidate inclusions in the Library_View for accept or reject
     - _Requirements: 15.1, 15.4, 15.5, 15.6, 15.10, 15.11_
 
-- [-] 15. Checkpoint: UI
+- [x] 15. Checkpoint: UI
   - Run `npm run test:run`, `npm run typecheck` and `npm run lint`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 16. Exit check (Requirement 20)

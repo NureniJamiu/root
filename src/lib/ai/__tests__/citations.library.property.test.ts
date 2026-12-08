@@ -416,7 +416,7 @@ describe('Property 28: AI answer citations resolve or are dropped', () => {
 
           const inner = marker.slice(2, -2);
           // Encoded payload must never leak brackets, whitespace, or Markdown formatting chars.
-          expect(inner).not.toMatch(/[\[\]\s*_~()]/);
+          expect(inner).not.toMatch(/[[\]\s*_~()]/);
 
           const parsed = parseSourceMarker(inner);
           expect(parsed).toEqual({ kind: 'anchor', anchor });

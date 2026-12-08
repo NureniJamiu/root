@@ -284,7 +284,7 @@ describe('Property 24: Rule-engine parity across callers', () => {
     'matches 1-to-1 with server gap-check when no rule exceeds the per-rule cap and agrees when edge ids are omitted',
     () => {
       fc.assert(
-        fc.property(arbGraphViewWithLibrary({ maxNodes: 7, maxEdges: 7 }), (graph) => {
+        fc.property(arbGraphViewWithLibrary({ maxNodes: 4, maxEdges: 4 }), (graph) => {
           const withIds = cloneGraphView(graph);
           const withoutEdgeIds = cloneGraphView(graph, { omitEdgeIds: true });
 
@@ -292,7 +292,9 @@ describe('Property 24: Rule-engine parity across callers', () => {
           const promptIssues = runRules(withoutEdgeIds);
           const serverReview = ruleIssues(cloneGraphView(graph));
 
-          // With at most 7 nodes and 7 edges, no rule can exceed the 8-per-rule cap.
+          // With at most 4 nodes and 4 edges (4 + 4 = 8), even rules that inspect both
+          // nodes and edges (e.g. stale-anchor, excluded-source-citation) cannot exceed
+          // the 8-per-rule cap.
           expect(
             serverReview.map((r) => ({
               ruleId: r.ruleId,

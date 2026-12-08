@@ -503,8 +503,8 @@ export function placeEvidenceItem(
   // Build all new nodes and edges in one pure pass so the store records a single undo step (Req 13.9).
   const ts = now();
   const basePos = defaultPosition(canvas, opts?.position);
-  let nextNodes = canvas.nodes.slice();
-  let nextEdges = canvas.edges.slice();
+  const nextNodes = canvas.nodes.slice();
+  const nextEdges = canvas.edges.slice();
   const addedNodeIds: UUID[] = [];
   const addedEdgeIds: UUID[] = [];
 

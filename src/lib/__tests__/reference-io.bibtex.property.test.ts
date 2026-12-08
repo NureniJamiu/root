@@ -74,7 +74,14 @@ const freeTextArb: fc.Arbitrary<string> = fc
   )
   .map((cs) => cs.join('').normalize('NFC'))
   // Drop newlines and other control characters; keep it to printable content.
-  .map((s) => s.replace(/[\u0000-\u001f\u007f{}]/g, ''))
+  .map((s) =>
+    Array.from(s)
+      .filter((ch) => {
+        const code = ch.charCodeAt(0);
+        return code >= 0x20 && code !== 0x7f && ch !== '{' && ch !== '}';
+      })
+      .join(''),
+  )
   .map((s) => s.trim())
   .filter((s) => s.length > 0);
 
