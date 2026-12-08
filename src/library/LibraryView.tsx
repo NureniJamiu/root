@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 
+import type { PassageAnchor } from '../data/anchor';
 import type {
   ContentState,
   IngestionStage,
@@ -47,6 +48,7 @@ import type {
   SourceQuality,
   SourceRelevance,
 } from './api';
+import { LibraryEntryDetail } from './LibraryEntryDetail';
 import { LibraryEntryPoints } from './LibraryEntryPoints';
 import { libraryActions, useLibraryStore } from './useLibraryStore';
 
@@ -72,7 +74,9 @@ export interface LibraryViewProps {
   /** Slot for Task 14.2 Entry_Point controls (upload, DOI, URL, search, import/export). */
   readonly entryPointsSlot?: ReactNode;
   /** Slot for Task 14.3 entry detail view rendered alongside the list when an entry is selected. */
-  readonly renderDetail?: (entry: LibraryEntrySummary, onClose: () => void) => ReactNode;
+  readonly renderDetail?: ((entry: LibraryEntrySummary, onClose: () => void) => ReactNode) | null;
+  /** Called when the user clicks a passage anchor in the detail view to open SourceReader. */
+  readonly onOpenAnchor?: ((anchor: PassageAnchor) => void) | undefined;
   /** Override polling interval in ms (defaults to `LIBRARY_POLL_INTERVAL_MS` = 3000 ms). */
   readonly pollIntervalMs?: number;
   /** Optional custom Attach PDF handler; defaults to calling `libraryApi.attachPdf`. */
@@ -598,6 +602,7 @@ export function LibraryView({
   onClose,
   entryPointsSlot,
   renderDetail,
+  onOpenAnchor,
   pollIntervalMs = LIBRARY_POLL_INTERVAL_MS,
   onAttachPdf,
 }: LibraryViewProps): JSX.Element {
@@ -956,13 +961,26 @@ export function LibraryView({
           ))}
         </div>
 
-        {selectedEntry && renderDetail && (
+        {selectedEntry && renderDetail !== null && (
           <aside
-            className="w-[440px] max-w-[50%] h-full border-l border-rule bg-panel overflow-y-auto shrink-0"
+            className="w-[520px] max-w-[55%] h-full border-l border-rule bg-panel overflow-y-auto shrink-0"
             aria-label="Entry details"
             data-testid="library-detail-slot"
           >
-            {renderDetail(selectedEntry, () => selectEntry(null))}
+            {renderDetail ? (
+              renderDetail(selectedEntry, () => selectEntry(null))
+            ) : (
+              <LibraryEntryDetail
+                entry={selectedEntry}
+                allEntries={entries}
+                projects={projects}
+                activeProjectId={activeProjectId}
+                onClose={() => selectEntry(null)}
+                onSelectEntry={(id) => selectEntry(id)}
+                onOpenAnchor={onOpenAnchor}
+                onAttachPdf={onAttachPdf}
+              />
+            )}
           </aside>
         )}
       </div>

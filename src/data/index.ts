@@ -153,6 +153,23 @@ export type { ParseCanvasResult } from './serialize';
 export { canvasActions, useCanvasStore } from './store';
 
 export {
+  cardTypeForEvidenceItem,
+  findPlacedEvidenceCard,
+  findSourceCard,
+  placeEvidenceItem,
+  placeSourceEntry,
+} from './placement';
+export type {
+  PlaceEvidenceItemOptions,
+  PlaceSourceEntryOptions,
+  PlaceableLibraryEntry,
+  PlacementOutcome,
+  PlacementRefusalReason,
+  PurePlacementResult,
+  UnacceptedDerivesFromItem,
+} from './placement';
+
+export {
   aiProposalActions,
   ghostId,
   GHOST_ID_PREFIX,

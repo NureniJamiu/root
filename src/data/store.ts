@@ -63,6 +63,17 @@ import {
   updateNode as mutUpdateNode,
 } from './mutators';
 import type { ConnectorEnds, ImageDescriptionPatch, NodePatch } from './mutators';
+import {
+  placeEvidenceItem as mutPlaceEvidenceItem,
+  placeSourceEntry as mutPlaceSourceEntry,
+} from './placement';
+import type {
+  PlaceEvidenceItemOptions,
+  PlaceSourceEntryOptions,
+  PlaceableLibraryEntry,
+  PlacementOutcome,
+} from './placement';
+import type { EvidenceItem } from '../lib/evidence-record';
 import { FALLBACK_RELATION, fieldsForType, sameFields } from './model';
 import type { Provenance, RelationId, Workspace } from './model';
 import { emitSaveError } from './storeEvents';
@@ -867,6 +878,126 @@ export const canvasActions = {
       (s) => mutDeleteSubtree(s.canvas, id),
       (_parsed, s) => clearUiForRemoved(subtreeIds(s.canvas, id), s),
     );
+  },
+
+  /* ---------------------------------------------------------------------- */
+  /* Evidence Library placement (Requirements 9.11, 13.1–13.5, 13.9–13.13) */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Place a `Library_Entry` onto the canvas as a single `Source_Card` with
+   * `researcher` Provenance, `fields.libraryEntryId`, and `source` built from
+   * `citationFromMetadata(entry.metadata)`.
+   *
+   * - If a `Source_Card` for `entry.id` already exists on the canvas, selects
+   *   it without mutating the canvas or recording an undo step (Req 13.2).
+   * - If `opts.inclusionStatus` is provided and not `'accepted'`, refuses
+   *   without mutating the canvas or recording an undo step (Req 13.10).
+   * - Records the placement as one undo step and never mutates `Library_Store`
+   *   records (Req 13.9).
+   */
+  placeSourceEntry(entry: PlaceableLibraryEntry, opts?: PlaceSourceEntryOptions): PlacementOutcome {
+    const state = useCanvasStore.getState();
+    const result = mutPlaceSourceEntry(state.canvas, entry, opts);
+    if (!result.ok) {
+      return {
+        ok: false,
+        reason: result.reason,
+        message: result.message,
+        ...(result.unacceptedItems ? { unacceptedItems: result.unacceptedItems } : {}),
+      };
+    }
+    if (!result.created) {
+      useCanvasStore.setState({ selection: { nodeId: result.nodeId, edgeId: null } });
+      return {
+        ok: true,
+        nodeId: result.nodeId,
+        created: false,
+        addedNodeIds: [],
+        addedEdgeIds: [],
+      };
+    }
+    let committed = false;
+    commitCanvasWrite(
+      'placeSourceEntry',
+      () => result.canvas,
+      () => {
+        committed = true;
+        return { selection: { nodeId: result.nodeId, edgeId: null } };
+      },
+    );
+    if (!committed) {
+      return { ok: false, reason: 'schema-invalid', message: 'Could not place source on canvas.' };
+    }
+    return {
+      ok: true,
+      nodeId: result.nodeId,
+      created: true,
+      addedNodeIds: result.addedNodeIds,
+      addedEdgeIds: result.addedEdgeIds,
+    };
+  },
+
+  /**
+   * Place an `accepted` or `verified` `Evidence_Item` onto the canvas as one
+   * atomic undo step (Requirements 13.3–13.5, 13.9, 13.10, 13.12, 13.13):
+   *
+   * - `finding` / `variable` items: adds the `Evidence_Card` with copied
+   *   `Extracted_Provenance` and an `extracted-from` connector (`researcher`
+   *   Provenance) to the entry's `Source_Card` (adding the `Source_Card` if
+   *   missing).
+   * - `interpretation` items: verifies every named `derivesFrom` item is
+   *   `accepted` or `verified` (refusing cleanly otherwise), ensures each
+   *   named `stated` card exists (and its `Source_Card` / `extracted-from`
+   *   connector if missing), adds the `Interpretation_Card`, and connects it
+   *   with `derived-from` connectors (`researcher` Provenance).
+   * - If the item is already represented on the canvas, selects the existing
+   *   card with no mutation and no undo step.
+   */
+  placeEvidenceItem(
+    item: EvidenceItem,
+    entry: PlaceableLibraryEntry,
+    opts?: PlaceEvidenceItemOptions,
+  ): PlacementOutcome {
+    const state = useCanvasStore.getState();
+    const result = mutPlaceEvidenceItem(state.canvas, item, entry, opts);
+    if (!result.ok) {
+      return {
+        ok: false,
+        reason: result.reason,
+        message: result.message,
+        ...(result.unacceptedItems ? { unacceptedItems: result.unacceptedItems } : {}),
+      };
+    }
+    if (!result.created) {
+      useCanvasStore.setState({ selection: { nodeId: result.nodeId, edgeId: null } });
+      return {
+        ok: true,
+        nodeId: result.nodeId,
+        created: false,
+        addedNodeIds: [],
+        addedEdgeIds: [],
+      };
+    }
+    let committed = false;
+    commitCanvasWrite(
+      'placeEvidenceItem',
+      () => result.canvas,
+      () => {
+        committed = true;
+        return { selection: { nodeId: result.nodeId, edgeId: null } };
+      },
+    );
+    if (!committed) {
+      return { ok: false, reason: 'schema-invalid', message: 'Could not place evidence item on canvas.' };
+    }
+    return {
+      ok: true,
+      nodeId: result.nodeId,
+      created: true,
+      addedNodeIds: result.addedNodeIds,
+      addedEdgeIds: result.addedEdgeIds,
+    };
   },
 
   /* ---------------------------------------------------------------------- */

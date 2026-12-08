@@ -1,4 +1,6 @@
 export * from './api';
+export { LibraryEntryDetail } from './LibraryEntryDetail';
+export type { LibraryEntryDetailProps } from './LibraryEntryDetail';
 export {
   LIBRARY_SEARCH_MAX_RESULTS,
   LibraryEntryPoints,

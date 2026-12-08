@@ -495,7 +495,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Upload, DOI, URL, Library_Search results with add buttons, BibTeX/RIS import with the added/matched/skipped report (entry text rendered as plain text), export with selection; show every rejection, limit, registry-unavailable and duplicate notice (with open control) from the API
     - _Requirements: 1.9, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.12, 2.13, 3.3, 8.2, 8.3, 8.9, 8.10, 8.11_
 
-  - [ ] 14.3 Add the entry detail view
+  - [x] 14.3 Add the entry detail view
     - Metadata edit, mismatch values side by side with a choice, verification retry, page notes with the OCR notice
     - Eleven Dimensions with states; candidates labelled as AI proposals with Accept, Edit, Reject; Confidence labels; mark as checked; accept-all with undo; Dimension_State control; AI extraction action shown unavailable for metadata-only entries
     - Quality and relevance selectors, suspected-duplicate flags with "not duplicates", candidate inclusion accept/reject, delete confirmation naming including projects (cancel changes nothing; failure keeps the entry listed with an error)
@@ -517,7 +517,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - New Theme_Cards get `researcher` Provenance
     - _Requirements: 6.5, 6.6, 13.6, 13.7, 13.8, 13.10, 15.4, 15.9_
 
-  - [ ] 14.7 Add placement actions to `canvasActions`
+  - [x] 14.7 Add placement actions to `canvasActions`
     - Place entry: one Source_Card with `libraryEntryId` and `citationFromMetadata`; existing card is selected instead
     - Place finding/variable item: Evidence_Card with Extracted_Provenance plus an `extracted-from` connector to the Source_Card (adding the Source_Card if missing); place interpretation: Interpretation_Card with `derived-from` to each named finding card (refused if a named item is candidate or rejected); existing cards are selected
     - Every placement is one undo step and leaves Library_Store records unchanged

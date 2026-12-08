@@ -82,7 +82,9 @@ import { useOptionalAuth } from '../auth';
 import { billingActions, takeBillingReturn } from '../billing';
 
 import { SourceReader } from '../layout/SourceReader';
-import { LibraryView } from '../library';
+import { LibraryView, useLibraryStore } from '../library';
+import type { LibraryEntryDetail } from '../library/api';
+import type { EvidenceItem } from '../lib/evidence-record';
 import { Button } from '../ui/Button';
 
 import { DocumentPane } from './DocumentPane';
@@ -363,6 +365,57 @@ export function AppShell(): JSX.Element {
       return canvasActions.createIdea({ ...place, title, body: '', type, source }) !== null;
     },
     [placeNewIdea],
+  );
+
+  // Place an accepted/verified Evidence_Item from a Source_Card inspector onto the canvas (Req 13.3–13.5, 13.9, 13.12, 13.13).
+  const handlePlaceEvidenceItem = useCallback(
+    (item: EvidenceItem, entry: LibraryEntryDetail) => {
+      const libState = useLibraryStore.getState();
+      const inclusion =
+        entry.inclusions.find((i) => i.projectId === activeProjectId) ??
+        (activeProjectId
+          ? libState.inclusionsByProject[activeProjectId]?.find((i) => i.entryId === entry.id)
+          : undefined);
+      const { position } = placeNewIdea(null);
+      const result = canvasActions.placeEvidenceItem(item, entry, {
+        position,
+        inclusionStatus: inclusion?.status ?? null,
+      });
+      if (!result.ok) {
+        showNotice(result.message);
+        return;
+      }
+      setTimeout(() => canvasControlsRef.current?.focusNode(result.nodeId), 60);
+    },
+    [activeProjectId, placeNewIdea],
+  );
+
+  // Place a finding created from a Paper_Text selection in SourceReader onto the canvas in one undo step (Req 13.11, 13.14).
+  const handleExtractFinding = useCallback(
+    (item: EvidenceItem) => {
+      const libState = useLibraryStore.getState();
+      const entrySummary = libState.entries.find((e) => e.id === item.entryId);
+      const inclusion = activeProjectId
+        ? libState.inclusionsByProject[activeProjectId]?.find((i) => i.entryId === item.entryId)
+        : undefined;
+      const { position } = placeNewIdea(null);
+      const result = canvasActions.placeEvidenceItem(
+        item,
+        { id: item.entryId, metadata: entrySummary?.metadata ?? {} },
+        {
+          position,
+          // SourceReader only calls onExtractFinding when the entry has an accepted inclusion;
+          // still honor store inclusion status when loaded.
+          ...(inclusion ? { inclusionStatus: inclusion.status } : {}),
+        },
+      );
+      if (!result.ok) {
+        showNotice(result.message);
+        return;
+      }
+      setTimeout(() => canvasControlsRef.current?.focusNode(result.nodeId), 60);
+    },
+    [activeProjectId, placeNewIdea],
   );
 
   const editorServices = useMemo<DocumentEditorServices>(
@@ -968,6 +1021,7 @@ export function AppShell(): JSX.Element {
                 onDescribeImages={isReady && aiEnabled ? (id, all) => void handleDescribeImages(id, all) : undefined}
                 isDescribingImages={describingImages}
                 onReadSource={isReady ? (url) => openReader(url) : undefined}
+                onPlaceEvidenceItem={isReady ? handlePlaceEvidenceItem : undefined}
               />
             </div>
 
@@ -977,6 +1031,8 @@ export function AppShell(): JSX.Element {
                 initialUrl={reader.url}
                 onClose={() => setReader((r) => ({ ...r, open: false }))}
                 onExtract={handleExtract}
+                projectId={activeProjectId}
+                onExtractFinding={handleExtractFinding}
               />
             )}
 

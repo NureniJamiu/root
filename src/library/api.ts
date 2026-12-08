@@ -572,6 +572,27 @@ export function setDimensionState(
   );
 }
 
+/** Response returned by `POST /api/ai/extract`. */
+export interface ExtractEntryEvidenceResponse {
+  readonly entryId: string;
+  readonly record: EvidenceRecord;
+  readonly addedItems: readonly EvidenceItem[];
+  readonly updatedDimensions: readonly DimensionId[];
+  readonly discardedCount: number;
+}
+
+/** Run AI evidence extraction for one Library_Entry (`POST /api/ai/extract`). */
+export function extractEntryEvidence(
+  entryId: string,
+  signal?: AbortSignal,
+): Promise<ExtractEntryEvidenceResponse> {
+  return requestJson<ExtractEntryEvidenceResponse>(
+    '/api/ai/extract',
+    { method: 'POST', body: { entryId }, signal },
+    'Evidence extraction failed. You can try again.',
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Project inclusions                                                         */
 /* -------------------------------------------------------------------------- */

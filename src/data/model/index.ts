@@ -38,12 +38,14 @@ export {
   aiFeatureSchema,
   aiOriginSchema,
   aiProvenance,
+  extractedProvenance,
+  extractorSchema,
   markEdited,
   provenanceSchema,
   researcherProvenance,
   unrecordedProvenance,
 } from './provenance';
-export type { AiOrigin, Provenance, ProvenanceOrigin } from './provenance';
+export type { AiOrigin, Extractor, Provenance, ProvenanceOrigin } from './provenance';
 export { STAGE_IDS, STAGES, stageIdSchema } from './stages';
 export type { StageId } from './stages';
 export { OBSERVATION_ONLY_RULES, RULE_IDS } from './rules';
