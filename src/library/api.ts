@@ -578,8 +578,14 @@ export interface ExtractEntryEvidenceResponse {
   readonly entryId: string;
   readonly record: EvidenceRecord;
   readonly addedItems: readonly EvidenceItem[];
-  readonly updatedDimensions: readonly DimensionId[];
+  readonly updatedDimensions: readonly {
+    readonly dimensionId: DimensionId;
+    readonly state: string;
+    readonly reason?: string;
+  }[];
   readonly discardedCount: number;
+  /** Discarded proposals counted by reason (e.g. `anchor-invalid`, `duplicate`). */
+  readonly discardedByReason?: Readonly<Record<string, number>>;
 }
 
 /** Run AI evidence extraction for one Library_Entry (`POST /api/ai/extract`). */

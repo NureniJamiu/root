@@ -947,6 +947,7 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         addedItems: persisted.addedItems,
         updatedDimensions: persisted.updatedDimensions,
         discardedCount: persisted.discardedCount,
+        discardedByReason: persisted.discardedByReason,
         ...(await meta(p)),
       });
     } catch (error) {

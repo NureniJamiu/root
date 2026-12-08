@@ -62,6 +62,7 @@ import type {
   TidySuggestion,
 } from './contracts';
 import type { ExtractablePaperText } from './extract-validate';
+import { repairExtractAnchors } from './anchor-repair';
 import {
   OBSERVE_PASSAGES_MAX,
   anchorKey,
@@ -1079,7 +1080,11 @@ Produce no output other than the structured Evidence_Items and Dimension_State p
     ...(signal ? { abortSignal: signal } : {}),
   });
 
-  return { output: result.output, usage: toUsage(result.usage) };
+  // Models copy quotes reliably but often miscount offsets. Snap offsets to the
+  // quote's real position in this Paper_Text; quotes not found in the paper are
+  // left as-is so validation still discards them.
+  const { output } = repairExtractAnchors(result.output, paperText);
+  return { output, usage: toUsage(result.usage) };
 }
 
 /* -------------------------------------------------------------------------- */

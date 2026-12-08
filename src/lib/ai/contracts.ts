@@ -559,6 +559,8 @@ export interface ExtractResponse extends AiResultMeta {
     readonly reason?: string;
   }[];
   readonly discardedCount: number;
+  /** Discarded proposals counted by reason (e.g. `anchor-invalid`, `duplicate`). */
+  readonly discardedByReason?: Readonly<Record<string, number>>;
 }
 
 /** One candidate work linked or created by `ai.discover` (Requirement 15). */

@@ -425,6 +425,7 @@ export function LibraryEntryDetail({
   // Extraction state
   const [extracting, setExtracting] = useState<boolean>(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [extractSummary, setExtractSummary] = useState<string | null>(null);
 
   // Dimensions & Evidence items state
   const [dimensionBusy, setDimensionBusy] = useState<Readonly<Record<string, boolean>>>({});
@@ -669,10 +670,29 @@ export function LibraryEntryDetail({
     if (currentEntry.contentState !== 'full-text') return;
     setExtracting(true);
     setExtractError(null);
+    setExtractSummary(null);
     try {
       const res = await libraryApi.extractEntryEvidence(entry.id);
       setDetail((prev) =>
         prev ? { ...prev, dimensions: res.record.dimensions } : null,
+      );
+      const added = res.addedItems.length;
+      const updated = res.updatedDimensions.length;
+      const discarded = res.discardedCount;
+      const parts: string[] = [];
+      if (added > 0) {
+        parts.push(`${added} ${added === 1 ? 'proposal' : 'proposals'} added`);
+      }
+      if (updated > 0) {
+        parts.push(`${updated} ${updated === 1 ? 'dimension' : 'dimensions'} updated`);
+      }
+      if (discarded > 0) {
+        parts.push(`${discarded} discarded`);
+      }
+      setExtractSummary(
+        parts.length > 0
+          ? `Extraction complete: ${parts.join(', ')}.`
+          : 'Extraction complete: no new proposals were found.',
       );
     } catch (err) {
       setExtractError(formatApiError(err, 'Evidence extraction failed. You can try again.'));
@@ -1562,6 +1582,34 @@ export function LibraryEntryDetail({
             >
               AI extraction is unavailable because no text is attached.
             </p>
+          )}
+
+          {extracting && (
+            <div
+              className="px-2.5 py-1.5 rounded-[2px] border border-rule-strong bg-sunken/70 text-ink-2 font-mono text-[10.5px] uppercase tracking-[0.06em]"
+              role="status"
+              data-testid="detail-extraction-running"
+            >
+              Extracting evidence from paper text…
+            </div>
+          )}
+
+          {extractSummary && !extracting && (
+            <div
+              className="px-2.5 py-1.5 rounded-[2px] border border-rule-strong bg-panel text-ink-2 font-serif text-[12.5px] flex items-center justify-between gap-2"
+              role="status"
+              data-testid="detail-extraction-summary"
+            >
+              <span>{extractSummary}</span>
+              <button
+                type="button"
+                onClick={() => setExtractSummary(null)}
+                className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-muted hover:text-ink-strong cursor-pointer bg-transparent border-0 p-0"
+                aria-label="Dismiss extraction summary"
+              >
+                Dismiss
+              </button>
+            </div>
           )}
 
           {extractError && (

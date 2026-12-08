@@ -22,6 +22,7 @@ import { monthWindow } from './ai-store';
 import type { AiStore } from './ai-store';
 import type { ExtractOutput } from './contracts';
 import { validateExtractOutput } from './extract-validate';
+import type { DiscardedExtractItem, ExtractDiscardReason } from './extract-validate';
 import type {
   ExtractablePaperText,
   ValidateExtractResult,
@@ -153,6 +154,8 @@ export interface PersistExtractResult {
   readonly addedItems: readonly EvidenceItem[];
   readonly updatedDimensions: readonly ValidatedDimensionState[];
   readonly discardedCount: number;
+  /** Discarded proposals counted by reason, for user-facing summaries. */
+  readonly discardedByReason: Partial<Record<ExtractDiscardReason, number>>;
 }
 
 /**
@@ -191,7 +194,16 @@ export async function persistExtractOutput(
     addedItems: applied.addedItems,
     updatedDimensions: validated.dimensionStates,
     discardedCount: validated.discardedItems.length,
+    discardedByReason: countDiscardReasons(validated.discardedItems),
   };
+}
+
+function countDiscardReasons(
+  items: readonly DiscardedExtractItem[],
+): Partial<Record<ExtractDiscardReason, number>> {
+  const counts: Partial<Record<ExtractDiscardReason, number>> = {};
+  for (const { reason } of items) counts[reason] = (counts[reason] ?? 0) + 1;
+  return counts;
 }
 
 /* -------------------------------------------------------------------------- */
