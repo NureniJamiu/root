@@ -19,6 +19,7 @@ import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
+import { createLibraryRouter } from './library-api';
 import { createLibraryStore } from './library-store';
 import { devMailboxEnabled, lastMailTo } from './mailer';
 import { createProjectStore, ProjectError } from './project-store';
@@ -46,9 +47,23 @@ export interface AppDeps {
   readonly aiLimiter: RateLimiter;
   /** Settings: `process.env` on Node, the Worker's vars and secrets on Workers. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /**
+   * Kick the ingestion runner promptly after an Entry_Point enqueues a job
+   * (deferred from task 6.10). On Node this is a no-op — the `setInterval` loop
+   * in `server.ts` claims the job on its next tick; on Workers it maps to
+   * `ctx.waitUntil(runTick(...))`. Defaults to a no-op when omitted.
+   */
+  readonly scheduleTick?: () => void;
 }
 
-export async function createApp({ sql, auth, blobs, aiLimiter, env }: AppDeps): Promise<express.Express> {
+export async function createApp({
+  sql,
+  auth,
+  blobs,
+  aiLimiter,
+  env,
+  scheduleTick,
+}: AppDeps): Promise<express.Express> {
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
   // Let Better Auth finish setting up now. On Workers the app is built during
@@ -318,6 +333,36 @@ export async function createApp({ sql, auth, blobs, aiLimiter, env }: AppDeps): 
           graph: project.canvas,
           documents: docs.flatMap((doc) => (doc ? [{ id: doc.id, title: doc.title, content: doc.content }] : [])),
         };
+      },
+    }),
+  );
+
+  /* ------------------------------------------------------------------------ */
+  /* Evidence Library API Routes                                              */
+  /* ------------------------------------------------------------------------ */
+
+  // The one Library_Store built above (for the project-deletion cascade) is
+  // shared with the router so the request path and the ingestion runner use the
+  // same store. `requireUser` in front puts the owner on res.locals.userId.
+  app.use(
+    '/api/library',
+    requireUser,
+    createLibraryRouter({
+      store: library,
+      ai: aiStore,
+      defaultPlan: aiDefaultPlan,
+      index: searchIndex,
+      // Entry_Point routes (task 8.3) kick the runner so a job starts promptly;
+      // on Node the interval loop would pick it up anyway.
+      ...(scheduleTick ? { scheduleTick } : {}),
+      // Resolve inclusion project titles for the entry-detail route.
+      projectTitles: async (userId, projectIds) => {
+        if (projectIds.length === 0) return {};
+        const summaries = await projects.list(userId);
+        const wanted = new Set(projectIds);
+        const titles: Record<string, string | null> = {};
+        for (const summary of summaries) if (wanted.has(summary.id)) titles[summary.id] = summary.title;
+        return titles;
       },
     }),
   );

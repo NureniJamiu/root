@@ -252,7 +252,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
 - [x] 5. Checkpoint: storage and pure libraries
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6. Ingestion pipeline and leased runner (D1, D2)
+- [x] 6. Ingestion pipeline and leased runner (D1, D2)
   - [x] 6.1 Add Ingestion_Job methods to `library-store.ts`
     - `createJob` (status `queued`, written in the same batch as the entry); `claimJob(owner, now, leaseMs)` via compare-and-set `UPDATE … WHERE status IN ('queued','running') AND (leaseExpiresAt IS NULL OR leaseExpiresAt < ?)`; `renewLease`, `completeStage` (adds to `stageDone`, advances `stage`), `failJob(stage, reason)` (also sets Content_State `failed`), `retryJob` (only from `failed`: back to `queued`, Content_State `processing`, `stage` = failed stage; otherwise refused unchanged)
     - `sweepStalled(now)`: fails jobs whose `stageStartedAt` is over 15 minutes old or whose running lease expired, reason "interrupted", keeping completed-stage results
@@ -306,7 +306,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `src/lib/app.ts`: accept a `scheduleTick` option (Workers: `ctx.waitUntil(runTick(...))`; Node: no-op, the interval picks the job up) used by Entry_Point routes
     - _Requirements: 1.11, 4.1, 4.8_
 
-  - [ ] 6.11 Write integration tests for the runner
+  - [x] 6.11 Write integration tests for the runner
     - Two concurrent runners never claim the same job; a stage stalled past 15 minutes and an expired lease are both swept to `failed` "interrupted"; a DOI entry with no open full text ends `metadata-only` and `succeeded`; retry of a non-failed job is refused
     - _Requirements: 2.11, 4.10, 4.11, 6.1_
 
@@ -314,7 +314,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 8. API routes and Entry_Points (D9)
-  - [ ] 8.1 Create `src/lib/library-api.ts` and mount it in `src/lib/app.ts` behind `requireUser`
+  - [x] 8.1 Create `src/lib/library-api.ts` and mount it in `src/lib/app.ts` behind `requireUser`
     - `GET /api/library/entries` (summaries with Content_State, job status, stage, created time), `GET /api/library/entries/:id` (metadata, verification, dimensions, inclusions with project names, page notes), `GET …/:id/original` (bytes with stored media type), `GET …/:id/text?version=`, `DELETE …/:id`
     - Missing and foreign objects return the identical 404 body
     - _Requirements: 1.3, 1.4, 1.7, 1.8, 1.13, 4.2, 4.3, 5.3, 5.11, 10.7, 10.8_
