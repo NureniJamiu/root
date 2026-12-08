@@ -30,6 +30,9 @@ paths=(
   migrations
   e2e
   tailwind.config.ts
+  server.ts
+  src/worker.ts
+  wrangler.jsonc
   .kiro/specs
 )
 
