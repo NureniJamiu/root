@@ -9,6 +9,7 @@
 import { z } from 'zod';
 
 import { passageAnchorSchema } from '../../data/anchor';
+import type { PassageAnchor } from '../../data/anchor';
 import { nodeTypeSchema } from '../../data/schema';
 import { NODE_TITLE_MAX } from '../../data/limits';
 import type { EnabledNodeTypeId } from '../../data/model/enabled';
@@ -240,6 +241,10 @@ export const ideaSuggestionSchema = z.object({
   type: nodeTypeSchema,
   parent: z.string().nullable(),
   relation: relationIdSchema.nullable(),
+  /** For a proposed Source_Card: the Library_Entry it represents (Requirement 18.10). */
+  libraryEntryId: z.string().uuid().optional(),
+  /** For a proposed Evidence_Relation connector: the Passage_Anchor backing it (Requirement 18.10). */
+  anchor: passageAnchorSchema.optional(),
 });
 export type IdeaSuggestion = z.infer<typeof ideaSuggestionSchema>;
 
@@ -500,10 +505,11 @@ export interface DraftResponse extends AiResultMeta {
   readonly draft: DraftOutput;
 }
 
-/** Something an answer or a finding points at: an idea, or a passage of a document. */
+/** Something an answer or a finding points at: an idea, a document passage, or an anchored library passage. */
 export type AiSource =
   | { readonly kind: 'idea'; readonly ideaId: string }
-  | { readonly kind: 'doc'; readonly documentId: string; readonly blockId: string | null };
+  | { readonly kind: 'doc'; readonly documentId: string; readonly blockId: string | null }
+  | { readonly kind: 'anchor'; readonly anchor: PassageAnchor };
 
 export interface ReviewIssue {
   readonly kind: ReviewKind;

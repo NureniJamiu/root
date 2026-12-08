@@ -73,8 +73,9 @@ import type {
   ObserveEvidenceState,
   ObserveInclusionInput,
 } from './observe-validate';
-import type { NumberedContext } from './project-content';
-import { keptRelation, relationsGuide, typesFor, typesGuide } from './vocabulary';
+import { isAnchorInChunks } from './project-content';
+import type { Chunk, NumberedContext } from './project-content';
+import { isEvidenceRelation, keptRelation, relationsGuide, typesFor, typesGuide } from './vocabulary';
 import type { WebSource } from './web-search';
 
 export {
@@ -126,12 +127,83 @@ function toUsage(usage: { inputTokens?: number | undefined; outputTokens?: numbe
 }
 
 /**
+ * Project library facts checked by the M1 proposal cleaner gate (Requirement 18.10).
+ *
+ * - A proposed `source` card (`Source_Card`) is kept only when its `libraryEntryId`
+ *   has an `accepted` inclusion in `inclusions`.
+ * - A proposed Evidence_Relation (`supports`, `contradicts`, `notes-limitation`)
+ *   carrying a `Passage_Anchor`, or connecting a `source` card, is kept only when
+ *   its `anchor` identifies a passage in the project's search index.
+ */
+export interface ProposalLibraryGate {
+  /** Project inclusions keyed by `libraryEntryId` (`accepted` / `candidate` / `rejected`). */
+  readonly inclusions?: ReadonlyMap<string, 'candidate' | 'accepted' | 'rejected'>;
+  /** Indexed library chunks from the project's search index. */
+  readonly indexedChunks?: readonly Chunk[];
+  /**
+   * Optional set of canonical `anchorKey(anchor)` strings or predicate matching
+   * indexed passages (used in addition to or instead of `indexedChunks`).
+   */
+  readonly indexedAnchors?: ReadonlySet<string> | ((anchor: PassageAnchor) => boolean);
+}
+
+function isAnchorIndexed(anchor: PassageAnchor, gate?: ProposalLibraryGate): boolean {
+  if (!gate) return false;
+  if (gate.indexedChunks && isAnchorInChunks(anchor, gate.indexedChunks)) return true;
+  if (gate.indexedAnchors) {
+    return typeof gate.indexedAnchors === 'function'
+      ? gate.indexedAnchors(anchor)
+      : gate.indexedAnchors.has(anchorKey(anchor));
+  }
+  return false;
+}
+
+/**
+ * Clean a standalone proposed connector against the Validity_Map (Requirement 18.7)
+ * and the project search index (Requirement 18.10):
+ * - Disallowed relation pairs downgrade to `null` (`related-to`).
+ * - Evidence_Relations carrying an unindexed anchor (or connecting a `source` card
+ *   without an indexed anchor) are dropped (returns `null`).
+ */
+export function cleanConnectorProposal<
+  T extends { readonly relation?: RelationId | null; readonly anchor?: PassageAnchor },
+>(
+  connector: T,
+  sourceType: EnabledNodeTypeId,
+  targetType: EnabledNodeTypeId,
+  library?: ProposalLibraryGate,
+): (Omit<T, 'relation' | 'anchor'> & { readonly relation: RelationId | null; readonly anchor?: PassageAnchor }) | null {
+  const relation = keptRelation(connector.relation, sourceType, targetType);
+  if (isEvidenceRelation(relation)) {
+    const involvesSource = sourceType === 'source' || targetType === 'source';
+    if (connector.anchor !== undefined) {
+      if (!isAnchorIndexed(connector.anchor, library)) return null;
+    } else if (involvesSource) {
+      return null;
+    }
+  }
+  const { anchor, relation: _origRel, ...rest } = connector;
+  return {
+    ...rest,
+    relation,
+    ...(isEvidenceRelation(relation) && anchor ? { anchor } : {}),
+  };
+}
+
+/**
  * Make suggestions safe to place: unique keys, text within the canvas limits,
  * parents that point at an earlier suggestion (so there are no cycles), only
  * the types the feature may propose (`types`), and only relations the
  * validity map allows between an idea and what it hangs from (a suggested
  * parent, or the `anchorType` idea being expanded). A relation that does not
- * fit becomes null: a plain link, never a meaning the map rules out.
+ * fit becomes null: a plain `related-to` link, never a meaning the map rules
+ * out (Requirement 18.7).
+ *
+ * M1 gate (Requirement 18.10): drops any proposed `source` card without an
+ * `accepted` inclusion in `opts.library.inclusions`, and drops any proposed
+ * Evidence_Relation whose `anchor` is not in the project's search index
+ * (including unanchored Evidence_Relations involving a `source` card).
+ *
  * With `anchorAll`, every suggestion hangs directly from the idea being
  * expanded; otherwise every suggestion but the first hangs from something.
  */
@@ -142,6 +214,7 @@ export function cleanSuggestions(
     readonly anchorAll: boolean;
     readonly types: readonly EnabledNodeTypeId[];
     readonly anchorType?: EnabledNodeTypeId;
+    readonly library?: ProposalLibraryGate;
   },
 ): IdeaSuggestion[] {
   const out: IdeaSuggestion[] = [];
@@ -153,17 +226,45 @@ export function cleanSuggestions(
     if (!allowed.has(idea.type)) continue;
     const title = idea.title.replace(/\s+/g, ' ').trim().slice(0, NODE_TITLE_MAX);
     if (!title) continue;
+
+    // Requirement 18.10: drop proposed Source_Cards without an accepted inclusion in the project.
+    if (idea.type === 'source') {
+      const entryId = idea.libraryEntryId;
+      if (!entryId || opts.library?.inclusions?.get(entryId) !== 'accepted') continue;
+    }
+
     let key = idea.key.trim() || `i${out.length + 1}`;
     while (keys.has(key)) key = `${key}_`;
-    keys.add(key);
     let parent = opts.anchorAll ? null : idea.parent;
     if (parent !== null && (!keys.has(parent) || parent === key)) parent = null;
     // A topic map is one tree: loose ideas hang from the first one.
     if (!opts.anchorAll && parent === null && out.length > 0) parent = out[0]!.key;
     const parentType = parent !== null ? typeOf.get(parent) : opts.anchorType;
     const relation = keptRelation(idea.relation, parentType, idea.type);
+
+    // Requirement 18.10: drop proposed Evidence_Relations whose Passage_Anchor
+    // does not identify a passage in the project's search index.
+    if (isEvidenceRelation(relation)) {
+      const involvesSource = parentType === 'source' || idea.type === 'source';
+      if (idea.anchor !== undefined) {
+        if (!isAnchorIndexed(idea.anchor, opts.library)) continue;
+      } else if (involvesSource) {
+        continue;
+      }
+    }
+
+    keys.add(key);
     typeOf.set(key, idea.type);
-    out.push({ key, title, body: idea.body.trim().slice(0, NODE_BODY_MAX), type: idea.type, parent, relation });
+    out.push({
+      key,
+      title,
+      body: idea.body.trim().slice(0, NODE_BODY_MAX),
+      type: idea.type,
+      parent,
+      relation,
+      ...(idea.type === 'source' && idea.libraryEntryId ? { libraryEntryId: idea.libraryEntryId } : {}),
+      ...(isEvidenceRelation(relation) && idea.anchor ? { anchor: idea.anchor } : {}),
+    });
   }
   return out;
 }
@@ -372,8 +473,8 @@ export function streamAnswer(
   return streamText({
     model,
     system: `You answer questions about a research project in Root, a tool where ideas sit on a canvas and documents are written from them.
-Answer only from the project material you are given. Each idea and passage has a reference such as I3 (an idea) or D2 (a document passage).
-Cite the material every time you use it: put its reference in double brackets right after the words that rely on it, like [[I3]] or [[I3]][[D2]]. Only cite references that appear in the material.
+Answer only from the project material you are given. Each idea and passage has a reference such as I3 (an idea), D2 (a document passage) or L1 (a library source passage).
+Cite the material every time you use it: put its reference in double brackets right after the words that rely on it, like [[I3]] or [[I3]][[D2]] or [[L1]]. Only cite references that appear in the material.
 If the material does not answer the question, say so plainly, say what is missing, and suggest an idea or question the researcher could add. Never invent facts, numbers, quotes or sources.
 Be concise: short paragraphs or a short "-" list. No headings. Write in the same language as the question.`,
     prompt: `${req.context}${history ? `\n\nThe conversation so far:\n${history}` : ''}\n\nQuestion: ${req.question}`,
@@ -459,7 +560,7 @@ export async function reviewProject(
     model,
     output: Output.object({ schema: reviewOutputSchema }),
     system: `You review a research project for weak spots, the way a careful supervisor would.
-Each idea and passage has a reference such as I3 (an idea) or D2 (a document passage).
+Each idea and passage has a reference such as I3 (an idea), D2 (a document passage) or L1 (a library source passage).
 Report only real problems, most important first, at most ${REVIEW_ISSUES_MAX}:
 - unsupported: a conclusion or claim that the findings do not support, or support only weakly
 - uncited: a document passage that makes a factual claim without citing any idea or source

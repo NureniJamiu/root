@@ -464,11 +464,11 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `GET/POST /api/projects/:pid/observations/dismiss` storing key + fingerprint in `dismissed_observation`
     - _Requirements: 17.5, 17.6, 17.8, 17.9, 17.10, 17.11, 17.12, 18.6_
 
-  - [ ] 12.10 Write property test for AI Observation citation dropping
+  - [x] 12.10 Write property test for AI Observation citation dropping
     - **Property 27: AI Observation citation dropping**
     - **Validates: Requirements 17.6**
 
-  - [ ] 12.11 Extend AI citations, context and the proposal cleaner
+  - [x] 12.11 Extend AI citations, context and the proposal cleaner
     - `src/lib/ai/citations.ts`: refs resolving to library passages become `[[anchor:…]]` markers with entry id, version, page, offsets and quote; refs not in the index are dropped
     - `src/lib/ai/project-content.ts`: other features send at most 20 plain-text untrusted passages with their anchors
     - `cleanSuggestions`/`keptRelation`: keep the M0 drop and `related-to` downgrade; also drop proposed Source_Cards without an accepted inclusion and Evidence_Relations whose anchor is not in the project index

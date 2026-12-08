@@ -65,6 +65,8 @@ export interface SearchIndex {
   keywordSearch(userId: string, projectId: string, query: string, limit: number): Promise<SearchHit[]>;
   /** Passages closest in meaning to `vector`, best first. */
   vectorSearch(userId: string, projectId: string, model: string, vector: readonly number[], limit: number): Promise<SearchHit[]>;
+  /** All indexed library passages for a project, in insertion order. */
+  listLibraryChunks(userId: string, projectId: string): Promise<Chunk[]>;
   /** The writes that drop a project's passages, for a batch with the project's own. */
   removeProjectStatements(projectId: string): SqlStatement[];
   /**
@@ -214,10 +216,12 @@ export function createSearchIndex(sql: Sql): SearchIndex {
   return {
     async sync(userId, projectId, chunks, embedModel) {
       const stamp = new Date().toISOString();
+      // Library passages (`lib:%`) are managed separately via `syncLibraryEntry`
+      // and `removeLibraryEntryStatements`, so syncing ideas/documents leaves them intact.
       const rows = await sql.all<ChunkRow>(
         `SELECT "rowid", "key", "source", "title", "text", "ideaIds", "hash", "embedModel",
                 ("embedding" IS NOT NULL) AS "hasEmbedding"
-           FROM "ai_chunk" WHERE "projectId" = ? AND "userId" = ?`,
+           FROM "ai_chunk" WHERE "projectId" = ? AND "userId" = ? AND "key" NOT LIKE 'lib:%'`,
         projectId,
         userId,
       );
@@ -280,6 +284,24 @@ export function createSearchIndex(sql: Sql): SearchIndex {
         .map((r) => ({ key: r.key, score: cosine(fromBlob(bytesOf(r.embedding)), vector) }))
         .sort((a, b) => b.score - a.score)
         .slice(0, limit);
+    },
+
+    async listLibraryChunks(userId, projectId) {
+      const rows = await sql.all<{ key: string; source: string; title: string; text: string; ideaIds: string }>(
+        `SELECT "key", "source", "title", "text", "ideaIds"
+           FROM "ai_chunk"
+          WHERE "projectId" = ? AND "userId" = ? AND "key" LIKE 'lib:%'
+          ORDER BY "rowid" ASC`,
+        projectId,
+        userId,
+      );
+      return rows.map((r) => ({
+        key: r.key,
+        source: parseSource(r.source),
+        title: r.title,
+        text: r.text,
+        ideaIds: JSON.parse(r.ideaIds) as string[],
+      }));
     },
 
     removeProjectStatements(projectId) {

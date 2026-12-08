@@ -60,6 +60,16 @@ export function relationsGuide(types: readonly EnabledNodeTypeId[]): string {
   ].join('\n');
 }
 
+/** Relations that carry evidence and require an indexed Passage_Anchor when anchored (Requirement 18.10). */
+export const EVIDENCE_RELATION_IDS = ['supports', 'contradicts', 'notes-limitation'] as const satisfies readonly RelationId[];
+
+const EVIDENCE_RELATION_SET: ReadonlySet<RelationId> = new Set(EVIDENCE_RELATION_IDS);
+
+/** Whether `relation` is an Evidence_Relation (`supports`, `contradicts`, `notes-limitation`). */
+export function isEvidenceRelation(relation: RelationId | null | undefined): boolean {
+  return relation != null && EVIDENCE_RELATION_SET.has(relation);
+}
+
 /**
  * The relation a suggestion keeps for the connector from a `parentType` card
  * to a `childType` card: `relation` when the map allows it between them and
