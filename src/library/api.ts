@@ -21,6 +21,7 @@ import type {
   EntrySummary,
   InclusionResponse,
   LibrarySearchResponse,
+  LibrarySearchResult,
   ReferenceImportResult,
 } from '../lib/library-api';
 import type {
@@ -36,7 +37,7 @@ import type {
   SourceRelevance,
 } from '../lib/library-store';
 import type { VerificationDecision } from '../lib/metadata-verifier';
-import type { ReferenceFormat } from '../lib/reference-io';
+import type { ReferenceFormat, SkippedEntry } from '../lib/reference-io';
 
 const LIBRARY_BASE = '/api/library';
 
@@ -660,12 +661,14 @@ export type {
   ItemKind,
   LibraryEntry,
   LibrarySearchResponse,
+  LibrarySearchResult,
   Origin,
   PaperTextVersion,
   ProjectInclusion,
   PublicationMetadata,
   ReferenceFormat,
   ReferenceImportResult,
+  SkippedEntry,
   SourceQuality,
   SourceRelevance,
   VerificationDecision,

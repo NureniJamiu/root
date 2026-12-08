@@ -331,6 +331,20 @@ export const libraryActions = {
     }
   },
 
+  /**
+   * Silently refresh entries and ingestion jobs without toggling `loading`
+   * (so existing rows, focus, and selection stay mounted in place).
+   */
+  async refreshEntries(signal?: AbortSignal): Promise<LibraryEntrySummary[]> {
+    const [entries, jobs] = await Promise.all([
+      libraryApi.listEntries(signal),
+      libraryApi.listJobs(undefined, signal).catch(() => null),
+    ]);
+    libraryActions.setEntries(entries);
+    if (jobs) libraryActions.setJobs(jobs);
+    return entries;
+  },
+
   /** Fetch Project_Inclusions for `projectId` from `/api/projects/:pid/inclusions`. */
   async loadProjectInclusions(projectId: string, signal?: AbortSignal): Promise<ProjectInclusion[]> {
     const inclusions = await libraryApi.listProjectInclusions(projectId, signal);

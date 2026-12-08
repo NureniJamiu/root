@@ -1,5 +1,13 @@
 export * from './api';
 export {
+  LIBRARY_SEARCH_MAX_RESULTS,
+  LibraryEntryPoints,
+  REFERENCE_EXPORT_MAX_ENTRIES,
+  REFERENCE_EXPORT_RANGE_ERROR,
+  triggerReferenceDownload,
+} from './LibraryEntryPoints';
+export type { LibraryEntryPointsProps } from './LibraryEntryPoints';
+export {
   LIBRARY_POLL_INTERVAL_MS,
   LibraryView,
   contentStateLabel,

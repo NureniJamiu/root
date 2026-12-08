@@ -14,12 +14,14 @@ import {
   useDocLinksStore,
 } from '../data';
 import type { Edge, Issue, Node, RelationType, RuleId, Side, Source, UUID } from '../data';
+import type { EvidenceItem } from '../lib/evidence-record';
 import { useLibraryStore } from '../library';
+import type { LibraryEntryDetail } from '../library';
 import type { DragState } from '../canvas';
 import type { SaveStatus } from '../lib/save-queue';
 import { formatReference } from '../lib/citation';
 import { Button } from '../ui/Button';
-import { IDEA_DRAG_MIME, MarkdownText, typeColor } from '../nodes';
+import { IDEA_DRAG_MIME, MarkdownText, SourceCardInspector, typeColor } from '../nodes';
 import { ImageMosaic } from './ImageGallery';
 
 export interface NodeInspectorRailProps {
@@ -50,6 +52,8 @@ export interface NodeInspectorRailProps {
   readonly isDescribingImages?: boolean;
   /** Open an idea's source address in the reader. */
   readonly onReadSource?: ((url: string) => void) | undefined;
+  /** Place an accepted/verified Evidence_Item from a selected Source_Card onto the canvas. */
+  readonly onPlaceEvidenceItem?: ((item: EvidenceItem, entry: LibraryEntryDetail) => void) | undefined;
 }
 
 const SAVE_LABELS: Record<SaveStatus, string> = {
@@ -409,6 +413,7 @@ export function NodeInspectorRail({
   onDescribeImages,
   isDescribingImages = false,
   onReadSource,
+  onPlaceEvidenceItem,
 }: NodeInspectorRailProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
   const library = useLibraryStore((s) => s.libraryGraphView);
@@ -519,6 +524,10 @@ export function NodeInspectorRail({
 
             {issues.has(selectedNode.id) && (
               <EvidenceSection issues={issues.get(selectedNode.id) ?? []} byId={byId} labelOf={labelOf} />
+            )}
+
+            {selectedNode.type === 'source' && (
+              <SourceCardInspector node={selectedNode} onPlaceItem={onPlaceEvidenceItem} />
             )}
 
             {/* Notes */}

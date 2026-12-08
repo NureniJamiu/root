@@ -119,3 +119,20 @@ export const typeStyles: { readonly [K in NodeType]: TypeStyle } = Object.fromEn
  * is selected.
  */
 export const SELECTION_BORDER_COLOR = PALETTE.topic; // rgb(var(--topic))
+
+/**
+ * The three Evidence family node types that receive distinct architectural
+ * card treatments inside `NodeCard` while sharing the `--evidence` family
+ * border token (DESIGN.md, M1 Task 14.6).
+ */
+export type EvidenceCardVariant = 'source' | 'theme' | 'interpretation';
+
+/**
+ * Return the Evidence family card variant when `type` is `source`, `theme`,
+ * or `interpretation`, or `null` for other types.
+ */
+export function evidenceCardVariant(type: NodeType): EvidenceCardVariant | null {
+  if (type === 'source' || type === 'theme' || type === 'interpretation') return type;
+  return null;
+}
+

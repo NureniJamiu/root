@@ -47,6 +47,7 @@ import type {
   SourceQuality,
   SourceRelevance,
 } from './api';
+import { LibraryEntryPoints } from './LibraryEntryPoints';
 import { libraryActions, useLibraryStore } from './useLibraryStore';
 
 /** Default polling interval while any displayed job is `queued` or `running` (~3 s). */
@@ -311,7 +312,9 @@ interface LibraryEntryRowProps {
   readonly job: IngestionJob | null;
   readonly inclusions: readonly ResolvedInclusion[];
   readonly isSelected: boolean;
+  readonly isExportSelected: boolean;
   readonly onSelect: (entryId: string) => void;
+  readonly onToggleExportSelect: (entryId: string) => void;
   readonly onAttachFile: (entryId: string, file: File) => void;
   readonly onRetryJob: (entryId: string, jobId: string) => void;
   readonly attaching: boolean;
@@ -324,7 +327,9 @@ function LibraryEntryRow({
   job,
   inclusions,
   isSelected,
+  isExportSelected,
   onSelect,
+  onToggleExportSelect,
   onAttachFile,
   onRetryJob,
   attaching,
@@ -357,45 +362,55 @@ function LibraryEntryRow({
       data-selected={isSelected ? 'true' : 'false'}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
-        {/* Left: Title, authors, year, container */}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onSelect(entry.id)}
-              className="text-left font-serif text-[16px] leading-[22px] font-medium text-ink-strong hover:text-accent transition-colors cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
-              data-testid={`library-entry-select-${entry.id}`}
-            >
-              {meta.title}
-            </button>
+        {/* Left: Export checkbox + Title, authors, year, container */}
+        <div className="min-w-0 flex-1 flex items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={isExportSelected}
+            onChange={() => onToggleExportSelect(entry.id)}
+            aria-label={`Select ${meta.title} for export`}
+            data-testid={`checkbox-export-entry-${entry.id}`}
+            className="mt-1 h-3.5 w-3.5 shrink-0 accent-ink-strong cursor-pointer"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSelect(entry.id)}
+                className="text-left font-serif text-[16px] leading-[22px] font-medium text-ink-strong hover:text-accent transition-colors cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
+                data-testid={`library-entry-select-${entry.id}`}
+              >
+                {meta.title}
+              </button>
 
-            <span
-              className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] border border-rule-2 font-mono text-[9.5px] uppercase tracking-[0.06em] text-ink-3 bg-paper"
-              data-testid={`library-entry-origin-${entry.id}`}
-            >
-              Origin: {originLabel(entry.origin)}
-            </span>
-
-            <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${contentStateBadgeClass(entry.contentState)}`}
-              data-testid={`library-entry-content-state-${entry.id}`}
-            >
-              {contentStateLabel(entry.contentState)}
-            </span>
-          </div>
-
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-serif text-[13px] leading-[19px] text-ink-read">
-            {meta.authors && (
-              <span data-testid={`library-entry-authors-${entry.id}`}>{meta.authors}</span>
-            )}
-            {meta.year && (
-              <span className="font-mono text-[11px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
-                ({meta.year})
+              <span
+                className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] border border-rule-2 font-mono text-[9.5px] uppercase tracking-[0.06em] text-ink-3 bg-paper"
+                data-testid={`library-entry-origin-${entry.id}`}
+              >
+                Origin: {originLabel(entry.origin)}
               </span>
-            )}
-            {meta.container && (
-              <span className="italic text-ink-3">{meta.container}</span>
-            )}
+
+              <span
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${contentStateBadgeClass(entry.contentState)}`}
+                data-testid={`library-entry-content-state-${entry.id}`}
+              >
+                {contentStateLabel(entry.contentState)}
+              </span>
+            </div>
+
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-serif text-[13px] leading-[19px] text-ink-read">
+              {meta.authors && (
+                <span data-testid={`library-entry-authors-${entry.id}`}>{meta.authors}</span>
+              )}
+              {meta.year && (
+                <span className="font-mono text-[11px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
+                  ({meta.year})
+                </span>
+              )}
+              {meta.container && (
+                <span className="italic text-ink-3">{meta.container}</span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -606,6 +621,36 @@ export function LibraryView({
   const [attachingIds, setAttachingIds] = useState<Readonly<Record<string, boolean>>>({});
   const [retryingIds, setRetryingIds] = useState<Readonly<Record<string, boolean>>>({});
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
+  const [exportSelectedIds, setExportSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const orderedExportIds = useMemo(
+    () => entries.filter((e) => exportSelectedIds.has(e.id)).map((e) => e.id),
+    [entries, exportSelectedIds],
+  );
+
+  const handleToggleExportSelect = useCallback((entryId: string) => {
+    setExportSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(entryId)) next.delete(entryId);
+      else next.add(entryId);
+      return next;
+    });
+  }, []);
+
+  const handleSelectAllForExport = useCallback(() => {
+    setExportSelectedIds(new Set(entries.map((e) => e.id)));
+  }, [entries]);
+
+  const handleClearExportSelection = useCallback(() => {
+    setExportSelectedIds(new Set());
+  }, []);
+
+  const handleRefresh = useCallback(async () => {
+    await libraryActions.refreshEntries();
+    if (activeProjectId) {
+      await libraryActions.loadProjectInclusions(activeProjectId).catch(() => {});
+    }
+  }, [activeProjectId]);
 
   // Project id -> title lookup for rendering every inclusion's project name.
   const projectTitleById = useMemo(() => {
@@ -840,10 +885,22 @@ export function LibraryView({
         </div>
       </div>
 
-      {/* Entry_Point controls slot (populated by Task 14.2) */}
-      {entryPointsSlot && (
+      {/* Entry_Point controls (defaults to LibraryEntryPoints; entryPointsSlot overrides if provided) */}
+      {entryPointsSlot !== null && (
         <div className="px-5 py-3 bg-paper border-b border-rule shrink-0" data-testid="library-entry-points-slot">
-          {entryPointsSlot}
+          {entryPointsSlot !== undefined ? (
+            entryPointsSlot
+          ) : (
+            <LibraryEntryPoints
+              activeProjectId={activeProjectId}
+              selectedEntryIds={orderedExportIds}
+              totalEntryCount={entries.length}
+              onOpenEntry={(id) => selectEntry(id)}
+              onRefresh={handleRefresh}
+              onSelectAllForExport={handleSelectAllForExport}
+              onClearExportSelection={handleClearExportSelection}
+            />
+          )}
         </div>
       )}
 
@@ -887,7 +944,9 @@ export function LibraryView({
               job={latestJobForEntry(entry.id, jobsById)}
               inclusions={inclusionsByEntry.get(entry.id) ?? []}
               isSelected={selectedId === entry.id}
+              isExportSelected={exportSelectedIds.has(entry.id)}
               onSelect={(id) => selectEntry(id)}
+              onToggleExportSelect={handleToggleExportSelect}
               onAttachFile={(id, file) => void handleAttachFile(id, file)}
               onRetryJob={(entryId, jobId) => void handleRetryJob(entryId, jobId)}
               attaching={Boolean(attachingIds[entry.id])}

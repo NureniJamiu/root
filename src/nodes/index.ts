@@ -30,10 +30,26 @@ export {
 } from './toolbarCallbacks';
 export type { ToolbarCallbacks } from './toolbarCallbacks';
 
-export { typeColor, typeColorToken } from './typeStyles';
-export type { TypeColorToken } from './typeStyles';
+export { typeColor, typeColorToken, evidenceCardVariant } from './typeStyles';
+export type { TypeColorToken, EvidenceCardVariant } from './typeStyles';
 export { MarkdownText } from './MarkdownText';
 export type { MarkdownTextProps } from './MarkdownText';
+
+export { SourceCardInspector } from './SourceCardInspector';
+export type { SourceCardInspectorProps } from './SourceCardInspector';
+
+export {
+  dimensionLabel,
+  dimensionStateLabel,
+  extractPublicationAuthors,
+  extractPublicationTitle,
+  extractPublicationYear,
+  isItemPlacedOnCanvas,
+  isPlaceableEvidenceItem,
+  libraryEntryIdOf,
+  sourceCardContentStateLabel,
+  verificationStatusLabel,
+} from './sourceMeta';
 
 export { IDEA_DRAG_MIME } from './dragMime';
 

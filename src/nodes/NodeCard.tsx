@@ -38,12 +38,27 @@ import {
   useDocLinksStore,
 } from '../data';
 import type { Node, Side, UUID } from '../data';
-import { useLibraryStore } from '../library';
+import { qualityLabel, relevanceLabel, useLibraryStore } from '../library';
 
 import { CollapseBadge } from './CollapseBadge';
 import { HoverToolbar } from './HoverToolbar';
 import { MarkdownText } from './MarkdownText';
-import { SELECTION_BORDER_COLOR, typeColor, typeColorToken, typeStyles } from './typeStyles';
+import {
+  extractPublicationAuthors,
+  extractPublicationTitle,
+  extractPublicationYear,
+  libraryEntryIdOf,
+  sourceCardContentStateLabel,
+  verificationStatusLabel,
+} from './sourceMeta';
+import {
+  SELECTION_BORDER_COLOR,
+  evidenceCardVariant,
+  typeColor,
+  typeColorToken,
+  typeStyles,
+} from './typeStyles';
+import type { EvidenceCardVariant } from './typeStyles';
 
 /**
  * The data payload React Flow attaches to a `'research'` node.
@@ -81,11 +96,13 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
   if (node === undefined) return null;
 
   const style = typeStyles[node.type];
+  const variant = evidenceCardVariant(node.type);
   const isDragging = !!data.isDragging;
   const isSelectedOrDragging = selected || isDragging;
   const borderWidth = isSelectedOrDragging ? 2 : 1;
   const borderColor = isSelectedOrDragging ? SELECTION_BORDER_COLOR : style.border;
   const isConclusion = node.type === 'conclusion';
+  const isInterpretation = variant === 'interpretation';
 
   // Short label, unique within the canvas
   const shortId = formatNodeLabel(node, ordinal);
@@ -110,6 +127,7 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
       }}
       data-testid={`node-card-${node.id}`}
       data-node-type={node.type}
+      data-card-variant={variant ?? undefined}
       data-selected={selected ? 'true' : 'false'}
     >
       {/* Actions float above the top-right corner on hover (hidden while dragging,
@@ -136,22 +154,22 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
 
       <SideHandles />
 
-      {/* Top 3px colored accent bar */}
-      <div
-        style={{
-          height: 3,
-          width: '100%',
-          background: topAccentColor,
-          borderTopLeftRadius: 2,
-          borderTopRightRadius: 2,
-        }}
-      />
+      {/* Top colored accent bar (distinct structural motifs for theme and interpretation) */}
+      <TopAccentBar color={topAccentColor} variant={variant} />
 
       {/* Card body. The whole card is a drag surface; the toolbar buttons stop their own mousedown. */}
       <div className="p-3 flex flex-col gap-2">
-        <Header node={node} isConclusion={isConclusion} />
+        {variant === 'source' ? (
+          <SourceCardContent node={node} />
+        ) : (
+          <Header node={node} isConclusion={isConclusion} isTheme={variant === 'theme'} />
+        )}
 
-        <BodyPreview body={node.body} isConclusion={isConclusion} />
+        <BodyPreview
+          body={node.body}
+          isConclusion={isConclusion}
+          isInterpretation={isInterpretation}
+        />
 
         {/* Image / Asset preview */}
         {node.images.length > 0 && (
@@ -230,17 +248,200 @@ export const NodeCard = memo(NodeCardImpl);
 NodeCard.displayName = 'NodeCard';
 
 /* -------------------------------------------------------------------------- */
+/* TopAccentBar — Distinct structural accent per Evidence family variant      */
+/* -------------------------------------------------------------------------- */
+
+function TopAccentBar({
+  color,
+  variant,
+}: {
+  readonly color: string;
+  readonly variant: EvidenceCardVariant | null;
+}): JSX.Element {
+  if (variant === 'theme') {
+    return (
+      <div data-testid="card-accent-theme">
+        <div
+          style={{
+            height: 3,
+            width: '100%',
+            background: color,
+            borderTopLeftRadius: 2,
+            borderTopRightRadius: 2,
+          }}
+        />
+        <div
+          style={{
+            height: 2,
+            width: '100%',
+            background: 'rgb(var(--panel))',
+          }}
+        />
+        <div
+          style={{
+            height: 1,
+            width: '100%',
+            background: 'rgb(var(--evidence) / 0.45)',
+          }}
+        />
+      </div>
+    );
+  }
+  if (variant === 'interpretation') {
+    return (
+      <div
+        data-testid="card-accent-interpretation"
+        style={{
+          height: 3,
+          width: '100%',
+          backgroundImage: 'repeating-linear-gradient(90deg, rgb(var(--evidence)) 0 6px, transparent 6px 9px)',
+          borderTopLeftRadius: 2,
+          borderTopRightRadius: 2,
+        }}
+      />
+    );
+  }
+  return (
+    <div
+      data-testid={variant === 'source' ? 'card-accent-source' : undefined}
+      style={{
+        height: 3,
+        width: '100%',
+        background: color,
+        borderTopLeftRadius: 2,
+        borderTopRightRadius: 2,
+      }}
+    />
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* SourceCardContent — Reactive Source_Card header + library status           */
+/* -------------------------------------------------------------------------- */
+
+function SourceCardContent({ node }: { readonly node: Node }): JSX.Element {
+  const entryId = libraryEntryIdOf(node);
+  const entry = useLibraryStore((s) =>
+    entryId ? s.entries.find((e) => e.id === entryId) : undefined,
+  );
+  const inclusion = useLibraryStore((s) => {
+    if (!entryId || !s.activeProjectId) return undefined;
+    return s.inclusionsByProject[s.activeProjectId]?.find((i) => i.entryId === entryId);
+  });
+
+  const metaTitle = entry ? extractPublicationTitle(entry.metadata) : '';
+  const displayTitle = entry ? metaTitle || node.title : node.title;
+  const authors = entry ? extractPublicationAuthors(entry.metadata) : '';
+  const year = entry ? extractPublicationYear(entry.metadata) : '';
+  const hasBibMeta = authors.length > 0 || year.length > 0;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      {/* Upper metadata row: Type Pill + Evidence check badge */}
+      <div className="flex flex-row items-center justify-between gap-1">
+        <div className="flex items-center gap-1.5">
+          <TypeBadge type={node.type} />
+        </div>
+        <EvidenceBadge nodeId={node.id} />
+      </div>
+
+      {/* Title (empty when Publication_Metadata lacks title on a linked entry, Req 13.1) */}
+      <div
+        className="font-serif leading-tight"
+        data-testid="node-title"
+        style={{
+          fontSize: '16.5px',
+          fontWeight: 500,
+          color: 'rgb(var(--ink-strong))',
+          letterSpacing: '-0.01em',
+          wordBreak: 'break-word',
+        }}
+      >
+        {displayTitle ? (
+          displayTitle
+        ) : entry ? null : (
+          <span style={{ opacity: 0.45, fontStyle: 'italic' }}>Untitled idea</span>
+        )}
+      </div>
+
+      {/* Authors & publication year from Publication_Metadata */}
+      {hasBibMeta && (
+        <div
+          className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-serif text-[12px] leading-[17px] text-ink-3"
+          data-testid="source-card-bib"
+        >
+          {authors && (
+            <span className="break-words" data-testid="source-card-authors">
+              {authors}
+            </span>
+          )}
+          {authors && year && <span aria-hidden="true">·</span>}
+          {year && (
+            <span className="font-mono text-[10px] text-muted" data-testid="source-card-year">
+              {year}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Reactive Library_Store status row (Requirements 6.5, 6.6, 13.7) */}
+      {entry && (
+        <div
+          className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-rule font-mono text-[9px] leading-[12px] tracking-[0.04em]"
+          data-testid="source-card-status"
+        >
+          <span
+            className="inline-flex items-center px-1.5 py-[1px] rounded-[2px] border border-rule bg-sunken text-ink-2"
+            data-testid="source-card-verification"
+          >
+            {verificationStatusLabel(entry.verificationStatus)}
+          </span>
+          <span
+            className={`inline-flex items-center px-1.5 py-[1px] rounded-[2px] border ${
+              entry.contentState === 'metadata-only'
+                ? 'border-dashed border-ink-3 bg-panel-2 text-ink'
+                : entry.contentState === 'failed'
+                  ? 'border-danger/40 bg-danger-soft text-danger'
+                  : 'border-rule bg-sunken text-ink-2'
+            }`}
+            data-testid="source-card-content-state"
+          >
+            {sourceCardContentStateLabel(entry.contentState)}
+          </span>
+          <span
+            className="inline-flex items-center px-1.5 py-[1px] rounded-[2px] border border-rule bg-panel text-ink-3"
+            data-testid="source-card-quality"
+          >
+            Quality: {qualityLabel(entry.sourceQuality)}
+          </span>
+          <span
+            className="inline-flex items-center px-1.5 py-[1px] rounded-[2px] border border-rule bg-panel text-ink-3"
+            data-testid="source-card-relevance"
+          >
+            Relevance: {relevanceLabel(inclusion?.relevance ?? 'not-assessed')}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* Header                                                                     */
 /* -------------------------------------------------------------------------- */
 
 interface HeaderProps {
   readonly node: Node;
   readonly isConclusion: boolean;
+  readonly isTheme?: boolean;
 }
 
-function Header({ node, isConclusion }: HeaderProps): JSX.Element {
+function Header({ node, isConclusion, isTheme = false }: HeaderProps): JSX.Element {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div
+      className={`flex flex-col gap-1.5 ${isTheme ? '-mx-3 -mt-3 px-3 pt-2.5 pb-2 border-b border-rule' : ''}`}
+      style={isTheme ? { background: 'rgb(var(--evidence) / 0.05)' } : undefined}
+    >
       {/* Upper metadata row: Type Pill */}
       <div className="flex flex-row items-center justify-between gap-1">
         <div className="flex items-center gap-1.5">
@@ -255,7 +456,7 @@ function Header({ node, isConclusion }: HeaderProps): JSX.Element {
         data-testid="node-title"
         style={{
           fontSize: '16.5px',
-          fontWeight: 500,
+          fontWeight: isTheme ? 600 : 500,
           color: 'rgb(var(--ink-strong))',
           letterSpacing: '-0.01em',
           wordBreak: 'break-word',
@@ -393,17 +594,21 @@ function DocCountBadge({ nodeId }: { readonly nodeId: UUID }): JSX.Element | nul
 interface BodyPreviewProps {
   readonly body: string;
   readonly isConclusion: boolean;
+  readonly isInterpretation?: boolean;
 }
 
-function BodyPreview({ body, isConclusion }: BodyPreviewProps): JSX.Element | null {
+function BodyPreview({ body, isConclusion, isInterpretation = false }: BodyPreviewProps): JSX.Element | null {
   if (body.trim().length === 0) return null;
   return (
     <div
-      className={`mt-0.5 leading-[20px] font-serif ${isConclusion ? 'italic' : ''}`}
+      className={`mt-0.5 leading-[20px] font-serif ${isConclusion || isInterpretation ? 'italic' : ''} ${
+        isInterpretation ? 'pl-2.5 border-l-2' : ''
+      }`}
       data-testid="node-body-preview"
       style={{
         fontSize: '13px',
         color: 'rgb(var(--ink-read))',
+        ...(isInterpretation ? { borderLeftColor: 'rgb(var(--evidence) / 0.65)' } : {}),
         // About three lines; longer notes fade out rather than cut mid-line.
         maxHeight: 62,
         overflow: 'hidden',

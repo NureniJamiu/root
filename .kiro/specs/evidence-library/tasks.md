@@ -482,7 +482,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - A disallowed `supports` pair downgrades to `related-to`; a Source_Card for a candidate inclusion is dropped; an Evidence_Relation with an unindexed anchor is dropped
     - _Requirements: 18.7, 18.10_
 
-- [-] 13. Checkpoint: AI features
+- [x] 13. Checkpoint: AI features
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 14. UI
@@ -491,7 +491,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Poll entries and jobs every ~3 s while any shown job is `queued`/`running`; update rows in place without moving focus, selection or panels; never block the canvas or documents
     - _Requirements: 4.2, 4.3, 4.4, 4.5, 4.7, 4.9, 6.2, 6.6, 15.8, 16.5_
 
-  - [ ] 14.2 Add Entry_Point controls to the Library_View
+  - [x] 14.2 Add Entry_Point controls to the Library_View
     - Upload, DOI, URL, Library_Search results with add buttons, BibTeX/RIS import with the added/matched/skipped report (entry text rendered as plain text), export with selection; show every rejection, limit, registry-unavailable and duplicate notice (with open control) from the API
     - _Requirements: 1.9, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.12, 2.13, 3.3, 8.2, 8.3, 8.9, 8.10, 8.11_
 
@@ -506,12 +506,12 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Delete confirmation lists projects or says none include it; candidate items show the AI-proposal label and actions; Confidence label text; metadata-only label and attach action
     - _Requirements: 1.7, 6.2, 11.8, 12.1_
 
-  - [ ] 14.5 Add Paper_Text mode to `src/layout/SourceReader.tsx`
+  - [x] 14.5 Add Paper_Text mode to `src/layout/SourceReader.tsx`
     - Render a stored Paper_Text version named by an anchor (even if newer exists), scroll to the page, highlight exactly `[start, end)`; "no longer available" with the stored quote for a deleted entry or missing version
     - Selection actions: "Extract as → Dimension" (manual `stated` item) and the existing Finding extract, which also adds the `finding` Evidence_Card for an accepted inclusion
     - _Requirements: 10.7, 10.8, 10.9, 11.10, 13.11, 13.14_
 
-  - [ ] 14.6 Add card styles and the Source_Card inspector in `src/nodes/`
+  - [x] 14.6 Add card styles and the Source_Card inspector in `src/nodes/`
     - `source`, `theme`, `interpretation` styles; Source_Card shows title/authors/year, Verification_Status, Content_State label ("Reference only" while metadata-only), Source_Quality and the project's Source_Relevance from `useLibraryStore`, updating without reload
     - Inspector lists all eleven Dimensions with states and the placeable accepted/verified items not yet on the canvas; candidate or rejected inclusions offer no placement
     - New Theme_Cards get `researcher` Provenance
