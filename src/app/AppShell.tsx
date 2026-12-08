@@ -83,7 +83,7 @@ import { billingActions, takeBillingReturn } from '../billing';
 
 import { SourceReader } from '../layout/SourceReader';
 import type { PaperTextTarget } from '../layout/SourceReader';
-import { LibraryView, useLibraryStore } from '../library';
+import { DiscoverPapersControl, LibraryView, useLibraryStore } from '../library';
 import type { LibraryEntryDetail } from '../library/api';
 import type { EvidenceItem } from '../lib/evidence-record';
 import {
@@ -981,6 +981,13 @@ export function AppShell(): JSX.Element {
                 count={observationCount}
                 onClick={handleToggleObservations}
                 disabled={!isReady}
+              />
+            }
+            discoverSlot={
+              <DiscoverPapersControl
+                projectId={isReady ? activeProjectId : null}
+                onOpenLibrary={() => setViewMode('library')}
+                variant="compact"
               />
             }
             aiSlot={

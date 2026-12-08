@@ -234,8 +234,9 @@ export async function extractPdfPages(
 ): Promise<ExtractedPage[]> {
   const maxPages = opts.maxPages ?? PDF_MAX_PAGES;
   const lib = await loadPdfjs();
-  // A fresh copy: pdf.js may transfer/detach the buffer it is handed.
-  const data = bytes.slice();
+  // A fresh plain Uint8Array copy: pdf.js may transfer/detach the buffer it is
+  // handed, and rejects Node `Buffer` instances (whose `.slice()` still returns a Buffer).
+  const data = new Uint8Array(bytes);
   const task = lib.getDocument({
     data,
     useWorkerFetch: false,

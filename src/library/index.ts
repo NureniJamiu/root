@@ -1,4 +1,10 @@
 export * from './api';
+export {
+  DISCOVER_FRAMING_TYPES,
+  DiscoverPapersControl,
+  hasDiscoverFramingCard,
+} from './DiscoverPapersControl';
+export type { DiscoverPapersControlProps } from './DiscoverPapersControl';
 export { LibraryEntryDetail } from './LibraryEntryDetail';
 export type { LibraryEntryDetailProps } from './LibraryEntryDetail';
 export {

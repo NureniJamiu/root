@@ -60,6 +60,7 @@
  */
 
 import type { BlobStore } from './blob-store';
+import { normaliseDoi } from './doi';
 import type { Plan } from './ai/plans';
 import { libraryChunks } from './ai/project-content';
 import type { IndexedChunk, SearchIndex } from './ai/search-index';
@@ -506,14 +507,28 @@ export async function metadata(deps: StageDeps, input: StageInput): Promise<Stag
   const { store, registry } = deps;
   const entry = await requireEntry(deps, input);
 
-  const doi = readString(entry.metadata.doi);
+  let doi = readString(entry.metadata.doi);
+
+  // When an Entry_Point supplied no DOI (e.g. a raw PDF upload), scan the
+  // extracted Paper_Text for an embedded DOI so the registry lookup and
+  // verification can match the work by DOI.
+  if (!doi) {
+    const latest = await store.getLatestPaperText(input.userId, entry.id);
+    if (latest) {
+      doi = extractDoiFromText(latest.fullText) ?? undefined;
+    }
+  }
 
   // DOI duplicate: fold into the existing entry (Requirement 3.1). `findByDoi`
   // may return this very entry (it shares the DOI), so look for a *different*
   // entry with the same Normalised_DOI through `findDuplicates`, which excludes
   // the incoming entry by id.
   if (doi) {
-    const matches = await store.findDuplicates(input.userId, entry.metadata, entry.id);
+    const matches = await store.findDuplicates(
+      input.userId,
+      entry.metadata.doi ? entry.metadata : { ...entry.metadata, doi },
+      entry.id,
+    );
     if (matches.some((m) => m.kind === 'exact')) {
       return { outcome: 'drop', reason: 'This work is already in the library.' };
     }
@@ -537,6 +552,17 @@ export async function metadata(deps: StageDeps, input: StageInput): Promise<Stag
   // `verifying` stage decides `unverified`/`incomplete` from what is stored.
 
   return ADVANCE;
+}
+
+/** Match the first DOI-shaped token in extracted PDF text. */
+const EMBEDDED_DOI = /\b10\.\d{4,9}\/[^\s<>"'`]+/i;
+
+/** Pull the first normalised DOI from extracted paper text, or `null` when none. */
+function extractDoiFromText(text: string): string | null {
+  const match = EMBEDDED_DOI.exec(text);
+  if (!match) return null;
+  const cleaned = match[0].replace(/[.,;:)\]]+$/, '');
+  return normaliseDoi(cleaned);
 }
 
 /** A title lookup for an entry without a DOI; `null` when it has no title. */

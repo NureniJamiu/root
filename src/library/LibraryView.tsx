@@ -48,6 +48,7 @@ import type {
   SourceQuality,
   SourceRelevance,
 } from './api';
+import { DiscoverPapersControl } from './DiscoverPapersControl';
 import { LibraryEntryDetail } from './LibraryEntryDetail';
 import { LibraryEntryPoints } from './LibraryEntryPoints';
 import { libraryActions, useLibraryStore } from './useLibraryStore';
@@ -892,7 +893,7 @@ export function LibraryView({
 
       {/* Entry_Point controls (defaults to LibraryEntryPoints; entryPointsSlot overrides if provided) */}
       {entryPointsSlot !== null && (
-        <div className="px-5 py-3 bg-paper border-b border-rule shrink-0" data-testid="library-entry-points-slot">
+        <div className="px-5 py-3 bg-paper border-b border-rule shrink-0 flex flex-col gap-3" data-testid="library-entry-points-slot">
           {entryPointsSlot !== undefined ? (
             entryPointsSlot
           ) : (
@@ -905,6 +906,11 @@ export function LibraryView({
               onSelectAllForExport={handleSelectAllForExport}
               onClearExportSelection={handleClearExportSelection}
             />
+          )}
+          {activeProjectId && (
+            <div className="pt-2 border-t border-rule" data-testid="library-discover-section">
+              <DiscoverPapersControl projectId={activeProjectId} />
+            </div>
           )}
         </div>
       )}

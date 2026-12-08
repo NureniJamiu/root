@@ -42,6 +42,8 @@ export default defineConfig({
         BETTER_AUTH_URL: APP_URL,
         // Keep sent mail in memory so the password reset test can open the link.
         DEV_MAILBOX: '1',
+        // Replace Scholarly_Registry and AI providers with deterministic server mocks.
+        E2E_MOCKS: '1',
       },
     },
     {

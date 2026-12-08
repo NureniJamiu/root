@@ -485,7 +485,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
 - [x] 13. Checkpoint: AI features
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 14. UI
+- [x] 14. UI
   - [x] 14.1 Create the Library_View screen in `src/library/LibraryView.tsx` and add it to the app navigation
     - Entry list with Origin, Content_State labels ("Reference only, no text" plus attach action), job status, stage, creation time to the minute in local time, failure stage and reason, Source_Quality, and each inclusion's project, status and relevance
     - Poll entries and jobs every ~3 s while any shown job is `queued`/`running`; update rows in place without moving focus, selection or panels; never block the canvas or documents
@@ -551,20 +551,20 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Accept adds cards and connectors with anchors in one step; a stale endpoint is skipped
     - _Requirements: 17.7, 17.13_
 
-  - [ ] 14.15 Add the paper-suggestions control for `ai.discover`
+  - [x] 14.15 Add the paper-suggestions control for `ai.discover`
     - In the project workspace: Pro-gated button, reasons for a missing topic/problem/objective/research-question card or registry failure, results shown as candidate inclusions in the Library_View for accept or reject
     - _Requirements: 15.1, 15.4, 15.5, 15.6, 15.10, 15.11_
 
-- [ ] 15. Checkpoint: UI
+- [-] 15. Checkpoint: UI
   - Run `npm run test:run`, `npm run typecheck` and `npm run lint`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 16. Exit check (Requirement 20)
-  - [ ] 16.1 Add server-side e2e mocks and fixtures
+  - [x] 16.1 Add server-side e2e mocks and fixtures
     - An `E2E_MOCKS=1` switch in `server.ts` (set in `playwright.config.ts`, like `DEV_MAILBOX`) that injects a fixed Scholarly_Registry `fetch` and a fixed `buildModel`, so no real external request is made
     - Fixtures in `e2e/fixtures/`: a 2-page PDF with a text layer whose DOI the registry mock verifies, and a 1-reference BibTeX file whose full text the mock reports as not accessible
     - _Requirements: 20.1_
 
-  - [ ] 16.2 Record the version 2 canvas fixture baseline
+  - [x] 16.2 Record the version 2 canvas fixture baseline
     - Add `e2e/fixtures/v2-canvas.json` and generate `e2e/fixtures/v2-canvas.baseline.json` (node ids, connector ids, card badge rule ids) by running the M0 engine at commit `39e8fec` in a `git worktree`, so the baseline predates M1
     - _Requirements: 20.11_
 

@@ -1,0 +1,53 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Length 537 >>
+stream
+BT /F1 15 Tf 72 720 Td (Structured Synthesis Improves Evidence Recall in Literature Reviews) Tj ET
+BT /F1 11 Tf 72 690 Td (Ada Lovelace, Grace Hopper) Tj ET
+BT /F1 10 Tf 72 670 Td (Journal of Research Methods, 2026 | DOI: 10.1234/evidence-e2e-2026) Tj ET
+BT /F1 11 Tf 72 620 Td (We conducted a controlled study of 120 researchers comparing structured evidence tables against unstructured notes.) Tj ET
+BT /F1 11 Tf 72 580 Td (Participants using structured evidence tables recalled 42 percent more primary findings after two weeks.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Length 300 >>
+stream
+BT /F1 14 Tf 72 720 Td (Results and Discussion) Tj ET
+BT /F1 11 Tf 72 670 Td (Structured passage anchoring reduced citation verification errors by 68 percent across all review teams.) Tj ET
+BT /F1 11 Tf 72 620 Td (Limitations include a single academic cohort and a two-week follow-up interval.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Title (Structured Synthesis Improves Evidence Recall in Literature Reviews) /Author (Ada Lovelace, Grace Hopper) >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000373 00000 n 
+0000000443 00000 n 
+0000001031 00000 n 
+0000001382 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R /Info 8 0 R >>
+startxref
+1517
+%%EOF

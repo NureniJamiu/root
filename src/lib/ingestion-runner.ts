@@ -34,6 +34,7 @@ import type { BlobStore } from './blob-store';
 import { createSqlAiStore } from './ai/ai-store';
 import type { AiStore } from './ai/ai-store';
 import { createAiEvidenceExtractor } from './ai/extract-persist';
+import type { AiEvidenceExtractorOptions } from './ai/extract-persist';
 import { isPlan } from './ai/plans';
 import { readAiEnv } from './ai/providers';
 import type { FetchLike } from './ai/web-search';
@@ -79,6 +80,8 @@ export interface IngestionDepsInput {
   readonly clock?: Clock;
   /** Swappable for tests: overrides the default AI evidence extractor. */
   readonly extractor?: EvidenceExtractor;
+  /** Swappable for tests / E2E_MOCKS: overrides the LanguageModel builder for `ai.extract`. */
+  readonly buildModel?: AiEvidenceExtractorOptions['buildModel'];
 }
 
 /**
@@ -103,6 +106,7 @@ export function ingestionDeps(input: IngestionDepsInput): StageDeps {
       env: readAiEnv(input.env),
       keySecret: input.env.AI_KEY_SECRET || input.env.BETTER_AUTH_SECRET || 'root-development-only-secret',
       defaultPlan,
+      ...(input.buildModel ? { buildModel: input.buildModel } : {}),
     });
   return {
     store: createLibraryStore(input.sql, input.blobs),

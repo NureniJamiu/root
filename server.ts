@@ -31,6 +31,13 @@ import {
   startIngestionLoop,
 } from './src/lib/ingestion-runner';
 import { createLibraryStore } from './src/lib/library-store';
+import {
+  createE2eBuildModel,
+  createE2eRegistryFetch,
+  E2E_INGESTION_INTERVAL_MS,
+  e2eMockEnv,
+  e2eMocksEnabled,
+} from './src/lib/e2e-mocks';
 
 const PORT = Number(process.env.PORT ?? process.env.AUTH_SERVER_PORT ?? 3001);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -48,12 +55,21 @@ if (IS_PRODUCTION && !process.env.BETTER_AUTH_SECRET) {
 const sql = sqliteSql(db);
 const blobs = sqliteBlobStore(sql);
 
+// Under E2E_MOCKS=1 (Playwright, never in production), swap the Scholarly_Registry
+// fetch and AI buildModel for deterministic in-process mocks with no outbound calls.
+const e2eMocks = e2eMocksEnabled(process.env);
+const effectiveEnv = e2eMocks ? e2eMockEnv(process.env) : process.env;
+const e2eRegistryFetch = e2eMocks ? createE2eRegistryFetch() : undefined;
+const e2eBuildModel = e2eMocks ? createE2eBuildModel() : undefined;
+
 const app = await createApp({
   sql,
   auth: createAuth({ database: db, appUrl: process.env.VITE_APP_URL ?? 'http://localhost:5173' }),
   blobs,
   aiLimiter: createRateLimiter(10, 60_000),
-  env: process.env,
+  env: effectiveEnv,
+  ...(e2eRegistryFetch ? { registryFetch: e2eRegistryFetch } : {}),
+  ...(e2eBuildModel ? { buildModel: e2eBuildModel } : {}),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -65,11 +81,21 @@ const app = await createApp({
 // dev and a dedicated-runner deployment never start it (see ingestion-runner.ts).
 if (ingestionLoopEnabled(process.env)) {
   const store = createLibraryStore(sql, blobs);
-  const loop = startIngestionLoop(ingestionDeps({ sql, blobs, env: process.env }), {
-    // A real Plan per owner, so a Pro Researcher's Library_Limit applies.
-    ownerResolver: aiPlanOwnerResolver(store, createSqlAiStore(sql)),
-    onError: (error) => console.error('ingestion tick failed', error),
-  });
+  const loop = startIngestionLoop(
+    ingestionDeps({
+      sql,
+      blobs,
+      env: effectiveEnv,
+      ...(e2eRegistryFetch ? { fetch: e2eRegistryFetch } : {}),
+      ...(e2eBuildModel ? { buildModel: e2eBuildModel } : {}),
+    }),
+    {
+      // A real Plan per owner, so a Pro Researcher's Library_Limit applies.
+      ownerResolver: aiPlanOwnerResolver(store, createSqlAiStore(sql)),
+      ...(e2eMocks ? { intervalMs: E2E_INGESTION_INTERVAL_MS } : {}),
+      onError: (error) => console.error('ingestion tick failed', error),
+    },
+  );
   const stop = () => loop.stop();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);

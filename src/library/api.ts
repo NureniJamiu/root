@@ -7,6 +7,7 @@
  */
 
 import type { PassageAnchor } from '../data/anchor';
+import type { DiscoverResponse, DiscoveredCandidate } from '../lib/ai/contracts';
 import type {
   Confidence,
   Dimension,
@@ -593,6 +594,22 @@ export function extractEntryEvidence(
   );
 }
 
+/**
+ * Request AI paper suggestions for a project (`POST /api/ai/discover`).
+ * Pro-gated; requires at least one topic, problem, objective or
+ * research-question card (Requirements 15.1, 15.10, 15.11).
+ */
+export function discoverProjectLiterature(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<DiscoverResponse> {
+  return requestJson<DiscoverResponse>(
+    '/api/ai/discover',
+    { method: 'POST', body: { projectId }, signal },
+    'Paper suggestions could not be retrieved. You can try again.',
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Project inclusions                                                         */
 /* -------------------------------------------------------------------------- */
@@ -672,6 +689,8 @@ export type {
   Dimension,
   DimensionId,
   DimensionState,
+  DiscoverResponse,
+  DiscoveredCandidate,
   DuplicateNotice,
   EntrySummary,
   EvidenceItem,

@@ -40,7 +40,9 @@ import { toPromptCanvas } from './ai/project-content';
 import type { LoadedProject } from './ai/project-content';
 import { readAiEnv } from './ai/providers';
 import { createAiRouter } from './ai/routes';
+import type { AiRouterOptions } from './ai/routes';
 import { readResearchEnv, searchProvidersFor } from './ai/web-search';
+import type { FetchLike } from './ai/web-search';
 import { createSearchIndex } from './ai/search-index';
 import { createSqlBillingStore } from './billing/billing-store';
 import { createBillingRouter, readBillingEnv } from './billing/routes';
@@ -63,6 +65,10 @@ export interface AppDeps {
    * `ctx.waitUntil(runTick(...))`. Defaults to a no-op when omitted.
    */
   readonly scheduleTick?: () => void;
+  /** Optional `fetch` override for the Scholarly_Registry (used by `E2E_MOCKS=1`). */
+  readonly registryFetch?: FetchLike;
+  /** Optional `buildModel` override for `/api/ai/*` (used by `E2E_MOCKS=1`). */
+  readonly buildModel?: AiRouterOptions['buildModel'];
 }
 
 export interface ProjectLoaderStores {
@@ -105,6 +111,8 @@ export async function createApp({
   aiLimiter,
   env,
   scheduleTick,
+  registryFetch,
+  buildModel,
 }: AppDeps): Promise<express.Express> {
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
@@ -348,7 +356,7 @@ export async function createApp({
   // Everyone is on Pro in development so every feature can be tried; Free in production.
   const aiDefaultPlan = isPlan(env.AI_DEFAULT_PLAN) ? env.AI_DEFAULT_PLAN : isProduction ? 'free' : 'pro';
   const aiStore = createSqlAiStore(sql);
-  const registry = createScholarlyRegistry(readRegistryEnv(env));
+  const registry = createScholarlyRegistry(readRegistryEnv(env), registryFetch);
   app.use(
     '/api/ai',
     requireUser,
@@ -360,6 +368,7 @@ export async function createApp({
       ),
       defaultPlan: aiDefaultPlan,
       limiter: aiLimiter,
+      ...(buildModel ? { buildModel } : {}),
       index: searchIndex,
       // Research this question: Wikipedia and OpenAlex (free), plus the web with a Tavily key.
       research: searchProvidersFor(readResearchEnv(env)),
