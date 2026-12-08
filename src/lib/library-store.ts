@@ -22,10 +22,30 @@
 
 import crypto from 'node:crypto';
 
+import { resolveAnchor } from '../data/anchor';
+import type { PassageAnchor } from '../data/anchor';
+import { markEdited } from '../data/model/provenance';
+import type { Provenance } from '../data/model/provenance';
 import { blobKeys } from './blob-store';
 import type { BlobStore } from './blob-store';
 import type { Plan } from './ai/plans';
 import { normaliseDoi, normaliseTitle } from './doi';
+import {
+  DIMENSION_IDS,
+  canSetDimensionState,
+  evidenceItemSchema,
+  isMetadataOnlyDimension,
+  metadataOnlyRecord,
+  pendingRecord,
+  validateRecord,
+} from './evidence-record';
+import type {
+  Dimension,
+  DimensionId,
+  DimensionState,
+  EvidenceItem,
+  EvidenceRecord,
+} from './evidence-record';
 import { stmt } from './sql';
 import type { Sql, SqlStatement } from './sql';
 
@@ -407,6 +427,126 @@ export function duplicateKeys(metadata: PublicationMetadata): DuplicateKeys {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Evidence_Record row mapping                                                */
+/* -------------------------------------------------------------------------- */
+
+/** A row of `evidence_dimension`. */
+interface DimensionRow {
+  entryId: string;
+  dimensionId: DimensionId;
+  state: DimensionState;
+  reason: string | null;
+  setByResearcher: number;
+}
+
+/** A row of `evidence_item`. */
+interface ItemRow {
+  id: string;
+  entryId: string;
+  dimensionId: DimensionId;
+  text: string;
+  itemKind: string;
+  confidence: string;
+  reviewStatus: string;
+  variableRole: string | null;
+  derivesFrom: string | null;
+  anchor: string | null;
+  provenance: string;
+}
+
+const ITEM_COLUMNS =
+  'id, entryId, dimensionId, text, itemKind, confidence, reviewStatus, variableRole, derivesFrom, anchor, provenance';
+
+/** Decode a JSON column, returning `undefined` when it is null or unreadable. */
+function parseJson<T>(json: string | null): T | undefined {
+  if (json === null) return undefined;
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Compose an {@link EvidenceItem} from its stored row. The row columns mirror
+ * the pure `evidenceItemSchema` (task 4.20); `variableRole`, `derivesFrom` and
+ * `anchor` are nullable columns mapped to optional/nullable fields.
+ */
+function toItem(row: ItemRow): EvidenceItem {
+  const item: EvidenceItem = {
+    id: row.id,
+    entryId: row.entryId,
+    dimensionId: row.dimensionId,
+    text: row.text,
+    itemKind: row.itemKind as EvidenceItem['itemKind'],
+    confidence: row.confidence as EvidenceItem['confidence'],
+    reviewStatus: row.reviewStatus as EvidenceItem['reviewStatus'],
+    anchor: parseJson<PassageAnchor>(row.anchor) ?? null,
+    provenance: parseJson<Provenance>(row.provenance) as Provenance,
+  };
+  if (row.variableRole !== null) item.variableRole = row.variableRole;
+  const derivesFrom = parseJson<string[]>(row.derivesFrom);
+  if (derivesFrom) item.derivesFrom = derivesFrom;
+  return item;
+}
+
+/** The `evidence_item` INSERT statement for one item (used in replace-all). */
+function insertItemStatement(item: EvidenceItem, now: string): SqlStatement {
+  return stmt(
+    `INSERT INTO evidence_item
+       (id, entryId, dimensionId, text, itemKind, confidence, reviewStatus, variableRole, derivesFrom, anchor, provenance, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    item.id,
+    item.entryId,
+    item.dimensionId,
+    item.text,
+    item.itemKind,
+    item.confidence,
+    item.reviewStatus,
+    item.variableRole ?? null,
+    item.derivesFrom ? JSON.stringify(item.derivesFrom) : null,
+    item.anchor ? JSON.stringify(item.anchor) : null,
+    JSON.stringify(item.provenance),
+    now,
+    now,
+  );
+}
+
+/** The `evidence_dimension` INSERT statement for one dimension (replace-all). */
+function insertDimensionStatement(entryId: string, dim: Dimension): SqlStatement {
+  return stmt(
+    `INSERT INTO evidence_dimension (entryId, dimensionId, state, reason, setByResearcher)
+     VALUES (?, ?, ?, ?, ?)`,
+    entryId,
+    dim.dimensionId,
+    dim.state,
+    dim.reason ?? null,
+    dim.setByResearcher ? 1 : 0,
+  );
+}
+
+/**
+ * The outcome of {@link createLibraryStore}'s `acceptAll`: the undo token that
+ * {@link LibraryStore.undoAcceptAll} reverts. It names the entry, the items the
+ * action moved from `candidate` to `accepted`, and the acceptance time it
+ * recorded, so a single undo returns exactly those items to `candidate` and
+ * removes that acceptance time (Requirement 12.8).
+ */
+export interface AcceptAllResult {
+  entryId: string;
+  /** The ids of the items this action accepted (empty when none were candidates). */
+  acceptedItemIds: string[];
+  /** The acceptance time recorded on every accepted item by this action. */
+  acceptedAt: string;
+  /**
+   * For each accepted item, the acceptance time its Provenance held *before*
+   * this action, so {@link LibraryStore.undoAcceptAll} can restore it exactly
+   * (Requirement 12.8). `null` when the item carried no acceptance time.
+   */
+  priorAcceptedAt: Record<string, string | null>;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Store                                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -442,6 +582,70 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       id,
       userId,
     );
+  }
+
+  /** The stored dimension rows for an entry (empty when none exist yet). */
+  async function dimensionRows(entryId: string): Promise<DimensionRow[]> {
+    return sql.all<DimensionRow>(
+      'SELECT entryId, dimensionId, state, reason, setByResearcher FROM evidence_dimension WHERE entryId = ?',
+      entryId,
+    );
+  }
+
+  /** The stored item rows for an entry, grouped by Dimension_Id. */
+  async function itemsByDimension(entryId: string): Promise<Map<DimensionId, EvidenceItem[]>> {
+    const rows = await sql.all<ItemRow>(
+      `SELECT ${ITEM_COLUMNS} FROM evidence_item WHERE entryId = ? ORDER BY createdAt ASC, id ASC`,
+      entryId,
+    );
+    const map = new Map<DimensionId, EvidenceItem[]>();
+    for (const row of rows) {
+      const item = toItem(row);
+      const list = map.get(item.dimensionId) ?? [];
+      list.push(item);
+      map.set(item.dimensionId, list);
+    }
+    return map;
+  }
+
+  /**
+   * Compose an entry's stored {@link EvidenceRecord} from its dimension and item
+   * rows, or `null` for a missing/foreign entry. An entry with no dimension rows
+   * yet (nothing has been seeded) reads as a fresh {@link pendingRecord}.
+   */
+  async function readRecord(userId: string, entryId: string): Promise<EvidenceRecord | null> {
+    if (!(await getRow(userId, entryId))) return null;
+    const dims = await dimensionRows(entryId);
+    if (dims.length === 0) return pendingRecord(entryId);
+    const items = await itemsByDimension(entryId);
+    const byId = new Map<DimensionId, DimensionRow>(dims.map((d) => [d.dimensionId, d]));
+    return {
+      entryId,
+      dimensions: DIMENSION_IDS.map((dimensionId) => {
+        const row = byId.get(dimensionId);
+        const dim: Dimension = {
+          dimensionId,
+          state: row ? row.state : 'pending',
+          setByResearcher: row ? row.setByResearcher !== 0 : false,
+          items: items.get(dimensionId) ?? [],
+        };
+        if (row?.reason != null) dim.reason = row.reason;
+        return dim;
+      }),
+    };
+  }
+
+  /** The replace-all batch that persists a whole {@link EvidenceRecord}. */
+  function writeRecordStatements(record: EvidenceRecord, now: string): SqlStatement[] {
+    const statements: SqlStatement[] = [
+      stmt('DELETE FROM evidence_item WHERE entryId = ?', record.entryId),
+      stmt('DELETE FROM evidence_dimension WHERE entryId = ?', record.entryId),
+    ];
+    for (const dim of record.dimensions) {
+      statements.push(insertDimensionStatement(record.entryId, dim));
+      for (const item of dim.items) statements.push(insertItemStatement(item, now));
+    }
+    return statements;
   }
 
   return {
@@ -1109,7 +1313,491 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       const sameB = (rowB.normalisedTitle ?? '') === dismissed.titleB && rowB.pubYear === dismissed.yearB;
       return sameA && sameB;
     },
+
+    /* -- Evidence_Record ---------------------------------------------------- */
+
+    /**
+     * The full {@link EvidenceRecord} for an entry: its eleven Dimensions with
+     * their Dimension_States composed from the `evidence_dimension` rows, each
+     * carrying the matching `evidence_item` rows (Requirement 11.1). An entry
+     * that has no dimension rows yet reads as a fresh {@link pendingRecord} with
+     * every Dimension `pending` and no items (Requirement 11.3). Returns `null`
+     * for a missing or foreign entry.
+     */
+    async getRecord(userId: string, entryId: string): Promise<EvidenceRecord | null> {
+      return readRecord(userId, entryId);
+    },
+
+    /**
+     * Store an entry's whole Evidence_Record, replacing every dimension and item
+     * row in one batch. The record is validated first (Requirement 11.1, 11.2):
+     * a record that omits, duplicates or adds a Dimension_Id, or holds a
+     * Dimension without a state, is refused with a {@link LibraryError} naming
+     * the invalid Dimension, leaving the stored record unchanged. Returns the
+     * stored record, or `null` for a missing or foreign entry.
+     */
+    async putRecord(userId: string, entryId: string, record: EvidenceRecord): Promise<EvidenceRecord | null> {
+      if (!(await getRow(userId, entryId))) return null;
+      const normalised: EvidenceRecord = { ...record, entryId };
+      const result = validateRecord(normalised);
+      if (!result.ok) {
+        throw new LibraryError(400, 'invalid', `invalid Evidence_Record: ${result.reason}`);
+      }
+      await sql.batch(writeRecordStatements(normalised, new Date().toISOString()));
+      return readRecord(userId, entryId);
+    },
+
+    /**
+     * Seed the Dimensions that a newly-`processing` entry or a new Paper_Text
+     * version introduces: each of the ten non-`publication` Dimensions that
+     * holds no Evidence_Item and whose state the Researcher has not set becomes
+     * `pending`; the `publication` Dimension and every Researcher-set or
+     * item-bearing Dimension is left unchanged (Requirement 11.3). Creates the
+     * `evidence_dimension` rows when the entry has none yet. Returns the
+     * resulting record, or `null` for a missing or foreign entry.
+     */
+    async ensurePendingDimensions(userId: string, entryId: string): Promise<EvidenceRecord | null> {
+      const record = await readRecord(userId, entryId);
+      if (!record) return null;
+      const next: EvidenceRecord = {
+        entryId,
+        dimensions: record.dimensions.map((dim) => {
+          if (isMetadataOnlyDimension(dim.dimensionId)) return dim;
+          if (dim.setByResearcher || dim.items.length > 0) return dim;
+          return { ...dim, state: 'pending' as DimensionState };
+        }),
+      };
+      await sql.batch(writeRecordStatements(next, new Date().toISOString()));
+      return readRecord(userId, entryId);
+    },
+
+    /**
+     * Apply the metadata-only form of the record (Requirement 6.3): the ten
+     * Dimensions other than `publication` become `not-extractable` with zero
+     * Evidence_Items, used when a Library_Entry fails full-text ingestion. The
+     * `publication` Dimension is left unchanged. Returns the resulting record,
+     * or `null` for a missing or foreign entry.
+     */
+    async setMetadataOnlyRecord(userId: string, entryId: string): Promise<EvidenceRecord | null> {
+      const record = await readRecord(userId, entryId);
+      if (!record) return null;
+      const next = metadataOnlyRecord(record);
+      await sql.batch(writeRecordStatements(next, new Date().toISOString()));
+      return readRecord(userId, entryId);
+    },
+
+    /**
+     * Store a new Evidence_Item in its Dimension and set that Dimension's state
+     * to `found` (Requirement 11.16). The item is validated against the pure
+     * `evidenceItemSchema`, and — outside the `publication` Dimension — its
+     * Passage_Anchor must resolve against the entry's highest Paper_Text version
+     * (Requirements 10.3, 10.4, 10.6): an anchorless item outside `publication`,
+     * or one whose anchor fails resolution, is rejected with a
+     * {@link LibraryError} and nothing is stored. Written as one read-decide-batch
+     * so a failure keeps prior values. Returns the stored item, or `null` for a
+     * missing or foreign entry.
+     */
+    async addItem(userId: string, entryId: string, item: EvidenceItem): Promise<EvidenceItem | null> {
+      if (!(await getRow(userId, entryId))) return null;
+      const candidate: EvidenceItem = { ...item, entryId };
+      const parsed = evidenceItemSchema.safeParse(candidate);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        throw new LibraryError(400, 'invalid', issue ? issue.message : 'invalid Evidence_Item');
+      }
+      const stored = parsed.data;
+      // Outside `publication`, the anchor must resolve against the latest text.
+      if (!isMetadataOnlyDimension(stored.dimensionId)) {
+        if (!stored.anchor) {
+          throw new LibraryError(
+            400,
+            'invalid',
+            `an Evidence_Item in the "${stored.dimensionId}" dimension requires a Passage_Anchor`,
+          );
+        }
+        const latest = await this.getLatestPaperText(userId, entryId);
+        if (!latest || stored.anchor.version !== latest.version) {
+          throw new LibraryError(400, 'invalid', 'the passage does not match the paper text');
+        }
+        const resolution = resolveAnchor(latest, stored.anchor);
+        if (!resolution.resolved) {
+          throw new LibraryError(400, 'invalid', 'the passage does not match the paper text');
+        }
+      }
+      const record = (await readRecord(userId, entryId))!;
+      const now = new Date().toISOString();
+      const next: EvidenceRecord = {
+        entryId,
+        dimensions: record.dimensions.map((dim) =>
+          dim.dimensionId === stored.dimensionId
+            ? { ...dim, state: 'found' as DimensionState, items: [...dim.items, stored] }
+            : dim,
+        ),
+      };
+      await sql.batch(writeRecordStatements(next, now));
+      return stored;
+    },
+
+    /**
+     * One stored Evidence_Item, or `null` for a missing/foreign entry or an item
+     * that is not in the entry.
+     */
+    async getItem(userId: string, entryId: string, itemId: string): Promise<EvidenceItem | null> {
+      if (!(await getRow(userId, entryId))) return null;
+      const row = await sql.first<ItemRow>(
+        `SELECT ${ITEM_COLUMNS} FROM evidence_item WHERE id = ? AND entryId = ?`,
+        itemId,
+        entryId,
+      );
+      return row ? toItem(row) : null;
+    },
+
+    /**
+     * Accept a `candidate` Evidence_Item: set its Review_Status to `accepted`
+     * and record the acceptance time in its Extracted_Provenance, leaving text,
+     * Item_Kind, Confidence and Passage_Anchor unchanged (Requirement 12.2).
+     * Returns the updated item, or `null` for a missing/foreign entry or item.
+     */
+    async acceptItem(userId: string, entryId: string, itemId: string): Promise<EvidenceItem | null> {
+      return this.setReviewStatus(userId, entryId, itemId, 'accepted');
+    },
+
+    /**
+     * Reject an Evidence_Item: set its Review_Status to `rejected`. The item is
+     * kept in the Evidence_Record but left out of canvas placement and AI context
+     * (Requirement 12.3). Returns the updated item, or `null` when not found.
+     */
+    async rejectItem(userId: string, entryId: string, itemId: string): Promise<EvidenceItem | null> {
+      return this.setReviewStatus(userId, entryId, itemId, 'rejected');
+    },
+
+    /**
+     * Mark an `accepted` Evidence_Item as checked against its passage, setting
+     * its Review_Status to `verified` (Requirement 12.5). Only an `accepted`
+     * item may be verified: calling this on an item with any other Review_Status
+     * is refused with a {@link LibraryError}. Returns the updated item, or `null`
+     * for a missing/foreign entry or item.
+     */
+    async markVerified(userId: string, entryId: string, itemId: string): Promise<EvidenceItem | null> {
+      const item = await this.getItem(userId, entryId, itemId);
+      if (!item) return null;
+      if (item.reviewStatus !== 'accepted') {
+        throw new LibraryError(
+          400,
+          'invalid',
+          'only an accepted Evidence_Item can be marked as checked',
+        );
+      }
+      return this.setReviewStatus(userId, entryId, itemId, 'verified');
+    },
+
+    /**
+     * Set one Evidence_Item's Review_Status, recording the acceptance time in the
+     * item's Extracted_Provenance when moving to `accepted` or `verified`
+     * (Requirement 12.2). Written as one read-decide-batch so a failure keeps
+     * prior values (Requirement 12.13). Returns the updated item, or `null` for a
+     * missing/foreign entry or item.
+     */
+    async setReviewStatus(
+      userId: string,
+      entryId: string,
+      itemId: string,
+      reviewStatus: EvidenceItem['reviewStatus'],
+    ): Promise<EvidenceItem | null> {
+      const record = await readRecord(userId, entryId);
+      if (!record) return null;
+      let updated: EvidenceItem | null = null;
+      const now = new Date().toISOString();
+      const next: EvidenceRecord = {
+        entryId,
+        dimensions: record.dimensions.map((dim) => {
+          if (!dim.items.some((i) => i.id === itemId)) return dim;
+          return {
+            ...dim,
+            items: dim.items.map((i) => {
+              if (i.id !== itemId) return i;
+              const provenance =
+                reviewStatus === 'accepted' || reviewStatus === 'verified'
+                  ? recordAcceptance(i.provenance, now)
+                  : i.provenance;
+              updated = { ...i, reviewStatus, provenance };
+              return updated;
+            }),
+          };
+        }),
+      };
+      if (!updated) return null;
+      await sql.batch(writeRecordStatements(next, now));
+      return updated;
+    },
+
+    /**
+     * Save an edit to an Evidence_Item's `text`, `itemKind`, `confidence`,
+     * `variableRole` or `anchor` (Requirement 12.4). The edited item is
+     * revalidated — empty text, an anchor that fails resolution outside
+     * `publication`, or an `interpretation` naming no stored non-`rejected`
+     * `stated` item of the same entry is rejected with a {@link LibraryError} and
+     * the previous values are kept (Requirement 12.11). An AI-extracted item's
+     * Provenance is marked `edited`; a `verified` item whose text or anchor
+     * changed returns to `accepted` (Requirement 12.6). Returns the updated item,
+     * or `null` for a missing/foreign entry or item.
+     */
+    async editItem(
+      userId: string,
+      entryId: string,
+      itemId: string,
+      edit: Partial<Pick<EvidenceItem, 'text' | 'itemKind' | 'confidence' | 'variableRole' | 'anchor'>>,
+    ): Promise<EvidenceItem | null> {
+      const record = await readRecord(userId, entryId);
+      if (!record) return null;
+      const current = record.dimensions.flatMap((d) => d.items).find((i) => i.id === itemId);
+      if (!current) return null;
+
+      const merged: EvidenceItem = {
+        ...current,
+        ...('text' in edit ? { text: edit.text! } : {}),
+        ...('itemKind' in edit ? { itemKind: edit.itemKind! } : {}),
+        ...('confidence' in edit ? { confidence: edit.confidence! } : {}),
+        ...('anchor' in edit ? { anchor: edit.anchor ?? null } : {}),
+      };
+      if ('variableRole' in edit) {
+        if (edit.variableRole === undefined) delete merged.variableRole;
+        else merged.variableRole = edit.variableRole;
+      }
+
+      const parsed = evidenceItemSchema.safeParse(merged);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        throw new LibraryError(400, 'invalid', issue ? issue.message : 'invalid Evidence_Item edit');
+      }
+      const editedItem = parsed.data;
+
+      const textChanged = 'text' in edit && edit.text !== current.text;
+      const anchorChanged =
+        'anchor' in edit && JSON.stringify(edit.anchor ?? null) !== JSON.stringify(current.anchor);
+
+      // An anchored item's new anchor must resolve against the latest text.
+      if (!isMetadataOnlyDimension(editedItem.dimensionId) && anchorChanged) {
+        if (!editedItem.anchor) {
+          throw new LibraryError(
+            400,
+            'invalid',
+            `an Evidence_Item in the "${editedItem.dimensionId}" dimension requires a Passage_Anchor`,
+          );
+        }
+        const latest = await this.getLatestPaperText(userId, entryId);
+        const resolution =
+          latest && editedItem.anchor.version === latest.version
+            ? resolveAnchor(latest, editedItem.anchor)
+            : null;
+        if (!resolution || !resolution.resolved) {
+          throw new LibraryError(400, 'invalid', 'the passage does not match the paper text');
+        }
+      }
+
+      // An interpretation must name at least one stored non-rejected stated item.
+      if (editedItem.itemKind === 'interpretation') {
+        const statedIds = new Set(
+          record.dimensions
+            .flatMap((d) => d.items)
+            .filter((i) => i.id !== itemId && i.itemKind === 'stated' && i.reviewStatus !== 'rejected')
+            .map((i) => i.id),
+        );
+        const roots = (editedItem.derivesFrom ?? []).filter((id) => statedIds.has(id));
+        if (roots.length === 0) {
+          throw new LibraryError(
+            400,
+            'invalid',
+            'an interpretation must name at least one accepted stated Evidence_Item of the same entry',
+          );
+        }
+      }
+
+      // Mark AI provenance edited; a verified item returns to accepted when its
+      // text or anchor changed (Requirement 12.6).
+      let reviewStatus = editedItem.reviewStatus;
+      if (reviewStatus === 'verified' && (textChanged || anchorChanged)) reviewStatus = 'accepted';
+      const finalItem: EvidenceItem = {
+        ...editedItem,
+        reviewStatus,
+        provenance: markEdited(editedItem.provenance),
+      };
+
+      const now = new Date().toISOString();
+      const next: EvidenceRecord = {
+        entryId,
+        dimensions: record.dimensions.map((dim) =>
+          dim.items.some((i) => i.id === itemId)
+            ? { ...dim, items: dim.items.map((i) => (i.id === itemId ? finalItem : i)) }
+            : dim,
+        ),
+      };
+      await sql.batch(writeRecordStatements(next, now));
+      return finalItem;
+    },
+
+    /**
+     * Accept every `candidate` Evidence_Item of a Dimension (or, with no
+     * `dimensionId`, of the whole entry) as one action: each moves to `accepted`
+     * with the acceptance time recorded in its Provenance (Requirement 12.8).
+     * Returns an {@link AcceptAllResult} naming the items this action accepted
+     * and the acceptance time it recorded — the token {@link undoAcceptAll}
+     * reverts. Returns `null` for a missing or foreign entry. Written as one
+     * read-decide-batch so a failure keeps prior values.
+     */
+    async acceptAll(
+      userId: string,
+      entryId: string,
+      dimensionId?: DimensionId,
+    ): Promise<AcceptAllResult | null> {
+      const record = await readRecord(userId, entryId);
+      if (!record) return null;
+      const now = new Date().toISOString();
+      const acceptedItemIds: string[] = [];
+      const priorAcceptedAt: Record<string, string | null> = {};
+      const next: EvidenceRecord = {
+        entryId,
+        dimensions: record.dimensions.map((dim) => {
+          if (dimensionId !== undefined && dim.dimensionId !== dimensionId) return dim;
+          return {
+            ...dim,
+            items: dim.items.map((i) => {
+              if (i.reviewStatus !== 'candidate') return i;
+              acceptedItemIds.push(i.id);
+              priorAcceptedAt[i.id] = acceptedAtOf(i.provenance);
+              return { ...i, reviewStatus: 'accepted' as EvidenceItem['reviewStatus'], provenance: recordAcceptance(i.provenance, now) };
+            }),
+          };
+        }),
+      };
+      if (acceptedItemIds.length > 0) await sql.batch(writeRecordStatements(next, now));
+      return { entryId, acceptedItemIds, acceptedAt: now, priorAcceptedAt };
+    },
+
+    /**
+     * Undo one {@link acceptAll} action, given its {@link AcceptAllResult} token:
+     * return exactly the items that action accepted to `candidate` and remove the
+     * acceptance time it recorded from their Provenance (Requirement 12.8). An
+     * item whose Review_Status is no longer `accepted`, or whose acceptance time
+     * no longer matches the token (it was changed since), is left untouched, so
+     * the undo is a clean single step. Returns the resulting record, or `null`
+     * for a missing or foreign entry.
+     */
+    async undoAcceptAll(userId: string, token: AcceptAllResult): Promise<EvidenceRecord | null> {
+      const record = await readRecord(userId, token.entryId);
+      if (!record) return null;
+      const toRevert = new Set(token.acceptedItemIds);
+      if (toRevert.size === 0) return record;
+      const now = new Date().toISOString();
+      const next: EvidenceRecord = {
+        entryId: token.entryId,
+        dimensions: record.dimensions.map((dim) => ({
+          ...dim,
+          items: dim.items.map((i) => {
+            if (!toRevert.has(i.id) || i.reviewStatus !== 'accepted') return i;
+            // Only revert when the item still carries the acceptance time this
+            // action recorded; a later change took ownership otherwise.
+            if (acceptedAtOf(i.provenance) !== token.acceptedAt) return i;
+            return {
+              ...i,
+              reviewStatus: 'candidate' as EvidenceItem['reviewStatus'],
+              provenance: restoreAcceptance(i.provenance, token.priorAcceptedAt[i.id] ?? null),
+            };
+          }),
+        })),
+      };
+      await sql.batch(writeRecordStatements(next, now));
+      return readRecord(userId, token.entryId);
+    },
+
+    /**
+     * Set a Dimension's Dimension_State, recording the Researcher as the setter
+     * and an optional reason (Requirement 12.7). The change is applied only when
+     * {@link canSetDimensionState} allows it for the Dimension's current items —
+     * `found` needs a non-`rejected` item; `absent`/`not-extractable`/
+     * `not-applicable` need no `accepted` or `verified` item — otherwise the
+     * previous Dimension_State is kept and a {@link LibraryError} is raised
+     * (Requirement 12.12). Returns the resulting record, or `null` for a
+     * missing/foreign entry.
+     */
+    async setDimensionState(
+      userId: string,
+      entryId: string,
+      dimensionId: DimensionId,
+      state: DimensionState,
+      reason?: string,
+    ): Promise<EvidenceRecord | null> {
+      const record = await readRecord(userId, entryId);
+      if (!record) return null;
+      const dim = record.dimensions.find((d) => d.dimensionId === dimensionId);
+      if (!dim) return null;
+      if (!canSetDimensionState(state, dim.items)) {
+        throw new LibraryError(
+          400,
+          'invalid',
+          `cannot set the "${dimensionId}" dimension to "${state}" given its evidence items`,
+        );
+      }
+      const now = new Date().toISOString();
+      const next: EvidenceRecord = {
+        entryId,
+        dimensions: record.dimensions.map((d) => {
+          if (d.dimensionId !== dimensionId) return d;
+          const updated: Dimension = { ...d, state, setByResearcher: true, items: d.items };
+          if (reason !== undefined) updated.reason = reason;
+          else delete updated.reason;
+          return updated;
+        }),
+      };
+      await sql.batch(writeRecordStatements(next, now));
+      return readRecord(userId, entryId);
+    },
   };
 }
 
+/**
+ * Record an acceptance time on an Evidence_Item's Extracted_Provenance when it
+ * is accepted or verified (Requirement 12.2). Only an `extracted` Provenance
+ * with an AI extractor carries an `acceptedAt`; a researcher-extractor or any
+ * other Provenance is returned unchanged.
+ */
+function recordAcceptance(provenance: Provenance, acceptedAt: string): Provenance {
+  if (provenance.origin === 'extracted' && provenance.extractor.by === 'ai') {
+    return {
+      ...provenance,
+      extractor: { by: 'ai', ai: { ...provenance.extractor.ai, acceptedAt } },
+    };
+  }
+  return provenance;
+}
+
+/** The acceptance time recorded on an item's Provenance, or `null` when none. */
+function acceptedAtOf(provenance: Provenance): string | null {
+  if (provenance.origin === 'extracted' && provenance.extractor.by === 'ai') {
+    return provenance.extractor.ai.acceptedAt;
+  }
+  return null;
+}
+
+/**
+ * Restore the acceptance time an {@link acceptAll} overwrote when the action is
+ * undone (Requirement 12.8): put the item's prior `acceptedAt` back on an AI
+ * extractor's Provenance, so the undo removes the time *that action* recorded
+ * and leaves the Provenance byte-for-byte as it was before. `prior` is `null`
+ * when the item carried no acceptance time, in which case there is nothing to
+ * restore and the Provenance is returned unchanged.
+ */
+function restoreAcceptance(provenance: Provenance, prior: string | null): Provenance {
+  if (prior !== null && provenance.origin === 'extracted' && provenance.extractor.by === 'ai') {
+    return {
+      ...provenance,
+      extractor: { by: 'ai', ai: { ...provenance.extractor.ai, acceptedAt: prior } },
+    };
+  }
+  return provenance;
+}
+
 export type LibraryStore = ReturnType<typeof createLibraryStore>;
+
+/** Re-exported Evidence_Record types so callers of the store need one import. */
+export type { Dimension, DimensionId, DimensionState, EvidenceItem, EvidenceRecord } from './evidence-record';

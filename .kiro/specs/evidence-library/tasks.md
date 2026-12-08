@@ -143,7 +143,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `suspectedDuplicates(userId)`: same Normalised_Title and year, excluding pairs where both DOIs exist and differ, and excluding dismissed pairs whose stored title/year snapshot is unchanged; `dismissDuplicate(a, b)` stores the canonical sorted pair with the snapshot
     - _Requirements: 3.1, 3.2, 3.4, 3.7_
 
-  - [ ] 4.4 Write unit tests for duplicate detection
+  - [x] 4.4 Write unit tests for duplicate detection
     - DOI match across Content_States, SHA-256 match while the matching job is `queued`, title+year flag, different-DOI exclusion, re-flag after a title or year change
     - _Requirements: 3.1, 3.2, 3.4, 3.7_
 
@@ -231,7 +231,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Generate records with omitted, duplicated, extra or state-less dimensions; assert storage if and only if exactly the eleven ids each appear once with a state, and that a rejected write leaves the stored record unchanged
     - **Validates: Requirements 11.1, 11.2**
 
-  - [ ] 4.23 Add Evidence_Record and review methods to `library-store.ts`
+  - [x] 4.23 Add Evidence_Record and review methods to `library-store.ts`
     - Dimension rows created `pending` when an entry is created `processing` or a new Paper_Text version is stored; `metadata-only` applies `metadataOnlyRecord`; storing an item sets its Dimension to `found`
     - Item writes: reject anchorless items outside `publication` and anchors failing `resolveAnchor`, storing nothing
     - Review operations: accept (records acceptance time), reject (kept, hidden from placement), edit, mark verified, edit of a `verified` item's text or anchor returns it to `accepted`, set Dimension_State (via `canSetDimensionState`, flag `setByResearcher`), accept-all with a single-step `undoAcceptAll`; each change is one read-decide-batch so a failure keeps prior values

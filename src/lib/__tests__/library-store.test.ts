@@ -444,6 +444,142 @@ describe('library store', () => {
     });
   });
 
+  // Light coverage; properties 4.24–4.26 cover metadata-only, accept-all/undo
+  // and Dimension_State changes across many inputs.
+  describe('Evidence_Record and review', () => {
+    const block = (page: number, start: number, end: number): import('../library-store').PaperTextBlock => ({
+      kind: 'paragraph',
+      page,
+      start,
+      end,
+      extractable: true,
+    });
+
+    async function entryWithText(text: string) {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      await store.addPaperTextVersion(USER, entry.id, text, [block(1, 0, text.length)], 1);
+      return entry;
+    }
+
+    function anchor(entryId: string, text: string, start: number, end: number): import('../../data/anchor').PassageAnchor {
+      return { libraryEntryId: entryId, version: 1, page: 1, start, end, quote: text.slice(start, end) };
+    }
+
+    function aiFindingItem(
+      entryId: string,
+      a: import('../../data/anchor').PassageAnchor,
+      text = 'a finding',
+    ): import('../library-store').EvidenceItem {
+      return {
+        id: crypto.randomUUID(),
+        entryId,
+        dimensionId: 'findings',
+        text,
+        itemKind: 'stated',
+        confidence: 'supported',
+        reviewStatus: 'candidate',
+        anchor: a,
+        provenance: {
+          origin: 'extracted',
+          anchor: a,
+          extractor: { by: 'ai', ai: { feature: 'ai.extract', model: 'test-model', acceptedAt: '2024-01-01T00:00:00.000Z' } },
+          edited: false,
+        },
+      };
+    }
+
+    it('reads a fresh pending record for an entry with no dimension rows', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      const record = await store.getRecord(USER, entry.id);
+      expect(record!.dimensions).toHaveLength(11);
+      expect(record!.dimensions.every((d) => d.state === 'pending' && d.items.length === 0)).toBe(true);
+      expect(await store.getRecord(OTHER, entry.id)).toBeNull();
+    });
+
+    it('rejects an incomplete record, naming the Dimension, and stores nothing', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      const bad = { entryId: entry.id, dimensions: [{ dimensionId: 'findings', state: 'pending', setByResearcher: false, items: [] }] } as unknown as import('../library-store').EvidenceRecord;
+      const err = await errorOf(() => store.putRecord(USER, entry.id, bad));
+      expect(err.status).toBe(400);
+      expect(err.message).toContain('publication');
+      // Unchanged: still reads as pending.
+      expect((await store.getRecord(USER, entry.id))!.dimensions).toHaveLength(11);
+    });
+
+    it('stores an anchored item, setting its Dimension to found; rejects a bad anchor', async () => {
+      const entry = await entryWithText('the sample was small');
+      const good = aiFindingItem(entry.id, anchor(entry.id, 'the sample was small', 0, 10));
+      const stored = await store.addItem(USER, entry.id, good);
+      expect(stored!.reviewStatus).toBe('candidate');
+      const record = await store.getRecord(USER, entry.id);
+      expect(record!.dimensions.find((d) => d.dimensionId === 'findings')!.state).toBe('found');
+
+      // A drifted quote fails resolution and stores nothing.
+      const bad = aiFindingItem(entry.id, { ...anchor(entry.id, 'the sample was small', 0, 10), quote: 'WRONG' });
+      await expect(store.addItem(USER, entry.id, bad)).rejects.toThrow(/paper text/);
+      const after = await store.getRecord(USER, entry.id);
+      expect(after!.dimensions.find((d) => d.dimensionId === 'findings')!.items).toHaveLength(1);
+    });
+
+    it('rejects an anchorless item outside the publication dimension', async () => {
+      const entry = await entryWithText('some text here');
+      const item = aiFindingItem(entry.id, anchor(entry.id, 'some text here', 0, 4));
+      const anchorless = { ...item, anchor: null } as unknown as import('../library-store').EvidenceItem;
+      await expect(store.addItem(USER, entry.id, anchorless)).rejects.toThrow();
+    });
+
+    it('accept records the acceptance time; mark-verified only from accepted', async () => {
+      const entry = await entryWithText('a measurable outcome');
+      const stored = (await store.addItem(USER, entry.id, aiFindingItem(entry.id, anchor(entry.id, 'a measurable outcome', 0, 12))))!;
+      const accepted = await store.acceptItem(USER, entry.id, stored.id);
+      expect(accepted!.reviewStatus).toBe('accepted');
+      expect(accepted!.provenance.origin === 'extracted' && accepted!.provenance.extractor.by === 'ai' && accepted!.provenance.extractor.ai.acceptedAt).not.toBe('2024-01-01T00:00:00.000Z');
+      const verified = await store.markVerified(USER, entry.id, stored.id);
+      expect(verified!.reviewStatus).toBe('verified');
+      // A verified item cannot be verified again.
+      await expect(store.markVerified(USER, entry.id, stored.id)).rejects.toThrow();
+    });
+
+    it('accept-all then a single undo is a round-trip', async () => {
+      const entry = await entryWithText('alpha beta gamma delta');
+      const i1 = (await store.addItem(USER, entry.id, aiFindingItem(entry.id, anchor(entry.id, 'alpha beta gamma delta', 0, 5), 'one')))!;
+      const i2 = (await store.addItem(USER, entry.id, aiFindingItem(entry.id, anchor(entry.id, 'alpha beta gamma delta', 6, 10), 'two')))!;
+      const before = await store.getRecord(USER, entry.id);
+
+      const token = await store.acceptAll(USER, entry.id, 'findings');
+      expect(token!.acceptedItemIds.sort()).toEqual([i1.id, i2.id].sort());
+      const afterAccept = await store.getRecord(USER, entry.id);
+      expect(afterAccept!.dimensions.find((d) => d.dimensionId === 'findings')!.items.every((i) => i.reviewStatus === 'accepted')).toBe(true);
+
+      await store.undoAcceptAll(USER, token!);
+      const afterUndo = await store.getRecord(USER, entry.id);
+      expect(afterUndo).toEqual(before);
+    });
+
+    it('sets a Dimension_State only when consistent with its items', async () => {
+      const entry = await entryWithText('the method was a survey');
+      // No items: found is inconsistent, absent is fine.
+      await expect(store.setDimensionState(USER, entry.id, 'findings', 'found')).rejects.toThrow();
+      const absent = await store.setDimensionState(USER, entry.id, 'findings', 'absent', 'not reported');
+      expect(absent!.dimensions.find((d) => d.dimensionId === 'findings')).toMatchObject({ state: 'absent', setByResearcher: true, reason: 'not reported' });
+
+      // Accept an item, then absent becomes inconsistent and found is allowed.
+      const stored = (await store.addItem(USER, entry.id, aiFindingItem(entry.id, anchor(entry.id, 'the method was a survey', 0, 10))))!;
+      await store.acceptItem(USER, entry.id, stored.id);
+      await expect(store.setDimensionState(USER, entry.id, 'findings', 'absent')).rejects.toThrow();
+      const found = await store.setDimensionState(USER, entry.id, 'findings', 'found');
+      expect(found!.dimensions.find((d) => d.dimensionId === 'findings')!.state).toBe('found');
+    });
+
+    it('metadata-only sets the ten non-publication dimensions to not-extractable', async () => {
+      const entry = await store.create(USER, 'free', { origin: 'researcher' });
+      const record = await store.setMetadataOnlyRecord(USER, entry.id);
+      const nonPub = record!.dimensions.filter((d) => d.dimensionId !== 'publication');
+      expect(nonPub.every((d) => d.state === 'not-extractable' && d.items.length === 0)).toBe(true);
+      expect(record!.dimensions.find((d) => d.dimensionId === 'publication')!.state).toBe('pending');
+    });
+  });
+
   // Light coverage; task 4.4 covers duplicate detection fully.
   describe('duplicate detection', () => {
     it('finds an EXACT duplicate by Normalised_DOI across content states', async () => {
