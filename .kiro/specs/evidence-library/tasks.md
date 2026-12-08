@@ -376,7 +376,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Empty-text edit and bad anchor rejected with prior values kept; failed write returns an error with previous values; including twice is idempotent; invalid relevance value rejected
     - _Requirements: 1.12, 12.11, 12.13, 16.8_
 
-- [-] 9. Checkpoint: API
+- [x] 9. Checkpoint: API
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. M1 rules in the shared engine (D7)

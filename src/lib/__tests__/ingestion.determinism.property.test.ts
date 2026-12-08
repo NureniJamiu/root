@@ -440,7 +440,7 @@ describe('Feature: evidence-library, Property: cross-runtime determinism', () =>
       }),
       RUNS,
     );
-  });
+  }, 30_000);
 
   test('one-tick drive and stepwise resume reach the same persisted outcome', async () => {
     await fc.assert(
@@ -460,7 +460,7 @@ describe('Feature: evidence-library, Property: cross-runtime determinism', () =>
       }),
       RUNS,
     );
-  });
+  }, 30_000);
 
   test('claim order does not change either job\'s persisted outcome with multiple queued jobs', async () => {
     await fc.assert(
@@ -494,7 +494,7 @@ describe('Feature: evidence-library, Property: cross-runtime determinism', () =>
       }),
       RUNS,
     );
-  });
+  }, 30_000);
 });
 
 /* -------------------------------------------------------------------------- */

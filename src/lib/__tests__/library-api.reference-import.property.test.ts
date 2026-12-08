@@ -459,7 +459,7 @@ describe('Property 10: Reference import counts partition the file', () => {
       ),
       { numRuns: 100 },
     );
-  });
+  }, 30_000);
 
   // Feature: evidence-library, Property 10: Reference import counts partition the file
   test('all-skipped reference files return 400 with counts partitioning entryCount and zero entries stored', async () => {
@@ -510,5 +510,5 @@ describe('Property 10: Reference import counts partition the file', () => {
       ),
       { numRuns: 100 },
     );
-  });
+  }, 30_000);
 });

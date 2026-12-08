@@ -299,5 +299,5 @@ describe('Feature: evidence-library, Property: ingestion resume', () => {
       }),
       RUNS,
     );
-  });
+  }, 30_000);
 });

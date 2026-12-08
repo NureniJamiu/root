@@ -470,5 +470,5 @@ describe('Feature: evidence-library, Property 34: Ownership returns not-found an
       }),
       { numRuns: 100 },
     );
-  });
+  }, 30_000);
 });

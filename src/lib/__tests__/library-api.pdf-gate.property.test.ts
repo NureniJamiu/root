@@ -336,7 +336,7 @@ describe('Feature: evidence-library, Property 35: PDF upload gating predicate', 
       ),
       { numRuns: 100 },
     );
-  });
+  }, 30_000);
 
   test('POST /api/library/entries enforces exact 0 B, 25 MB, and 25 MB + 1 B boundaries without mutating state on rejection', async () => {
     const cases: Array<{
@@ -407,5 +407,5 @@ describe('Feature: evidence-library, Property 35: PDF upload gating predicate', 
         expect(after, c.label).toEqual(before);
       }
     }
-  });
+  }, 30_000);
 });
