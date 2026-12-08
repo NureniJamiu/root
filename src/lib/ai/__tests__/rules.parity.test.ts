@@ -42,7 +42,7 @@ describe('server and client rule issues', () => {
         [4, 1],
       ],
     );
-    const [c0, q1, c2, , c4, f5, c6] = c.nodes.map((n) => n.id);
+    const [c0, q1, c2, f3, c4, f5, c6] = c.nodes.map((n) => n.id);
     const client = runRules(c);
     expect(client.map((i) => [i.ruleId, i.nodeIds])).toEqual([
       ['conclusion-unbacked', [c6]],
@@ -50,6 +50,8 @@ describe('server and client rule issues', () => {
       ['conclusion-open-question', [c2, q1]],
       ['conclusion-open-question', [c4, q1]],
       ['finding-dangling', [f5]],
+      ['finding-unsourced', [f3]],
+      ['finding-unsourced', [f5]],
     ]);
     expect(serverIssues(c)).toEqual(asServer(client));
   });

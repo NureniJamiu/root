@@ -324,10 +324,11 @@ describe('/api/ai', () => {
       const res = await call('/review', { body: { projectId: PROJECT } });
       expect(res.status).toBe(200);
       const body = await res.json();
-      // The same rules as the cards: the conclusion has no evidence and the finding is not used.
+      // The same rules as the cards: the conclusion has no evidence and the finding is not used (and unsourced).
       expect(body.issues.map((i: { kind: string; ruleId?: string }) => [i.kind, i.ruleId ?? null])).toEqual([
         ['unsupported', 'conclusion-unbacked'],
         ['gap', 'finding-dangling'],
+        ['gap', 'finding-unsourced'],
         ['gap', null],
       ]);
       expect(body.issues[0].ruleVersion).toBe(2);
@@ -348,10 +349,11 @@ describe('/api/ai', () => {
       expect(kindsAndRules(body.issues)).toEqual([
         ['unsupported', 'conclusion-unbacked'],
         ['gap', 'finding-dangling'],
+        ['gap', 'finding-unsourced'],
         ['gap', null],
         ['gap', null],
       ]);
-      expect(body.issues.slice(2).map((i: { message: string; sources: unknown }) => [i.message, i.sources])).toEqual([
+      expect(body.issues.slice(3).map((i: { message: string; sources: unknown }) => [i.message, i.sources])).toEqual([
         ['Says nothing about naps.', [{ kind: 'idea', ideaId: CONCLUSION }]],
         ['No sample size given.', [{ kind: 'idea', ideaId: IDEA }]],
       ]);
@@ -364,7 +366,7 @@ describe('/api/ai', () => {
       };
       const { call } = await start({ projects: { [PROJECT]: linked }, model: jsonModel({ issues: [] }) });
       const body = await (await call('/review', { body: { projectId: PROJECT } })).json();
-      expect(body.issues).toEqual([]);
+      expect(body.issues.map((i: { ruleId?: string }) => i.ruleId)).toEqual(['finding-unsourced']);
     });
 
     it('makes ideas from text and suggests tidying', async () => {

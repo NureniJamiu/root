@@ -384,7 +384,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Add the seven M1 ids to `RULE_IDS`; add optional `GraphView.library` (`inclusions: Map<entryId, status>`, `entries: Map<entryId, Set<version>>`); export `OBSERVATION_ONLY_RULES = { 'finding-unsourced', 'objective-without-evidence' }`
     - _Requirements: 14.1, 14.9_
 
-  - [ ] 10.2 Create `src/data/rules/evidenceM1.ts` and register the rules in `src/data/rules/index.ts`
+  - [x] 10.2 Create `src/data/rules/evidenceM1.ts` and register the rules in `src/data/rules/index.ts`
     - `evidence-edge-unanchored`, `source-unresolved`, `anchor-unresolved`, `interpretation-underived`, `theme-without-evidence`, `finding-unsourced`, `objective-without-evidence`, each version 1, pure, reading endpoints through `orient()`, one issue per subject; rules needing `library` return nothing when it is absent
     - `extracted-from` counts toward `finding-unsourced` but not `finding-dangling` (adjust `src/data/rules/evidence.ts`); `contradicts` counts for `theme-without-evidence` and stays out of `conclusion-unbacked` and other backing checks
     - _Requirements: 9.14, 10.15, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.8, 14.10, 14.11, 14.15, 14.16_

@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from 'vitest';
 
+import { OBSERVATION_ONLY_RULES } from '../../model/rules';
 import type { Canvas, Edge, Node, NodeType } from '../../types';
 import { issuesByNode, issuesFor, runRules } from '..';
 
@@ -34,7 +35,8 @@ function build(cards: string[], edges: string[]): { c: Canvas; id: (name: string
   return { c: { id: '20000000-0000-4000-8000-000000000000', schemaVersion: 3, title: '', nodes, edges: es, updatedAt: TS }, id };
 }
 
-const kinds = (c: Canvas, id: string): string[] => issuesFor(c, id).map((i) => i.ruleId);
+const badgeIssues = (c: Canvas, id: string) => issuesFor(c, id).filter((i) => !OBSERVATION_ONLY_RULES.has(i.ruleId));
+const kinds = (c: Canvas, id: string): string[] => badgeIssues(c, id).map((i) => i.ruleId);
 
 describe('unbacked conclusions', () => {
   test('a conclusion with no finding is unbacked', () => {
@@ -112,14 +114,14 @@ test('topics and questions get no issues, and results are cached per canvas', ()
 
 test('badges read as they did before the engine', () => {
   const { c, id } = build(['c1', 'q1', 'f1'], ['c1-q1']);
-  const badge = (name: string) => issuesFor(c, id(name)).map((i) => i.label).join(' · ');
+  const badge = (name: string) => badgeIssues(c, id(name)).map((i) => i.label).join(' · ');
   expect(badge('c1')).toBe('No evidence · Open question');
   expect(badge('f1')).toBe('Not used');
-  expect(issuesFor(c, id('c1')).map((i) => i.hint)).toEqual([
+  expect(badgeIssues(c, id('c1')).map((i) => i.hint)).toEqual([
     'No finding supports this conclusion. Connect a finding to it, directly or through a question.',
     'This conclusion depends on a question nothing answers yet. Connect a finding to the question.',
   ]);
-  expect(issuesFor(c, id('f1'))[0]!.hint).toBe(
+  expect(badgeIssues(c, id('f1'))[0]!.hint).toBe(
     'This finding is not connected to any topic, question or conclusion, so nothing in your argument uses it.',
   );
 });

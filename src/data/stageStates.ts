@@ -12,6 +12,7 @@
 import { ENABLED_NODE_TYPE_IDS } from './model/enabled';
 import type { EnabledNodeTypeId } from './model/enabled';
 import { NODE_TYPES } from './model/nodeTypes';
+import { OBSERVATION_ONLY_RULES } from './model/rules';
 import type { Issue } from './model/rules';
 import { STAGE_IDS } from './model/stages';
 import type { StageId } from './model/stages';
@@ -48,7 +49,7 @@ export function stageStates(c: Canvas): readonly StageState[] {
   const cached = cache.get(c);
   if (cached) return cached;
   const typeOf = new Map(c.nodes.map((n) => [n.id, n.type]));
-  const issues = runRules(c);
+  const issues = runRules(c).filter((i) => !OBSERVATION_ONLY_RULES.has(i.ruleId));
   const states = STAGE_IDS.map((stage): StageState => {
     const types = stageTypes(stage);
     const cards = c.nodes.filter((n) => types.has(n.type)).length;

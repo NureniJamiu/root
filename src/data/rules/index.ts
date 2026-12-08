@@ -10,6 +10,15 @@
 import type { GraphView, Issue, Rule } from '../model/rules';
 import type { UUID } from '../types';
 import { conclusionOpenQuestion, conclusionUnbacked, findingDangling } from './evidence';
+import {
+  anchorUnresolved,
+  evidenceEdgeUnanchored,
+  findingUnsourced,
+  interpretationUnderived,
+  objectiveWithoutEvidence,
+  sourceUnresolved,
+  themeWithoutEvidence,
+} from './evidenceM1';
 import { hypothesisWithoutVariable, objectiveOffProblem, objectiveWithoutRq, rqWithoutObjective } from './framing';
 import { relationInvalid } from './relations';
 
@@ -23,6 +32,13 @@ export const RULES: readonly Rule[] = [
   objectiveOffProblem,
   hypothesisWithoutVariable,
   relationInvalid,
+  evidenceEdgeUnanchored,
+  sourceUnresolved,
+  anchorUnresolved,
+  interpretationUnderived,
+  themeWithoutEvidence,
+  findingUnsourced,
+  objectiveWithoutEvidence,
 ];
 
 const NONE: readonly Issue[] = [];

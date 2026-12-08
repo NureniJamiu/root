@@ -9,7 +9,7 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
-import { RELATION_IDS } from '../model';
+import { OBSERVATION_ONLY_RULES, RELATION_IDS } from '../model';
 import { issuesByNode } from '../rules';
 import { CANVAS_SCHEMA_VERSION, canvasSchema, migrateCanvas, migrateLegacyCanvas } from '../schema';
 import type { Canvas, Edge, Node } from '../types';
@@ -123,7 +123,10 @@ describe('evidence issues on migrated canvases equal today’s', () => {
   test('the evidence seed still raises the badges the e2e spec expects', () => {
     const canvas = parse(evidenceSeed);
     const [conclusion, question, finding] = canvas.nodes.map((n) => n.id) as [string, string, string];
-    const kinds = (id: string) => (issuesByNode(canvas).get(id) ?? []).map((i) => i.ruleId);
+    const kinds = (id: string) =>
+      (issuesByNode(canvas).get(id) ?? [])
+        .filter((i) => !OBSERVATION_ONLY_RULES.has(i.ruleId))
+        .map((i) => i.ruleId);
     expect(kinds(conclusion)).toEqual(['conclusion-unbacked', 'conclusion-open-question']);
     expect(kinds(finding)).toEqual(['finding-dangling']);
     expect(kinds(question)).toEqual([]);

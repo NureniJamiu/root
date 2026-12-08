@@ -141,7 +141,7 @@ describe('phase 2 features', () => {
     ]);
     const withConclusion = { ...canvas, nodes: [...canvas.nodes, { id: '00000000-0000-4000-8000-00000000000d', title: 'So sleep matters', body: '', type: 'conclusion' as const }] };
     const graph = { nodes: withConclusion.nodes, edges: canvas.edges.map((e) => ({ ...e, relationType: 'related-to' as const })) };
-    expect(ruleIssues(graph)).toHaveLength(1);
+    expect(ruleIssues(graph).map((i) => i.ruleId)).toEqual(['conclusion-unbacked', 'finding-unsourced']);
   });
 
   it('caps the gap check per rule, so one rule cannot crowd out the others', async () => {
@@ -154,6 +154,7 @@ describe('phase 2 features', () => {
     expect([...counts]).toEqual([
       ['conclusion-unbacked', 8],
       ['finding-dangling', 1],
+      ['finding-unsourced', 1],
     ]);
   });
 
