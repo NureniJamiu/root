@@ -286,7 +286,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Every stage is runtime-agnostic and receives `sql`, `blobs`, `fetch` and clock through parameters
     - _Requirements: 2.8, 2.11, 3.1, 3.2, 3.6, 4.5, 5.1, 5.5, 5.9, 5.10, 6.1, 6.3, 6.4, 7.1, 7.2, 7.3, 7.4, 7.5, 7.8, 7.9, 7.11, 11.3, 18.8, 18.9_
 
-  - [ ] 6.7 Add the runner tick to `src/lib/ingestion.ts`
+  - [x] 6.7 Add the runner tick to `src/lib/ingestion.ts`
     - `runTick({ sql, blobs, fetch, now, owner })`: sweep stalled jobs, claim one job, run exactly one stage not in `stageDone`, persist progress and `stageStartedAt`, release or renew the lease; a thrown stage error records the failed stage and a plain-language reason with no stack trace and keeps completed results
     - _Requirements: 4.1, 4.5, 4.6, 4.8, 4.10_
 

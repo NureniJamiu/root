@@ -2223,6 +2223,20 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       const row = await sql.first<JobRow>(`SELECT ${JOB_COLUMNS} FROM ingestion_job WHERE id = ?`, id);
       return row ? toJob(row) : null;
     },
+
+    /**
+     * The owning `userId` of a job by id, across users, or `null` when the job
+     * is gone. The runner tick needs this because {@link claimJob} returns the
+     * job row without its owner (the runner is cross-user), yet every stage runs
+     * scoped to the owning Researcher.
+     */
+    async jobOwner(id: string): Promise<string | null> {
+      const row = await sql.first<{ userId: string }>(
+        'SELECT userId FROM ingestion_job WHERE id = ?',
+        id,
+      );
+      return row?.userId ?? null;
+    },
   };
 }
 

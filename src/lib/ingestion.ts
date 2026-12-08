@@ -73,9 +73,14 @@ import {
   PdfExtractError,
 } from './pdf-extract';
 import type { ExtractedPage, ExtractPdfOptions, PaperText } from './pdf-extract';
+import {
+  INGESTION_STAGES,
+  nextStage,
+} from './library-store';
 import type {
   IngestionJob,
   IngestionStage,
+  JobStatus,
   LibraryEntry,
   LibraryStore,
   PublicationMetadata,
@@ -714,3 +719,235 @@ export const STAGE_FUNCTIONS: Record<IngestionStage, StageFn> = {
   extracting,
   indexing,
 };
+
+/* -------------------------------------------------------------------------- */
+/* The leased runner tick (decision D1; Requirements 4.1, 4.5, 4.6, 4.8, 4.10) */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The lease length a tick takes on a claimed job, in milliseconds. Long enough
+ * that a single stage (one PDF of ≤ 400 pages, Requirement 5.8) completes inside
+ * it, short enough that a runtime that stopped mid-job frees the job for another
+ * runner within a couple of minutes. The tick renews the lease when it drives a
+ * long stage so the lease is never stolen while the stage is still running
+ * (decision D1); `sweepStalled` still fails a job whose `stageStartedAt` is over
+ * {@link STALL_MS} old.
+ */
+export const LEASE_MS = 2 * 60 * 1000;
+
+/** The owning Researcher and their Plan for a claimed job, as the tick needs them. */
+export interface JobOwner {
+  /** The Researcher who owns the job's entry; every stage runs scoped to this. */
+  readonly userId: string;
+  /** The owner's Plan, which the Library_Limit gate reads (Requirements 1.9, 5.9). */
+  readonly plan: Plan;
+}
+
+/**
+ * How the runner resolves the owning Researcher and their Plan for a claimed
+ * job. `claimJob` returns the job row without an owner (the runner is
+ * cross-user, decision D1), yet every Pipeline_Stage runs scoped to the owner
+ * and the Library_Limit gate reads their Plan. The resolver is injected so the
+ * runner stays decoupled from the AI/billing store: a runtime (task 6.10)
+ * supplies the real lookup (the job's `userId` from the store, the Plan from the
+ * AI store), and a test supplies a fixed one. Returning `null` means the owner
+ * could not be resolved — the tick fails the job rather than run a stage with no
+ * owner.
+ */
+export interface JobOwnerResolver {
+  resolve(job: IngestionJob): Promise<JobOwner | null>;
+}
+
+/**
+ * The default owner resolver: read the job's `userId` from the store and treat
+ * every owner as the Free plan. A runtime that wants the Researcher's real Plan
+ * (so a Pro Library_Limit applies) supplies its own resolver reading the AI
+ * store; this default keeps the runner usable with the store alone.
+ */
+export function storeOwnerResolver(store: LibraryStore): JobOwnerResolver {
+  return {
+    async resolve(job) {
+      const userId = await store.jobOwner(job.id);
+      if (userId === null) return null;
+      return { userId, plan: 'free' };
+    },
+  };
+}
+
+/** What a tick did, for the host loop (the Node interval, the Worker handler). */
+export type TickResult =
+  /** No job was runnable; the tick swept stalled jobs and did nothing else. */
+  | { readonly kind: 'idle'; readonly swept: readonly string[] }
+  /** The tick claimed a job, drove it to a terminal status, and finished it. */
+  | {
+      readonly kind: 'done';
+      readonly jobId: string;
+      /** The last stage that ran (where a failure happened, or the final stage). */
+      readonly stage: IngestionStage;
+      readonly status: Extract<JobStatus, 'succeeded' | 'failed'>;
+      readonly reason?: string;
+      readonly swept: readonly string[];
+    };
+
+/** What {@link runTick} needs beyond the stage dependencies. */
+export interface RunTickOptions {
+  /** The runner instance id, written as the lease owner on the claimed job. */
+  readonly owner: string;
+  /** The lease length in milliseconds; defaults to {@link LEASE_MS}. */
+  readonly leaseMs?: number;
+  /** How to resolve a job's owner and Plan; defaults to {@link storeOwnerResolver}. */
+  readonly ownerResolver?: JobOwnerResolver;
+}
+
+/**
+ * Run one runner tick (decision D1, Requirements 4.1, 4.5, 4.6, 4.8, 4.10).
+ *
+ * A tick is the single unit the host loops call — a Node `setInterval` and a
+ * Workers `scheduled`/queue handler (task 6.10) both call this and act on the
+ * {@link TickResult}. It is safe to call repeatedly and concurrently: the
+ * store's compare-and-set {@link LibraryStore.claimJob} guarantees two runners
+ * never both hold the same job, so two overlapping ticks never drive one job
+ * twice (the runner that loses the claim finds nothing runnable and returns
+ * `idle`). A tick:
+ *
+ *  1. **Sweeps stalled jobs** first (`store.sweepStalled(now)`), failing any job
+ *     stuck past {@link STALL_MS} or with an expired lease with reason
+ *     "interrupted" (Requirement 4.10), keeping completed-stage results.
+ *  2. **Claims the next runnable job** atomically (`store.claimJob`). The claim
+ *     takes a time-boxed lease so no other runner can take the same job. When
+ *     none is runnable the tick returns `idle` (with whatever it swept).
+ *  3. **Drives the claimed job stage by stage to a terminal status**, resuming
+ *     from `nextStage(stageDone)` and renewing the lease between stages so a
+ *     long run is never stolen (decision D1). Each {@link StageResult} becomes a
+ *     job-row transition on the store:
+ *       - `advance` → `completeStage`; loop on to the new `nextStage`. When
+ *         `nextStage` becomes `null` (the last stage is done) → `completeJob`.
+ *       - `succeed` → mark every remaining stage done and `completeJob` (the
+ *         metadata-only early finish).
+ *       - `drop` → the incoming entry was folded into an existing one; mark the
+ *         remaining stages done and `completeJob` so the duplicate job leaves a
+ *         terminal `succeeded` row rather than lingering as runnable (the entry
+ *         is left for the attach flow, task 8.6).
+ *       - a thrown {@link StageError} → `failJob(stage, reason)` and the tick
+ *         stops with `done/failed`; a stage failure fails **that job only** and
+ *         the tick never throws (Requirement 4.5). An unexpected
+ *         (non-{@link StageError}) throw is caught the same way with a
+ *         plain-language reason, never escaping the tick.
+ *
+ * Resuming from the persisted `stageDone` (never re-running a completed stage)
+ * is why the runner resumes a claimed or retried job deterministically
+ * (Property 36) and reaches the same stage sequence on either runtime given
+ * deterministic deps (Property 37): the only state driving the next stage is the
+ * persisted `stageDone`. A tick drives the whole pipeline because the store's
+ * claim only re-takes a job whose lease expired, so a single owner holds its
+ * job for the run and the host loop simply calls `runTick` again to pick up the
+ * next queued job.
+ */
+export async function runTick(deps: StageDeps, options: RunTickOptions): Promise<TickResult> {
+  const { owner } = options;
+  const leaseMs = options.leaseMs ?? LEASE_MS;
+  const resolver = options.ownerResolver ?? storeOwnerResolver(deps.store);
+
+  // 1. Sweep stalled / crashed jobs before claiming (Requirement 4.10).
+  const swept = await deps.store.sweepStalled(deps.clock.now());
+
+  // 2. Claim the next runnable job atomically (compare-and-set lease).
+  const claimed = await deps.store.claimJob(owner, deps.clock.now(), leaseMs);
+  if (!claimed) return { kind: 'idle', swept };
+
+  // Resolve the owning Researcher and their Plan once; a job with no resolvable
+  // owner cannot run a stage, so fail it rather than guess.
+  const firstStage = nextStage(claimed.stageDone) ?? INGESTION_STAGES[INGESTION_STAGES.length - 1]!;
+  const resolved = await resolver.resolve(claimed);
+  if (!resolved) {
+    const reason = 'The owner of this job could not be resolved.';
+    await deps.store.failJob(claimed.id, owner, firstStage, reason, deps.clock.now());
+    return terminal(claimed.id, firstStage, 'failed', reason, swept);
+  }
+
+  // 3. Drive the job stage by stage to a terminal status.
+  let job = claimed;
+  let lastStage = firstStage;
+  for (;;) {
+    const stage = nextStage(job.stageDone);
+    if (stage === null) {
+      // Every stage is done; finish the job.
+      await deps.store.completeJob(job.id, owner, deps.clock.now());
+      return terminal(job.id, lastStage, 'succeeded', undefined, swept);
+    }
+    lastStage = stage;
+
+    const input: StageInput = {
+      job,
+      userId: resolved.userId,
+      context: { owner, plan: resolved.plan },
+    };
+
+    let result: StageResult;
+    try {
+      result = await STAGE_FUNCTIONS[stage](deps, input);
+    } catch (err) {
+      const reason = err instanceof StageError ? err.reason : reasonFromUnknown(err);
+      await deps.store.failJob(job.id, owner, stage, reason, deps.clock.now());
+      return terminal(job.id, stage, 'failed', reason, swept);
+    }
+
+    // Renew the lease after the (possibly long) stage so the next stage's writes
+    // and the loop are never racing an expired lease (decision D1).
+    await deps.store.renewLease(job.id, owner, deps.clock.now(), leaseMs);
+
+    if (result.outcome === 'advance') {
+      const advanced = await deps.store.completeStage(job.id, owner, stage, deps.clock.now());
+      if (!advanced) {
+        // The lease was lost (swept or re-claimed); stop without double-running.
+        return terminal(job.id, stage, 'failed', 'interrupted', swept);
+      }
+      job = advanced;
+      continue;
+    }
+
+    // `succeed` and `drop` both finish the job: mark every remaining stage done
+    // so `stageDone` is complete, then complete the job.
+    await markRemainingDone(deps, job, owner, stage, deps.clock.now());
+    await deps.store.completeJob(job.id, owner, deps.clock.now());
+    return terminal(job.id, stage, 'succeeded', result.reason, swept);
+  }
+}
+
+/** Build a terminal {@link TickResult}, omitting `reason` when there is none. */
+function terminal(
+  jobId: string,
+  stage: IngestionStage,
+  status: Extract<JobStatus, 'succeeded' | 'failed'>,
+  reason: string | undefined,
+  swept: readonly string[],
+): TickResult {
+  return reason === undefined
+    ? { kind: 'done', jobId, stage, status, swept }
+    : { kind: 'done', jobId, stage, status, reason, swept };
+}
+
+/**
+ * Complete every stage from the current one through the end of the pipeline, so
+ * a `succeed`/`drop` outcome leaves `stageDone` holding all stages before the
+ * job is marked `succeeded`. Each `completeStage` is the store's own
+ * owner-checked, lease-respecting write.
+ */
+async function markRemainingDone(
+  deps: StageDeps,
+  job: IngestionJob,
+  owner: string,
+  from: IngestionStage,
+  now: string,
+): Promise<void> {
+  const start = INGESTION_STAGES.indexOf(from);
+  for (let i = start; i < INGESTION_STAGES.length; i += 1) {
+    await deps.store.completeStage(job.id, owner, INGESTION_STAGES[i]!, now);
+  }
+}
+
+/** A plain-language reason for an unexpected throw (no stack trace, Requirement 4.5). */
+function reasonFromUnknown(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  return 'This step could not be completed.';
+}
