@@ -526,12 +526,18 @@ function EvidenceBadge({ nodeId }: { readonly nodeId: UUID }): JSX.Element | nul
       .map((i) => i.hint)
       .join('\n'),
   );
+  const ruleIds = useCanvasStore((s) =>
+    badgeIssuesFor(graphWithLibrary(s.canvas, library), nodeId)
+      .map((i) => i.ruleId)
+      .join(','),
+  );
   if (label === '') return null;
   return (
     <span
       className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-[2px] font-mono text-[9px] leading-[12px] tracking-[0.04em] bg-danger-soft text-danger border border-dashed border-danger/40 select-none whitespace-nowrap"
       title={hint}
       data-testid="node-evidence-badge"
+      data-rule-ids={ruleIds}
     >
       <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
         <path d="M12 9v4" />

@@ -558,7 +558,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
 - [x] 15. Checkpoint: UI
   - Run `npm run test:run`, `npm run typecheck` and `npm run lint`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 16. Exit check (Requirement 20)
+- [x] 16. Exit check (Requirement 20)
   - [x] 16.1 Add server-side e2e mocks and fixtures
     - An `E2E_MOCKS=1` switch in `server.ts` (set in `playwright.config.ts`, like `DEV_MAILBOX`) that injects a fixed Scholarly_Registry `fetch` and a fixed `buildModel`, so no real external request is made
     - Fixtures in `e2e/fixtures/`: a 2-page PDF with a text layer whose DOI the registry mock verifies, and a 1-reference BibTeX file whose full text the mock reports as not accessible
@@ -568,19 +568,19 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Add `e2e/fixtures/v2-canvas.json` and generate `e2e/fixtures/v2-canvas.baseline.json` (node ids, connector ids, card badge rule ids) by running the M0 engine at commit `39e8fec` in a `git worktree`, so the baseline predates M1
     - _Requirements: 20.11_
 
-  - [ ] 16.3 Write `e2e/evidence-library.spec.ts`
+  - [x] 16.3 Write `e2e/evidence-library.spec.ts`
     - Upload from inside a project → processing → full-text and verified; findings with highlighted anchors; accept one finding and place entry and finding; Theme_Card with an unanchored `supports` connector shows `evidence-edge-unanchored`, then anchoring via passage selection clears it; BibTeX import yields 1 metadata-only entry; reload keeps everything; a second project includes the entry from the Library_View with 1 `accepted` inclusion
     - _Requirements: 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 20.8, 20.9_
 
-  - [ ] 16.4 Write the v2 fixture e2e check
+  - [x] 16.4 Write the v2 fixture e2e check
     - Open the v2 fixture on the M1 build; assert the baseline node ids, connector ids and card badge rule ids, and no `finding-unsourced` or `objective-without-evidence` badge
     - _Requirements: 19.8, 20.11_
 
-  - [ ] 16.5 Run the exit-check spec in CI with the existing suites
+  - [x] 16.5 Run the exit-check spec in CI with the existing suites
     - Update `.github/workflows/ci.yml` if needed so unit tests, existing e2e specs and the exit-check spec run in the same CI job
     - _Requirements: 20.10_
 
-- [ ] 17. Final checkpoint
+- [-] 17. Final checkpoint
   - Run `npm run test:run`, `npm run typecheck` and `npm run e2e`. Ensure all tests pass, ask the user if questions arise.
 
 ## Notes
