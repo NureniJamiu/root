@@ -170,7 +170,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Cut title, container, DOI and each author to 500 characters, keep the first 30 authors, omit a URL over 2,000 characters or with a non-http(s) scheme; never mutate the input
     - _Requirements: 9.11, 9.12_
 
-  - [ ] 4.10 Write property test for the Source_Card citation record
+  - [x] 4.10 Write property test for the Source_Card citation record
     - **Property 13: Source_Card citation record respects limits and kind**
     - **Validates: Requirements 9.11, 9.12**
 
@@ -180,16 +180,16 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Enforce 5 MB (5,242,880 bytes) and 2,000-entry limits as typed errors
     - _Requirements: 8.1, 8.2, 8.4, 8.8, 8.9_
 
-  - [ ] 4.12 Write property test for BibTeX round-trip
+  - [x] 4.12 Write property test for BibTeX round-trip
     - **Property 8: BibTeX print→parse round-trip**
     - Generate Publication_Metadata within field limits, including braces, accents and special characters
     - **Validates: Requirements 8.5**
 
-  - [ ] 4.13 Write property test for RIS round-trip
+  - [x] 4.13 Write property test for RIS round-trip
     - **Property 9: RIS print→parse round-trip**
     - **Validates: Requirements 8.6**
 
-  - [ ] 4.14 Write unit tests for Reference_Parser specifics
+  - [x] 4.14 Write unit tests for Reference_Parser specifics
     - LaTeX accents (`{\"o}`, `\'e`), nested braces, an entry with no title and one with a syntax error reported with position, line and reason, over-limit files rejected
     - _Requirements: 8.1, 8.2, 8.8, 8.9_
 
@@ -198,7 +198,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Create `src/lib/pdf-extract.ts` with pure `buildPaperText(pages)`: blocks (heading, paragraph, quote, item) with 1-based page, joined by exactly one `\n`, `start` = running length, `end = start + text.length`; pages with zero non-whitespace characters marked `extractable: false`; pages after 400 dropped with total page count recorded
     - _Requirements: 5.4, 5.6, 5.7, 5.8_
 
-  - [ ] 4.16 Write property test for the Paper_Text offset invariant
+  - [x] 4.16 Write property test for the Paper_Text offset invariant
     - **Property 2: Paper_Text offset invariant**
     - Generate synthetic page run/line sequences, including blank pages and Unicode; assert `0 ≤ start < end ≤ length`, ascending non-overlapping blocks, and `fullText.slice(start, end) === block.text`
     - **Validates: Requirements 5.7, 5.4**

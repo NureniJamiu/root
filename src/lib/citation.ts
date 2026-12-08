@@ -53,7 +53,14 @@ function initials(given: string): string {
   return given
     .split(/\s+/)
     .filter(Boolean)
-    .map((part) => part.split('-').map((p) => `${p[0]!.toUpperCase()}.`).join('-'))
+    .map((part) =>
+      part
+        .split('-')
+        .filter(Boolean)
+        .map((p) => `${p[0]!.toUpperCase()}.`)
+        .join('-'),
+    )
+    .filter(Boolean)
     .join(' ');
 }
 

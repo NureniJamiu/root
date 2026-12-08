@@ -11,6 +11,10 @@
     "4.6 Write property test for registry fill": {
       "status": "passed",
       "lastRunTimestamp": 1796693261788
+    },
+    "4.16 Write property test for the Paper_Text offset invariant": {
+      "status": "passed",
+      "lastRunTimestamp": 1796693766348
     }
   },
   "executionHistory": {
@@ -580,6 +584,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686659591
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693542194
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693954830
       }
     ],
     "4.11 Create `src/lib/reference-io.ts` with the BibTeX and RIS Reference_Parser and Reference_Printer": [
@@ -604,6 +618,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686659876
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693541813
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693955775
       }
     ],
     "4.13 Write property test for RIS round-trip": [
@@ -611,6 +635,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686660023
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693540163
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693956948
       }
     ],
     "4.14 Write unit tests for Reference_Parser specifics": [
@@ -618,6 +652,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686660154
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693539347
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693958130
       }
     ],
     "4.15 Factor the pure grouping core and add the Paper_Text builder": [
@@ -642,6 +686,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686660474
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693537881
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693958749
       }
     ],
     "4.17 Write unit tests for blank and oversized documents": [
