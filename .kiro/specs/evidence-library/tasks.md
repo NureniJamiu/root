@@ -420,7 +420,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Generate canvases below version 3; assert equal issue sets before and after migration and no `finding-unsourced` or `objective-without-evidence` issue in the badge output
     - **Validates: Requirements 19.8**
 
-- [-] 11. Checkpoint: rules
+- [x] 11. Checkpoint: rules
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 12. AI features: `ai.extract`, `ai.discover`, `ai.observe` (D8)
@@ -428,7 +428,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `extractOutputSchema` (per-dimension `state?`, `reason?` ≤300 chars, `items?` with text, Item_Kind, Confidence, variable role, `derivesFrom`, anchor `{ version, page, start, end, quote }`), `discoverOutputSchema` (work refs + reason ≤500 chars naming cards used), `observeOutputSchema` (observation text, cited anchors, optional theme cards and connectors)
     - _Requirements: 11.1, 11.5, 15.2, 17.5_
 
-  - [ ] 12.2 Create the extractor output validator in `src/lib/ai/extract-validate.ts`
+  - [x] 12.2 Create the extractor output validator in `src/lib/ai/extract-validate.ts`
     - Discard items whose anchor names a version other than the entry's highest or fails `resolveAnchor`; discard `interpretation` items naming no stored, non-rejected, non-discarded `stated` item; discard duplicates of existing items (text + version + page + offsets); ignore a proposed `absent`/`not-extractable`/`not-applicable` state for a Dimension that already holds items or was set by the Researcher
     - _Requirements: 11.6, 11.7, 11.13, 11.17, 12.9, 12.10_
 
