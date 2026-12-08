@@ -423,7 +423,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
 - [x] 11. Checkpoint: rules
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 12. AI features: `ai.extract`, `ai.discover`, `ai.observe` (D8)
+- [x] 12. AI features: `ai.extract`, `ai.discover`, `ai.observe` (D8)
   - [x] 12.1 Add request and output schemas to `src/lib/ai/contracts.ts`
     - `extractOutputSchema` (per-dimension `state?`, `reason?` ≤300 chars, `items?` with text, Item_Kind, Confidence, variable role, `derivesFrom`, anchor `{ version, page, start, end, quote }`), `discoverOutputSchema` (work refs + reason ≤500 chars naming cards used), `observeOutputSchema` (observation text, cited anchors, optional theme cards and connectors)
     - _Requirements: 11.1, 11.5, 15.2, 17.5_
@@ -474,19 +474,19 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `cleanSuggestions`/`keptRelation`: keep the M0 drop and `related-to` downgrade; also drop proposed Source_Cards without an accepted inclusion and Evidence_Relations whose anchor is not in the project index
     - _Requirements: 18.3, 18.4, 18.5, 18.6, 18.7, 18.10_
 
-  - [ ] 12.12 Write property test for AI answer citations
+  - [x] 12.12 Write property test for AI answer citations
     - **Property 28: AI answer citations resolve or are dropped**
     - **Validates: Requirements 18.3, 18.4**
 
-  - [ ] 12.13 Write unit tests for the proposal cleaner gate
+  - [x] 12.13 Write unit tests for the proposal cleaner gate
     - A disallowed `supports` pair downgrades to `related-to`; a Source_Card for a candidate inclusion is dropped; an Evidence_Relation with an unindexed anchor is dropped
     - _Requirements: 18.7, 18.10_
 
-- [ ] 13. Checkpoint: AI features
+- [-] 13. Checkpoint: AI features
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 14. UI
-  - [ ] 14.1 Create the Library_View screen in `src/library/LibraryView.tsx` and add it to the app navigation
+  - [x] 14.1 Create the Library_View screen in `src/library/LibraryView.tsx` and add it to the app navigation
     - Entry list with Origin, Content_State labels ("Reference only, no text" plus attach action), job status, stage, creation time to the minute in local time, failure stage and reason, Source_Quality, and each inclusion's project, status and relevance
     - Poll entries and jobs every ~3 s while any shown job is `queued`/`running`; update rows in place without moving focus, selection or panels; never block the canvas or documents
     - _Requirements: 4.2, 4.3, 4.4, 4.5, 4.7, 4.9, 6.2, 6.6, 15.8, 16.5_

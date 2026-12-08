@@ -37,12 +37,13 @@ export interface AppHeaderProps {
   readonly readerSlot?: ReactNode;
 }
 
-export type ViewMode = 'canvas' | 'split' | 'write';
+export type ViewMode = 'canvas' | 'split' | 'write' | 'library';
 
 const VIEW_MODES: ReadonlyArray<{ mode: ViewMode; label: string; hint: string }> = [
   { mode: 'canvas', label: 'Canvas', hint: 'Canvas only (Alt+1)' },
   { mode: 'split', label: 'Split', hint: 'Canvas and document side by side (Alt+2)' },
   { mode: 'write', label: 'Write', hint: 'Document only (Alt+3)' },
+  { mode: 'library', label: 'Library', hint: 'Evidence Library (Alt+4)' },
 ];
 
 const GUIDE_ITEMS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
@@ -55,7 +56,7 @@ const GUIDE_ITEMS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
   { keys: ['N'], label: 'Add an idea in the middle of the view' },
   { keys: ['Ctrl/⌘', 'Z'], label: 'Undo the last change' },
   { keys: ['Ctrl/⌘', 'Shift', 'Z'], label: 'Redo' },
-  { keys: ['Alt', '1 2 3'], label: 'Canvas, split or write view' },
+  { keys: ['Alt', '1 2 3 4'], label: 'Canvas, split, write or library view' },
 ];
 
 export function AppHeader({
@@ -220,7 +221,7 @@ export function AppHeader({
           </div>
         )}
 
-        {onSelectTypeFilter && viewMode !== 'write' && (
+        {onSelectTypeFilter && viewMode !== 'write' && viewMode !== 'library' && (
           <label className="relative flex items-center gap-2" data-testid="type-filter">
             <span className="relative inline-flex items-center">
               <span

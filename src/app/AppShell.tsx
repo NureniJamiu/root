@@ -82,6 +82,7 @@ import { useOptionalAuth } from '../auth';
 import { billingActions, takeBillingReturn } from '../billing';
 
 import { SourceReader } from '../layout/SourceReader';
+import { LibraryView } from '../library';
 import { Button } from '../ui/Button';
 
 import { DocumentPane } from './DocumentPane';
@@ -159,7 +160,7 @@ const DOC_WIDTH_KEY = 'root-ui:doc-width';
 function readViewMode(): ViewMode {
   try {
     const stored = localStorage.getItem(VIEW_MODE_KEY);
-    return stored === 'split' || stored === 'write' ? stored : 'canvas';
+    return stored === 'split' || stored === 'write' || stored === 'library' ? stored : 'canvas';
   } catch {
     return 'canvas';
   }
@@ -278,7 +279,7 @@ export function AppShell(): JSX.Element {
   /** Make sure the document column is on screen. */
   const showDocuments = useCallback(() => {
     setViewModeState((mode) => {
-      const next = mode === 'canvas' ? 'split' : mode;
+      const next = mode === 'canvas' || mode === 'library' ? 'split' : mode;
       try {
         localStorage.setItem(VIEW_MODE_KEY, next);
       } catch {
@@ -293,7 +294,7 @@ export function AppShell(): JSX.Element {
       if (!useCanvasStore.getState().canvas.nodes.some((n) => n.id === id)) return;
       revealOnCanvas(id);
       canvasActions.select(id);
-      setViewModeState((mode) => (mode === 'write' ? 'split' : mode));
+      setViewModeState((mode) => (mode === 'write' ? 'split' : mode === 'library' ? 'canvas' : mode));
       setTimeout(() => canvasControlsRef.current?.focusNode(id), 60);
     },
     [],
@@ -678,11 +679,16 @@ export function AppShell(): JSX.Element {
 
   const isReady = activeProjectId !== '';
 
-  // Alt+1/2/3 switch between canvas, split and write, from anywhere but a form field.
+  // Alt+1/2/3/4 switch between canvas, split, write and library, from anywhere but a form field.
   useEffect(() => {
     function handleViewKey(e: KeyboardEvent) {
       if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
-      const mode = ({ Digit1: 'canvas', Digit2: 'split', Digit3: 'write' } as const)[e.code as 'Digit1'];
+      const mode = ({
+        Digit1: 'canvas',
+        Digit2: 'split',
+        Digit3: 'write',
+        Digit4: 'library',
+      } as const)[e.code as 'Digit1'];
       if (!mode) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
@@ -696,6 +702,7 @@ export function AppShell(): JSX.Element {
   // Global shortcuts: N adds an idea; Ctrl/Cmd+Z undoes, Shift+Z / Y redoes.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (viewMode === 'library') return;
       const target = e.target as HTMLElement | null;
       if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
         return;
@@ -721,7 +728,7 @@ export function AppShell(): JSX.Element {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleAddIdea, isReady]);
+  }, [handleAddIdea, isReady, viewMode]);
 
   // The canvas changes width with the view: keep the selected idea (or everything) in sight.
   const firstViewRef = useRef(true);
@@ -730,7 +737,7 @@ export function AppShell(): JSX.Element {
       firstViewRef.current = false;
       return undefined;
     }
-    if (viewMode === 'write') return undefined;
+    if (viewMode === 'write' || viewMode === 'library') return undefined;
     const timer = setTimeout(() => {
       const id = useCanvasStore.getState().selection.nodeId;
       if (id) canvasControlsRef.current?.focusNode(id);
@@ -739,8 +746,9 @@ export function AppShell(): JSX.Element {
     return () => clearTimeout(timer);
   }, [viewMode]);
 
-  const showCanvas = viewMode !== 'write';
-  const showDocs = viewMode !== 'canvas';
+  const showLibrary = viewMode === 'library';
+  const showCanvas = viewMode === 'canvas' || viewMode === 'split';
+  const showDocs = viewMode === 'split' || viewMode === 'write';
   const selectedIdea = selectedNodeId ? canvas.nodes.find((n) => n.id === selectedNodeId) ?? null : null;
 
   return (
@@ -838,7 +846,16 @@ export function AppShell(): JSX.Element {
           />
 
           <div ref={workRef} className="flex-1 min-h-0 w-full flex overflow-hidden relative">
-            {/* Center: Canvas Viewport (kept mounted in write view so it keeps its state) */}
+            {/* Evidence Library screen (never unmounts canvas so work is preserved) */}
+            {showLibrary && (
+              <LibraryView
+                projects={projects}
+                activeProjectId={activeProjectId || null}
+                onClose={() => setViewMode('canvas')}
+              />
+            )}
+
+            {/* Center: Canvas Viewport (kept mounted in write/library views so it keeps its state) */}
             <div
               className={`flex-1 min-w-0 h-full relative overflow-hidden ${showCanvas ? '' : 'hidden'}`}
               aria-hidden={!showCanvas}
