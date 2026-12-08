@@ -15,6 +15,10 @@
     "4.16 Write property test for the Paper_Text offset invariant": {
       "status": "passed",
       "lastRunTimestamp": 1796693766348
+    },
+    "4.19 Write property test for the anchor resolution invariant": {
+      "status": "passed",
+      "lastRunTimestamp": 1796694363779
     }
   },
   "executionHistory": {
@@ -703,6 +707,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686660609
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694116110
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694452942
       }
     ],
     "4.18 Add `resolveAnchor(paperText, anchor)` to `src/data/anchor.ts`": [
@@ -727,6 +741,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686660894
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694115208
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694453874
       }
     ],
     "4.20 Create `src/lib/evidence-record.ts` with the Evidence_Record schema and pure helpers": [
@@ -751,6 +775,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686661246
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694114501
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694454763
       }
     ],
     "4.22 Write property test for Evidence_Record dimension completeness": [
@@ -758,6 +792,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686661485
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694112880
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796694455747
       }
     ],
     "4.23 Add Evidence_Record and review methods to `library-store.ts`": [

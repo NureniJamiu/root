@@ -203,7 +203,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Generate synthetic page run/line sequences, including blank pages and Unicode; assert `0 ≤ start < end ≤ length`, ascending non-overlapping blocks, and `fullText.slice(start, end) === block.text`
     - **Validates: Requirements 5.7, 5.4**
 
-  - [ ] 4.17 Write unit tests for blank and oversized documents
+  - [x] 4.17 Write unit tests for blank and oversized documents
     - A blank page is marked not extractable and later pages still processed; a 401-page input yields pages 1–400 and records the total and the cut
     - _Requirements: 5.6, 5.8_
 
@@ -211,7 +211,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Accept only when `start ≥ 0`, `start < end`, `end ≤ length`, `fullText.slice(start, end) === quote`, and `page` equals the page of the block containing `start`; return a typed reason on failure for the "passage does not match the paper text" message
     - _Requirements: 10.5, 10.6_
 
-  - [ ] 4.19 Write property test for the anchor resolution invariant
+  - [x] 4.19 Write property test for the anchor resolution invariant
     - **Property 5: Anchor resolution invariant**
     - Generate Paper_Text versions plus valid anchors and anchors corrupted in offset, quote or page; assert acceptance if and only if every condition holds
     - **Validates: Requirements 10.5, 10.6**
@@ -222,11 +222,11 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `canSetDimensionState(state, items)`; `metadataOnlyRecord(record)` setting the ten non-`publication` Dimensions to `not-extractable` with no items; `pendingRecord()`
     - _Requirements: 6.3, 10.3, 11.1, 11.2, 11.14, 11.16, 12.12_
 
-  - [ ] 4.21 Write property test for Evidence_Record round-trip
+  - [x] 4.21 Write property test for Evidence_Record round-trip
     - **Property 16: Evidence_Record serialize→parse round-trip**
     - **Validates: Requirements 11.14**
 
-  - [ ] 4.22 Write property test for Evidence_Record dimension completeness
+  - [x] 4.22 Write property test for Evidence_Record dimension completeness
     - **Property 17: Evidence_Record dimension completeness**
     - Generate records with omitted, duplicated, extra or state-less dimensions; assert storage if and only if exactly the eleven ids each appear once with a state, and that a rejected write leaves the stored record unchanged
     - **Validates: Requirements 11.1, 11.2**
