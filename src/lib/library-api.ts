@@ -217,6 +217,8 @@ export interface EntrySummary extends LibraryEntry {
   jobStage: IngestionJob['stage'] | null;
   /** Ids of other Library_Entries flagged as suspected duplicates of this entry (Requirement 3.4). */
   suspectedDuplicateIds: string[];
+  /** Stored Paper_Text version numbers for client-side `anchor-unresolved` checks (Requirement 14.12). */
+  readonly paperTextVersions?: readonly number[];
 }
 
 /** Response for an inclusion write, carrying any started job or indexing error. */
@@ -276,10 +278,11 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
   router.get('/entries', async (_req, res) => {
     try {
       const userId = res.locals.userId as string;
-      const [entries, jobs, duplicatePairs] = await Promise.all([
+      const [entries, jobs, duplicatePairs, graph] = await Promise.all([
         store.list(userId),
         store.listJobs(userId),
         store.suspectedDuplicates(userId),
+        store.graphView(userId, ''),
       ]);
       // listJobs is newest first, so the first job seen for an entry is its most recent.
       const latest = new Map<string, IngestionJob>();
@@ -301,6 +304,7 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
           jobStatus: job?.status ?? null,
           jobStage: job?.stage ?? null,
           suspectedDuplicateIds: dupMap.get(entry.id) ?? [],
+          paperTextVersions: [...(graph.entries.get(entry.id) ?? [])].sort((a, b) => a - b),
         };
       });
       return res.json(summaries);
@@ -332,6 +336,73 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
       });
     } catch (error) {
       return sendLibraryError(res, error, 'Failed to fetch library entry');
+    }
+  });
+
+  /**
+   * `GET /api/library/entries/:id/original`: serve the stored Original_File
+   * bytes with its recorded media type, or the identical 404 body when missing,
+   * foreign, or absent (Requirements 1.3–1.4, 5.3, 5.11).
+   */
+  router.get('/entries/:id/original', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const original = await store.readOriginal(userId, req.params.id);
+      if (!original) return notFound(res);
+      res.setHeader('Content-Type', original.mime);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.status(200).send(Buffer.from(original.bytes));
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to fetch original file');
+    }
+  });
+
+  /**
+   * `GET /api/library/entries/:id/text?version=`: serve a specific Paper_Text
+   * version (or the latest when `version` is omitted), or the identical 404
+   * body when missing, foreign, or not available (Requirements 1.3–1.4, 5.11,
+   * 10.7–10.8).
+   */
+  router.get('/entries/:id/text', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const rawVersion = req.query.version;
+      let paperText;
+      if (rawVersion !== undefined && rawVersion !== '') {
+        if (typeof rawVersion !== 'string' || !/^[1-9]\d*$/.test(rawVersion)) {
+          return res.status(400).json({ error: 'Invalid Paper_Text version.', code: 'invalid' });
+        }
+        paperText = await store.getPaperText(userId, req.params.id, Number(rawVersion));
+      } else {
+        paperText = await store.getLatestPaperText(userId, req.params.id);
+      }
+      if (!paperText) return notFound(res);
+      return res.status(200).json(paperText);
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to fetch paper text');
+    }
+  });
+
+  /**
+   * `DELETE /api/library/entries/:id`: hard-delete an owned Library_Entry and
+   * its dependent rows and blobs, returning the identical 404 body when missing
+   * or foreign (Requirements 1.3–1.4, 1.7–1.8, 1.13).
+   */
+  router.delete('/entries/:id', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entryId = req.params.id;
+      const inclusions = opts.index ? await store.projectsIncluding(userId, entryId) : [];
+      const deleted = await store.deleteEntry(userId, entryId);
+      if (!deleted) return notFound(res);
+      if (opts.index && inclusions.length > 0) {
+        await Promise.allSettled(
+          inclusions.map((inc) => opts.index!.syncLibraryEntry(userId, inc.projectId, entryId, [], null)),
+        );
+      }
+      return res.status(200).json({ deleted: true, id: entryId });
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to delete library entry');
     }
   });
 

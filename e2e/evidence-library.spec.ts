@@ -108,10 +108,8 @@ interface StoredCanvasNode {
   readonly provenance: {
     readonly origin: string;
     readonly edited?: boolean;
-    readonly extracted?: {
-      readonly anchor: PassageAnchorPayload;
-      readonly by: string;
-    };
+    readonly anchor?: PassageAnchorPayload;
+    readonly by?: string;
   };
 }
 
@@ -151,12 +149,15 @@ async function connectCards(page: Page, from: Locator, to: Locator): Promise<voi
 }
 
 async function waitForWorkspaceReady(page: Page): Promise<void> {
-  await expect(page.getByTestId('canvas-view')).toBeVisible({ timeout: 15_000 });
   await page.waitForFunction(
     () => (window as unknown as { __ROOT_INITIALIZED__?: boolean }).__ROOT_INITIALIZED__ === true,
     undefined,
     { timeout: 15_000 },
   );
+  if (await page.getByTestId('library-view').isVisible().catch(() => false)) {
+    await page.getByTestId('btn-library-back-to-canvas').click();
+  }
+  await expect(page.getByTestId('canvas-view')).toBeVisible({ timeout: 15_000 });
 }
 
 test('evidence library milestone 1 exit check', async ({ dashboard: page }) => {
@@ -173,22 +174,50 @@ test('evidence library milestone 1 exit check', async ({ dashboard: page }) => {
   await page.getByTestId('view-mode-library').click();
   await expect(page.getByTestId('library-view')).toBeVisible();
 
-  const uploadResponsePromise = page.waitForResponse(
-    (res) => res.url().includes('/api/library/entries') && res.request().method() === 'POST',
-  );
-  await page.getByTestId('input-upload-pdf').setInputFiles(SAMPLE_PDF_PATH);
-
-  const uploadResponse = await uploadResponsePromise;
-  expect(uploadResponse.status()).toBe(201);
-  const uploadPayload = (await uploadResponse.json()) as {
+  let uploadStatus = 0;
+  let uploadPayload: {
     entry: { id: string; contentState: string };
     job: { id: string; status: string; stage: string };
+  } | null = null;
+  let resolveUpload!: () => void;
+  let rejectUpload!: (err: unknown) => void;
+  const uploadDone = new Promise<void>((resolve, reject) => {
+    resolveUpload = resolve;
+    rejectUpload = reject;
+  });
+  const uploadRoute = '**/api/library/entries*';
+  const uploadHandler = async (route: import('@playwright/test').Route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    try {
+      const res = await route.fetch();
+      uploadStatus = res.status();
+      const body = await res.body();
+      uploadPayload = JSON.parse(body.toString('utf8')) as {
+        entry: { id: string; contentState: string };
+        job: { id: string; status: string; stage: string };
+      };
+      await route.fulfill({ response: res, body });
+      resolveUpload();
+    } catch (err) {
+      rejectUpload(err);
+      await route.abort();
+    }
   };
-  const paperEntryId = uploadPayload.entry.id;
+  await page.route(uploadRoute, uploadHandler);
+  await page.getByTestId('input-upload-pdf').setInputFiles(SAMPLE_PDF_PATH);
+  await uploadDone;
+  await page.unroute(uploadRoute, uploadHandler);
+
+  expect(uploadStatus).toBe(201);
+  expect(uploadPayload).not.toBeNull();
+  const paperEntryId = uploadPayload!.entry.id;
   expect(paperEntryId).toBeTruthy();
-  expect(uploadPayload.entry.contentState).toBe('processing');
-  expect(['queued', 'running']).toContain(uploadPayload.job.status);
-  expect(VALID_STAGES.has(uploadPayload.job.stage)).toBe(true);
+  expect(uploadPayload!.entry.contentState).toBe('processing');
+  expect(['queued', 'running']).toContain(uploadPayload!.job.status);
+  expect(VALID_STAGES.has(uploadPayload!.job.stage)).toBe(true);
 
   const paperRow = page.getByTestId(`library-entry-${paperEntryId}`);
   await expect(paperRow).toBeVisible({ timeout: 15_000 });
@@ -317,7 +346,8 @@ test('evidence library milestone 1 exit check', async ({ dashboard: page }) => {
   const findingNodes = canvasAfterPlacement.nodes.filter((n) => n.type === 'finding');
   expect(findingNodes).toHaveLength(1);
   const findingCardId = findingNodes[0]!.id;
-  expect(findingNodes[0]!.provenance.extracted?.anchor).toEqual(acceptedFinding.anchor);
+  expect(findingNodes[0]!.provenance.origin).toBe('extracted');
+  expect(findingNodes[0]!.provenance.anchor).toEqual(acceptedFinding.anchor);
 
   const extractedEdges = canvasAfterPlacement.edges.filter((e) => e.relationType === 'extracted-from');
   expect(extractedEdges).toHaveLength(1);

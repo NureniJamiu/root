@@ -580,7 +580,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Update `.github/workflows/ci.yml` if needed so unit tests, existing e2e specs and the exit-check spec run in the same CI job
     - _Requirements: 20.10_
 
-- [-] 17. Final checkpoint
+- [x] 17. Final checkpoint
   - Run `npm run test:run`, `npm run typecheck` and `npm run e2e`. Ensure all tests pass, ask the user if questions arise.
 
 ## Notes

@@ -52,6 +52,9 @@ if (IS_PRODUCTION && !process.env.BETTER_AUTH_SECRET) {
 
 // The database and blob storage the API and the ingestion runner share, so a
 // job the API queues is the job the runner (below) picks up (same `Sql`).
+// On Node, `projects` and `documents` keep images in their own SQLite tables
+// (so `blobs` is omitted from `createApp`), while `createLibraryStore` inside
+// `createApp` automatically falls back to `sqliteBlobStore(sql)`.
 const sql = sqliteSql(db);
 const blobs = sqliteBlobStore(sql);
 
@@ -65,7 +68,6 @@ const e2eBuildModel = e2eMocks ? createE2eBuildModel() : undefined;
 const app = await createApp({
   sql,
   auth: createAuth({ database: db, appUrl: process.env.VITE_APP_URL ?? 'http://localhost:5173' }),
-  blobs,
   aiLimiter: createRateLimiter(10, 60_000),
   env: effectiveEnv,
   ...(e2eRegistryFetch ? { registryFetch: e2eRegistryFetch } : {}),
