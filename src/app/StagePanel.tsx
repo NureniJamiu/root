@@ -10,6 +10,7 @@ import { useState } from 'react';
 
 import { STAGE_IDS, STAGES, stageStates, useCanvasStore } from '../data';
 import type { NodeType, StageId, UUID } from '../data';
+import { useLibraryStore } from '../library';
 import { nextSteps } from './nextSteps';
 import type { NextStepAction } from './nextSteps';
 
@@ -40,9 +41,10 @@ const MONO = 'font-mono text-[10px] uppercase tracking-[0.08em]';
 
 export function StagePanel({ focus, onFocus, onAdd, onShow, onWrite, onRerunIntake }: StagePanelProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
+  const library = useLibraryStore((s) => s.libraryGraphView);
   const [open, setOpen] = useState(true);
-  const states = stageStates(canvas);
-  const steps = nextSteps(canvas, focus);
+  const states = stageStates(canvas, library);
+  const steps = nextSteps(canvas, focus, library);
 
   const run = (action: NextStepAction): void => {
     if (action.kind === 'add') onAdd(action.type);

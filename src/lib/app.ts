@@ -19,17 +19,21 @@ import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
+import type { DocumentStore } from './document-store';
 import { createLibraryRouter, createProjectInclusionsRouter } from './library-api';
 import { createLibraryStore } from './library-store';
+import type { LibraryStore } from './library-store';
 import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
 import { devMailboxEnabled, lastMailTo } from './mailer';
 import { createProjectStore, ProjectError } from './project-store';
+import type { ProjectStore } from './project-store';
 import type { Sql } from './sql';
 import { createRateLimiter, createSqlAiStore } from './ai/ai-store';
 import type { RateLimiter } from './ai/ai-store';
 import { deriveKeyFromSecret } from './ai/keys';
 import { isPlan } from './ai/plans';
 import { toPromptCanvas } from './ai/project-content';
+import type { LoadedProject } from './ai/project-content';
 import { readAiEnv } from './ai/providers';
 import { createAiRouter } from './ai/routes';
 import { readResearchEnv, searchProvidersFor } from './ai/web-search';
@@ -55,6 +59,39 @@ export interface AppDeps {
    * `ctx.waitUntil(runTick(...))`. Defaults to a no-op when omitted.
    */
   readonly scheduleTick?: () => void;
+}
+
+export interface ProjectLoaderStores {
+  readonly projects: Pick<ProjectStore, 'get'>;
+  readonly documents: Pick<DocumentStore, 'list' | 'get'>;
+  readonly library: Pick<LibraryStore, 'graphView'>;
+}
+
+/**
+ * Load a saved project for AI features (`ai.ask`, `ai.review`): its prompt
+ * canvas, documents, and full `GraphView` with the user+project's
+ * `LibraryGraphView` attached so the server gap check runs the same rules on
+ * the same inputs as the client (M1 plan D7, Requirement 14.12).
+ */
+export async function loadProject(
+  stores: ProjectLoaderStores,
+  userId: string,
+  projectId: string,
+): Promise<LoadedProject | null> {
+  const project = await stores.projects.get(userId, projectId);
+  if (!project) return null;
+  const [summaries, libraryView] = await Promise.all([
+    stores.documents.list(userId, projectId),
+    stores.library.graphView(userId, projectId),
+  ]);
+  const docs = await Promise.all(summaries.map((summary) => stores.documents.get(userId, projectId, summary.id)));
+  return {
+    title: project.title,
+    canvas: toPromptCanvas(project.canvas),
+    // The gap check's rules read the whole canvas plus the project's library state, as the cards do.
+    graph: { ...project.canvas, library: libraryView },
+    documents: docs.flatMap((doc) => (doc ? [{ id: doc.id, title: doc.title, content: doc.content }] : [])),
+  };
 }
 
 export async function createApp({
@@ -321,20 +358,8 @@ export async function createApp({
       index: searchIndex,
       // Research this question: Wikipedia and OpenAlex (free), plus the web with a Tavily key.
       research: searchProvidersFor(readResearchEnv(env)),
-      // Ask and the gap check read the saved project: canvas and documents, never images.
-      loadProject: async (userId, projectId) => {
-        const project = await projects.get(userId, projectId);
-        if (!project) return null;
-        const summaries = await documents.list(userId, projectId);
-        const docs = await Promise.all(summaries.map((summary) => documents.get(userId, projectId, summary.id)));
-        return {
-          title: project.title,
-          canvas: toPromptCanvas(project.canvas),
-          // The gap check's rules read the whole canvas, as the cards do.
-          graph: project.canvas,
-          documents: docs.flatMap((doc) => (doc ? [{ id: doc.id, title: doc.title, content: doc.content }] : [])),
-        };
-      },
+      // Ask and the gap check read the saved project: canvas, documents and library state, never images.
+      loadProject: (userId, projectId) => loadProject({ projects, documents, library }, userId, projectId),
     }),
   );
 

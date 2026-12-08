@@ -26,6 +26,7 @@ import { resolveAnchor } from '../data/anchor';
 import type { PassageAnchor } from '../data/anchor';
 import { markEdited } from '../data/model/provenance';
 import type { Provenance } from '../data/model/provenance';
+import type { LibraryGraphView } from '../data/model/rules';
 import { blobKeys } from './blob-store';
 import type { BlobStore } from './blob-store';
 import type { Plan } from './ai/plans';
@@ -1460,6 +1461,45 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
      */
     inclusionRemovalStatements(userId: string, projectId: string): SqlStatement[] {
       return [stmt('DELETE FROM project_inclusion WHERE projectId = ? AND userId = ?', projectId, userId)];
+    },
+
+    /**
+     * The minimal library view the shared rule engine needs for a project
+     * (M1 plan D7, Requirements 14.1, 14.12): the project's Project_Inclusions
+     * keyed by entry id, and the Researcher's existing Library_Entries mapped
+     * to the Paper_Text version numbers each holds (empty set when an entry
+     * has no Paper_Text yet). User-scoped so foreign entries and inclusions
+     * are never visible.
+     */
+    async graphView(userId: string, projectId: string): Promise<LibraryGraphView> {
+      const [entryRows, inclusionRows] = await Promise.all([
+        sql.all<{ entryId: string; version: number | null }>(
+          `SELECT e.id AS entryId, pt.version AS version
+             FROM library_entry e
+             LEFT JOIN paper_text pt ON pt.entryId = e.id
+            WHERE e.userId = ?`,
+          userId,
+        ),
+        sql.all<{ entryId: string; status: InclusionStatus }>(
+          'SELECT entryId, status FROM project_inclusion WHERE projectId = ? AND userId = ?',
+          projectId,
+          userId,
+        ),
+      ]);
+      const entries = new Map<string, Set<number>>();
+      for (const row of entryRows) {
+        let versions = entries.get(row.entryId);
+        if (!versions) {
+          versions = new Set<number>();
+          entries.set(row.entryId, versions);
+        }
+        if (row.version !== null) versions.add(row.version);
+      }
+      const inclusions = new Map<string, InclusionStatus>();
+      for (const row of inclusionRows) {
+        inclusions.set(row.entryId, row.status);
+      }
+      return { inclusions, entries };
     },
 
     /* -- Entry hard delete -------------------------------------------------- */

@@ -389,29 +389,29 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `extracted-from` counts toward `finding-unsourced` but not `finding-dangling` (adjust `src/data/rules/evidence.ts`); `contradicts` counts for `theme-without-evidence` and stays out of `conclusion-unbacked` and other backing checks
     - _Requirements: 9.14, 10.15, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.8, 14.10, 14.11, 14.15, 14.16_
 
-  - [ ] 10.3 Write property test for rule-engine parity
+  - [x] 10.3 Write property test for rule-engine parity
     - **Property 24: Rule-engine parity across callers**
     - Generate GraphViews with the `library` field; run the engine through the client badge path and the server gap-check path; assert equal issue sets matched on `ruleId`, `ruleVersion`, `nodeIds` and `edgeIds`
     - **Validates: Requirements 14.12**
 
-  - [ ] 10.4 Write property test for M0 canvases
+  - [x] 10.4 Write property test for M0 canvases
     - **Property 25: M0 canvases raise no M1 badges and the same M0 issues**
     - **Validates: Requirements 14.13**
 
-  - [ ] 10.5 Write property test for one issue per subject and clearing
+  - [x] 10.5 Write property test for one issue per subject and clearing
     - **Property 26: One issue per rule per subject, cleared when fixed**
     - **Validates: Requirements 14.16**
 
-  - [ ] 10.6 Write unit tests for each M1 rule
+  - [x] 10.6 Write unit tests for each M1 rule
     - One firing and one non-firing example per rule, including a Source→Theme connector drawn in either direction and a deleted entry/version for `anchor-unresolved`
     - _Requirements: 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.8, 14.10, 14.11, 14.15_
 
-  - [ ] 10.7 Wire `graph.library` on the client
+  - [x] 10.7 Wire `graph.library` on the client
     - Create `src/library/api.ts` and `src/library/useLibraryStore.ts` (zustand) holding entries, job status, Content_State, and the current project's inclusions and entry→versions map
     - Build `graph.library` from that store in the existing `runRules`/`issuesByNode` cache; card and connector badge code filters `OBSERVATION_ONLY_RULES`; recompute when an inclusion status changes or an entry is deleted
     - _Requirements: 14.9, 14.12, 14.13, 14.17_
 
-  - [ ] 10.8 Wire `graph.library` on the server
+  - [x] 10.8 Wire `graph.library` on the server
     - Extend `loadProject` in `src/lib/app.ts` to attach the same `library` map read from the Library_Store for the user and project before the gap check
     - _Requirements: 14.12_
 

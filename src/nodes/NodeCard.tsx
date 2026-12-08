@@ -27,16 +27,18 @@ import { Handle, Position as RFPosition } from 'reactflow';
 import type { NodeProps } from 'reactflow';
 
 import {
+  badgeIssuesFor,
   formatNodeLabel,
+  graphWithLibrary,
   hasHiddenChildren,
   hiddenDescendantCount,
-  issuesFor,
   nodeOrdinal,
   nodeTypeLabel,
   useCanvasStore,
   useDocLinksStore,
 } from '../data';
 import type { Node, Side, UUID } from '../data';
+import { useLibraryStore } from '../library';
 
 import { CollapseBadge } from './CollapseBadge';
 import { HoverToolbar } from './HoverToolbar';
@@ -312,8 +314,17 @@ function TypeBadge({ type }: { readonly type: Node['type'] }): JSX.Element {
  * Selects strings, so the card re-renders only when its own issues change.
  */
 function EvidenceBadge({ nodeId }: { readonly nodeId: UUID }): JSX.Element | null {
-  const label = useCanvasStore((s) => issuesFor(s.canvas, nodeId).map((i) => i.label).join(' · '));
-  const hint = useCanvasStore((s) => issuesFor(s.canvas, nodeId).map((i) => i.hint).join('\n'));
+  const library = useLibraryStore((s) => s.libraryGraphView);
+  const label = useCanvasStore((s) =>
+    badgeIssuesFor(graphWithLibrary(s.canvas, library), nodeId)
+      .map((i) => i.label)
+      .join(' · '),
+  );
+  const hint = useCanvasStore((s) =>
+    badgeIssuesFor(graphWithLibrary(s.canvas, library), nodeId)
+      .map((i) => i.hint)
+      .join('\n'),
+  );
   if (label === '') return null;
   return (
     <span

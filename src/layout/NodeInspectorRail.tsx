@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import {
   allowedRelations,
+  badgeIssuesByEdge,
+  badgeIssuesByNode,
   canvasActions,
+  graphWithLibrary,
   isRelationAllowed,
-  issuesByNode,
   nodeLabel,
   nodeOrdinals,
   nodeTypeLabel,
@@ -12,6 +14,7 @@ import {
   useDocLinksStore,
 } from '../data';
 import type { Edge, Issue, Node, RelationType, RuleId, Side, Source, UUID } from '../data';
+import { useLibraryStore } from '../library';
 import type { DragState } from '../canvas';
 import type { SaveStatus } from '../lib/save-queue';
 import { formatReference } from '../lib/citation';
@@ -317,6 +320,10 @@ const ISSUE_GROUPS: readonly { readonly ruleId: RuleId; readonly slug: string; r
   { ruleId: 'objective-off-problem', slug: 'objective-off-problem', title: 'Objectives not tied to the problem' },
   { ruleId: 'hypothesis-without-variable', slug: 'hypothesis-without-variable', title: 'Hypotheses with no variables' },
   { ruleId: 'relation-invalid', slug: 'relation-invalid', title: "Cards with connectors that don't fit" },
+  { ruleId: 'source-unresolved', slug: 'source-unresolved', title: 'Sources not included in this project' },
+  { ruleId: 'anchor-unresolved', slug: 'anchor-unresolved', title: 'Cards with unavailable passages' },
+  { ruleId: 'interpretation-underived', slug: 'interpretation-underived', title: 'Interpretations with no backing finding' },
+  { ruleId: 'theme-without-evidence', slug: 'theme-without-evidence', title: 'Themes with no supporting evidence' },
 ];
 
 /** Types some check looks at; the overview shows once the canvas holds one of them. */
@@ -326,6 +333,9 @@ const CHECKED_TYPES: ReadonlySet<string> = new Set([
   'research-question',
   'objective',
   'hypothesis',
+  'source',
+  'theme',
+  'interpretation',
 ]);
 
 /** Types only the problem-framing checks look at. */
@@ -401,18 +411,20 @@ export function NodeInspectorRail({
   onReadSource,
 }: NodeInspectorRailProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
+  const library = useLibraryStore((s) => s.libraryGraphView);
   const selectionId = useCanvasStore((s) => s.selection.nodeId);
   const selectedEdgeId = useCanvasStore((s) => s.selection.edgeId);
 
-  // Indexes built once per canvas change, not once per lookup.
-  const { byId, ordinals, issues } = useMemo(
-    () => ({
+  // Indexes built once per canvas/library change, not once per lookup.
+  const { byId, ordinals, issues, edgeIssues } = useMemo(() => {
+    const graph = graphWithLibrary(canvas, library);
+    return {
       byId: new Map(canvas.nodes.map((n) => [n.id, n])),
       ordinals: nodeOrdinals(canvas),
-      issues: issuesByNode(canvas),
-    }),
-    [canvas],
-  );
+      issues: badgeIssuesByNode(graph),
+      edgeIssues: badgeIssuesByEdge(graph),
+    };
+  }, [canvas, library]);
 
   const selectedNode: Node | undefined = selectionId ? byId.get(selectionId) : undefined;
   const citingDocs = useDocLinksStore((st) => (selectionId ? st.byIdea[selectionId] : undefined));
@@ -657,7 +669,12 @@ export function NodeInspectorRail({
 
           </>
         ) : selectedEdge ? (
-          <ConnectorPanel edge={selectedEdge} byId={byId} labelOf={labelOf} nameOf={nameOf} />
+          <>
+            <ConnectorPanel edge={selectedEdge} byId={byId} labelOf={labelOf} nameOf={nameOf} />
+            {(edgeIssues.get(selectedEdge.id)?.length ?? 0) > 0 && (
+              <EvidenceSection issues={edgeIssues.get(selectedEdge.id) ?? []} byId={byId} labelOf={labelOf} />
+            )}
+          </>
         ) : (
           /* Empty Selection State */
           <div className="flex flex-col items-center text-center pt-8 pb-4">

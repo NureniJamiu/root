@@ -6,7 +6,7 @@
  * addition to the same panel. Pure.
  */
 import { stageStates } from '../data';
-import type { Canvas, NodeType, RuleId, StageId, UUID } from '../data';
+import type { Canvas, LibraryGraphView, NodeType, RuleId, StageId, UUID } from '../data';
 
 export type NextStepAction =
   | { readonly kind: 'add'; readonly type: NodeType; readonly label: string }
@@ -95,8 +95,8 @@ const LATER: Partial<Record<StageId, NextStep>> = {
  * The steps for `focus`, or for the whole project when `focus` is null
  * (issues only: starters belong to a stage).
  */
-export function nextSteps(c: Canvas, focus: StageId | null): NextStep[] {
-  const states = stageStates(c);
+export function nextSteps(c: Canvas, focus: StageId | null, library?: LibraryGraphView): NextStep[] {
+  const states = stageStates(c, library);
   const issues = focus === null ? states.flatMap((s) => s.issues) : (states.find((s) => s.stage === focus)?.issues ?? []);
   const steps: NextStep[] = [];
 

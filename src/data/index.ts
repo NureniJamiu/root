@@ -133,7 +133,19 @@ export {
 
 export { cleanSource, sameSource } from './source';
 
-export { RULES, issuesByNode, issuesFor, runRules } from './rules';
+export {
+  RULES,
+  badgeIssuesByEdge,
+  badgeIssuesByNode,
+  badgeIssuesFor,
+  badgeIssuesForEdge,
+  graphWithLibrary,
+  issuesByEdge,
+  issuesByNode,
+  issuesFor,
+  issuesForEdge,
+  runRules,
+} from './rules';
 
 export { parseCanvas, serializeCanvas } from './serialize';
 export type { ParseCanvasResult } from './serialize';
