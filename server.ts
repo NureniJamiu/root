@@ -19,10 +19,18 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApp } from './src/lib/app';
 import { createAuth } from './src/lib/auth';
+import { sqliteBlobStore } from './src/lib/blob-store';
 import { db } from './src/lib/db';
 import { sqliteSql } from './src/lib/sql';
-import { createRateLimiter } from './src/lib/ai/ai-store';
+import { createRateLimiter, createSqlAiStore } from './src/lib/ai/ai-store';
 import { readAiEnv } from './src/lib/ai/providers';
+import {
+  aiPlanOwnerResolver,
+  ingestionDeps,
+  ingestionLoopEnabled,
+  startIngestionLoop,
+} from './src/lib/ingestion-runner';
+import { createLibraryStore } from './src/lib/library-store';
 
 const PORT = Number(process.env.PORT ?? process.env.AUTH_SERVER_PORT ?? 3001);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -35,12 +43,38 @@ if (IS_PRODUCTION && !process.env.BETTER_AUTH_SECRET) {
   process.exit(1);
 }
 
+// The database and blob storage the API and the ingestion runner share, so a
+// job the API queues is the job the runner (below) picks up (same `Sql`).
+const sql = sqliteSql(db);
+const blobs = sqliteBlobStore(sql);
+
 const app = await createApp({
-  sql: sqliteSql(db),
+  sql,
   auth: createAuth({ database: db, appUrl: process.env.VITE_APP_URL ?? 'http://localhost:5173' }),
+  blobs,
   aiLimiter: createRateLimiter(10, 60_000),
   env: process.env,
 });
+
+/* -------------------------------------------------------------------------- */
+/* Background ingestion runner (decision D1; Requirement 4.1)                 */
+/* -------------------------------------------------------------------------- */
+
+// On Node the runner is an in-process interval loop that ticks the leased
+// pipeline. Off under the test runner and when INGESTION_RUNNER=off, so tests,
+// dev and a dedicated-runner deployment never start it (see ingestion-runner.ts).
+if (ingestionLoopEnabled(process.env)) {
+  const store = createLibraryStore(sql, blobs);
+  const loop = startIngestionLoop(ingestionDeps({ sql, blobs, env: process.env }), {
+    // A real Plan per owner, so a Pro Researcher's Library_Limit applies.
+    ownerResolver: aiPlanOwnerResolver(store, createSqlAiStore(sql)),
+    onError: (error) => console.error('ingestion tick failed', error),
+  });
+  const stop = () => loop.stop();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  console.log(`  Ingestion:   runner on (owner ${loop.owner.slice(0, 8)}…)`);
+}
 
 /* -------------------------------------------------------------------------- */
 /* The built app (production)                                                 */

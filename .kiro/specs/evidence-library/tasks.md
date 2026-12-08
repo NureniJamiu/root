@@ -290,17 +290,17 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `runTick({ sql, blobs, fetch, now, owner })`: sweep stalled jobs, claim one job, run exactly one stage not in `stageDone`, persist progress and `stageStartedAt`, release or renew the lease; a thrown stage error records the failed stage and a plain-language reason with no stack trace and keeps completed results
     - _Requirements: 4.1, 4.5, 4.6, 4.8, 4.10_
 
-  - [ ] 6.8 Write property test for ingestion resume
+  - [x] 6.8 Write property test for ingestion resume
     - **Property 36: Ingestion resume preserves completed stages**
     - Generate jobs failing at random stages; retry; assert no completed stage re-runs and the Original_File and Paper_Text versions are unchanged
     - **Validates: Requirements 4.6, 4.10**
 
-  - [ ] 6.9 Write property test for cross-runtime determinism
+  - [x] 6.9 Write property test for cross-runtime determinism
     - **Property 37: Pipeline is deterministic across runtimes**
     - Run the same generated inputs through `sqliteSql` and the D1-shaped fake in `src/lib/__tests__/memory-sql.ts`/`d1.test.ts` with `memoryBlobStore`; assert identical stage sequences, job status and Content_State
     - **Validates: Requirements 4.8, 1.11**
 
-  - [ ] 6.10 Wire the runner into both runtimes
+  - [x] 6.10 Wire the runner into both runtimes
     - `server.ts`: an in-process `setInterval` calling `runTick`
     - `src/worker.ts`: a `scheduled` handler running ticks until no job is claimable or the time budget ends; add a one-minute Cron Trigger to `wrangler.jsonc`
     - `src/lib/app.ts`: accept a `scheduleTick` option (Workers: `ctx.waitUntil(runTick(...))`; Node: no-op, the interval picks the job up) used by Entry_Point routes
