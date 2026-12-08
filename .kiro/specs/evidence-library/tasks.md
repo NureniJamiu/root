@@ -354,12 +354,12 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - With a `projectId`, inclusions get Origin `import`
     - _Requirements: 2.8, 2.9, 2.13, 3.3, 8.3, 8.7, 8.9, 8.10, 8.11_
 
-  - [ ] 8.8 Write property test for import counts
+  - [x] 8.8 Write property test for import counts
     - **Property 10: Reference import counts partition the file**
     - Generate Reference_Files mixing new, duplicate-DOI (within the file and against the library) and unreadable entries; assert added + matched + skipped equals the entry count
     - **Validates: Requirements 8.3**
 
-  - [ ] 8.9 Add `GET /api/library/search`
+  - [x] 8.9 Add `GET /api/library/search`
     - Query of 1 to 300 characters; at most 25 results with title, authors, year, container and open-access flag; empty-result and registry-unavailable responses
     - _Requirements: 2.6, 2.12_
 

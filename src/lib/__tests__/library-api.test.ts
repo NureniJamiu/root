@@ -5,10 +5,19 @@ import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { memoryBlobStore } from '../blob-store';
-import { createLibraryRouter } from '../library-api';
-import type { LibraryRouterOptions, ReferenceImportResult } from '../library-api';
+import {
+  createLibraryRouter,
+  SEARCH_EMPTY_MESSAGE,
+  SEARCH_QUERY_MAX_LENGTH,
+} from '../library-api';
+import type {
+  LibraryRouterOptions,
+  LibrarySearchResponse,
+  ReferenceImportResult,
+} from '../library-api';
 import { createLibraryStore, LIBRARY_LIMITS } from '../library-store';
 import { parseReferences, REFERENCE_MAX_BYTES, REFERENCE_MAX_ENTRIES } from '../reference-io';
+import { LOOKUP_TIMEOUT_MS, SEARCH_RESULT_LIMIT } from '../scholarly-registry';
 import type { ScholarlyRegistry } from '../scholarly-registry';
 import { memorySql } from './memory-sql';
 
@@ -1150,5 +1159,172 @@ describe('/api/library/reference-export', () => {
     expect(missingRes.status).toBe(404);
     expect(foreignRes.status).toBe(404);
     expect(await missingRes.json()).toEqual(await foreignRes.json());
+  });
+});
+
+describe('GET /api/library/search (Library_Search)', () => {
+  function mockRegistry(searchImpl: ScholarlyRegistry['search']): ScholarlyRegistry {
+    return {
+      lookupByDoi: vi.fn(async () => ({ outcome: 'not-found' as const })),
+      lookupByTitle: vi.fn(async () => ({ outcome: 'not-found' as const })),
+      search: vi.fn(searchImpl),
+    };
+  }
+
+  it('rejects unauthenticated requests with 401', async () => {
+    const { call } = await start();
+    expect((await call('/search?q=climate', { user: null })).status).toBe(401);
+  });
+
+  it('rejects missing, empty, whitespace-only, and >300-character queries with 400', async () => {
+    const registry = mockRegistry(async () => ({ outcome: 'not-found' }));
+    const { call } = await start({ registry });
+
+    for (const path of [
+      '/search',
+      '/search?q=',
+      '/search?q=%20%20%20',
+      `/search?q=${'a'.repeat(SEARCH_QUERY_MAX_LENGTH + 1)}`,
+    ]) {
+      const res = await call(path);
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error: string; code: string };
+      expect(body.code).toBe('invalid');
+      expect(body.error).toContain('1');
+      expect(body.error).toContain(String(SEARCH_QUERY_MAX_LENGTH));
+    }
+    expect(registry.search).not.toHaveBeenCalled();
+  });
+
+  it('accepts boundary queries of 1 and 300 characters (trimmed) and passes the 15s timeout', async () => {
+    const registry = mockRegistry(async () => ({
+      outcome: 'found',
+      record: {
+        title: 'Quantum Networks',
+        authors: ['Ada Lovelace', 'Grace Hopper'],
+        year: 2024,
+        date: '2024-05-01',
+        container: 'Journal of Computing',
+        doi: '10.1000/qn.1',
+        url: 'https://doi.org/10.1000/qn.1',
+        volume: '12',
+        issue: '3',
+        pages: '10-25',
+        kind: 'article',
+        openAccess: true,
+      },
+    }));
+    const { call } = await start({ registry });
+
+    const oneChar = await call('/search?q=%20x%20');
+    expect(oneChar.status).toBe(200);
+    const oneBody = (await oneChar.json()) as LibrarySearchResponse;
+    expect(oneBody).toEqual({
+      query: 'x',
+      empty: false,
+      results: [
+        {
+          title: 'Quantum Networks',
+          authors: ['Ada Lovelace', 'Grace Hopper'],
+          year: 2024,
+          date: '2024-05-01',
+          container: 'Journal of Computing',
+          doi: '10.1000/qn.1',
+          url: 'https://doi.org/10.1000/qn.1',
+          volume: '12',
+          issue: '3',
+          pages: '10-25',
+          kind: 'article',
+          openAccess: true,
+        },
+      ],
+    });
+    expect(registry.search).toHaveBeenCalledWith('x', {
+      timeoutMs: LOOKUP_TIMEOUT_MS,
+      attempts: 1,
+    });
+
+    const maxQuery = 'q'.repeat(SEARCH_QUERY_MAX_LENGTH);
+    const maxRes = await call(`/search?q=%20${maxQuery}%20`);
+    expect(maxRes.status).toBe(200);
+    const maxBody = (await maxRes.json()) as LibrarySearchResponse;
+    expect(maxBody.query).toBe(maxQuery);
+    expect(maxBody.results).toHaveLength(1);
+  });
+
+  it('caps results at 25 and normalises missing optional fields', async () => {
+    const candidates = Array.from({ length: 30 }, (_, i) => ({
+      title: `Work ${i + 1}`,
+      ...(i % 2 === 0
+        ? { authors: [`Author ${i + 1}`], year: 2020 + (i % 5), container: 'Nature', openAccess: true }
+        : {}),
+    }));
+    const registry = mockRegistry(async () => ({
+      outcome: 'ambiguous',
+      candidates,
+    }));
+    const { call } = await start({ registry });
+
+    const res = await call('/search?q=ecology');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as LibrarySearchResponse;
+    expect(body.empty).toBe(false);
+    expect(body.results).toHaveLength(SEARCH_RESULT_LIMIT);
+    expect(body.results[0]).toEqual({
+      title: 'Work 1',
+      authors: ['Author 1'],
+      year: 2020,
+      container: 'Nature',
+      openAccess: true,
+    });
+    expect(body.results[1]).toEqual({
+      title: 'Work 2',
+      authors: [],
+      year: null,
+      container: null,
+      openAccess: false,
+    });
+    expect(body.results[24]!.title).toBe('Work 25');
+  });
+
+  it('returns 200 with empty flag and message when no works match', async () => {
+    const registry = mockRegistry(async () => ({ outcome: 'not-found' }));
+    const { call } = await start({ registry });
+
+    const res = await call('/search?q=zzzxxyy-no-match');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as LibrarySearchResponse;
+    expect(body).toEqual({
+      query: 'zzzxxyy-no-match',
+      results: [],
+      empty: true,
+      message: SEARCH_EMPTY_MESSAGE,
+    });
+  });
+
+  it('returns 503 with registry-unavailable message when registry is missing or unreachable', async () => {
+    const { store: storeNoReg, call: callNoReg } = await start();
+    const resNoReg = await callNoReg('/search?q=networks');
+    expect(resNoReg.status).toBe(503);
+    const bodyNoReg = (await resNoReg.json()) as { error: string; code: string };
+    expect(bodyNoReg.code).toBe('registry-unavailable');
+    expect(bodyNoReg.error.toLowerCase()).toContain('unavailable');
+    expect(bodyNoReg.error.toLowerCase()).toContain('try again');
+    expect(await storeNoReg.list('user-1')).toHaveLength(0);
+    expect(await storeNoReg.listJobs('user-1')).toHaveLength(0);
+
+    const unreachable = mockRegistry(async () => ({
+      outcome: 'unreachable',
+      reason: 'The scholarly registry did not respond in time.',
+    }));
+    const { store, call } = await start({ registry: unreachable });
+    const res = await call('/search?q=networks');
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { error: string; code: string };
+    expect(body.code).toBe('registry-unavailable');
+    expect(body.error.toLowerCase()).toContain('unavailable');
+    expect(body.error.toLowerCase()).toContain('try again');
+    expect(await store.list('user-1')).toHaveLength(0);
+    expect(await store.listJobs('user-1')).toHaveLength(0);
   });
 });

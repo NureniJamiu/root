@@ -52,7 +52,12 @@ import {
   ReferenceLimitError,
 } from './reference-io';
 import type { ReferenceFormat, SkippedEntry } from './reference-io';
-import { LOOKUP_TIMEOUT_MS, VERIFY_ATTEMPTS, VERIFY_TIMEOUT_MS } from './scholarly-registry';
+import {
+  LOOKUP_TIMEOUT_MS,
+  SEARCH_RESULT_LIMIT,
+  VERIFY_ATTEMPTS,
+  VERIFY_TIMEOUT_MS,
+} from './scholarly-registry';
 import type { RegistryRecord, ScholarlyRegistry } from './scholarly-registry';
 
 /** Maximum accepted PDF / URL response size: 25 MB (Requirements 2.1, 2.2, 2.4). */
@@ -73,6 +78,36 @@ export const URL_MAX_LENGTH = 2048;
 
 /** Total timeout for fetching a URL Entry_Point (Requirements 2.4, 2.5). */
 export const URL_FETCH_TIMEOUT_MS = 30_000;
+
+/** Maximum accepted length for a Library_Search query (Requirement 2.6). */
+export const SEARCH_QUERY_MAX_LENGTH = 300;
+
+/** Message shown when a Library_Search matches no works (Requirement 2.6). */
+export const SEARCH_EMPTY_MESSAGE = 'No works matched your search.';
+
+/** One Library_Search result returned by `GET /api/library/search` (Requirement 2.6). */
+export interface LibrarySearchResult {
+  readonly title: string;
+  readonly authors: string[];
+  readonly year: number | null;
+  readonly container: string | null;
+  readonly openAccess: boolean;
+  readonly doi?: string;
+  readonly url?: string;
+  readonly date?: string;
+  readonly volume?: string;
+  readonly issue?: string;
+  readonly pages?: string;
+  readonly kind?: string;
+}
+
+/** Response envelope for `GET /api/library/search` (Requirements 2.6, 2.12). */
+export interface LibrarySearchResponse {
+  readonly query: string;
+  readonly results: LibrarySearchResult[];
+  readonly empty: boolean;
+  readonly message?: string;
+}
 
 const MAX_URL_REDIRECTS = 5;
 
@@ -1099,6 +1134,75 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
     }
   });
 
+  /* ------------------------------------------------------------------------ */
+  /* Library_Search over the Scholarly_Registry (task 8.9)                    */
+  /* ------------------------------------------------------------------------ */
+
+  // Search the Scholarly_Registry for matching works (Requirements 2.6, 2.12).
+  // Accepts a trimmed query of 1 to 300 characters, returns at most 25 results
+  // with title, authors, year, container, open-access flag, and any citation
+  // fields carried by the registry record. Returns 200 with `empty: true` and
+  // a no-match message when nothing matches, and 503 when the registry is
+  // unavailable or does not respond within 15 seconds.
+  router.get('/search', async (req, res) => {
+    try {
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q : '';
+      const trimmed = rawQuery.trim();
+      if (trimmed.length < 1 || trimmed.length > SEARCH_QUERY_MAX_LENGTH) {
+        return res.status(400).json({
+          error: `Search query must be between 1 and ${SEARCH_QUERY_MAX_LENGTH} characters.`,
+          code: 'invalid',
+        });
+      }
+
+      if (!opts.registry) {
+        return res.status(503).json({
+          error: 'The scholarly registry is unavailable right now. Please try again later.',
+          code: 'registry-unavailable',
+        });
+      }
+
+      const lookup = await opts.registry.search(trimmed, {
+        timeoutMs: LOOKUP_TIMEOUT_MS,
+        attempts: 1,
+      });
+
+      if (lookup.outcome === 'unreachable') {
+        return res.status(503).json({
+          error: 'The scholarly registry is unavailable right now. Please try again later.',
+          code: 'registry-unavailable',
+        });
+      }
+
+      const records: RegistryRecord[] =
+        lookup.outcome === 'found'
+          ? [lookup.record]
+          : lookup.outcome === 'ambiguous'
+            ? lookup.candidates.slice(0, SEARCH_RESULT_LIMIT)
+            : [];
+
+      if (records.length === 0) {
+        const emptyResponse: LibrarySearchResponse = {
+          query: trimmed,
+          results: [],
+          empty: true,
+          message: SEARCH_EMPTY_MESSAGE,
+        };
+        return res.status(200).json(emptyResponse);
+      }
+
+      const results = records.map(toSearchResult);
+      const response: LibrarySearchResponse = {
+        query: trimmed,
+        results,
+        empty: false,
+      };
+      return res.status(200).json(response);
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to search the scholarly registry');
+    }
+  });
+
   /** Resolve each inclusion's project title through the optional `projectTitles` dep. */
   async function withProjectTitles(userId: string, inclusions: ProjectInclusion[]): Promise<InclusionView[]> {
     if (inclusions.length === 0) return [];
@@ -1631,4 +1735,59 @@ function parseExportFormat(raw: unknown): ReferenceFormat | null {
   if (lower === 'bib' || lower === 'bibtex') return 'bibtex';
   if (lower === 'ris') return 'ris';
   return null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Library_Search helpers                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Shape a Scholarly_Registry record into a Library_Search result (Requirement
+ * 2.6): always includes `title`, `authors`, `year`, `container` and
+ * `openAccess`, plus any optional citation metadata so the result can be
+ * passed directly to `POST /api/library/entries` (`kind: 'search-result'`).
+ */
+function toSearchResult(record: RegistryRecord): LibrarySearchResult {
+  const authors = Array.isArray(record.authors)
+    ? record.authors
+        .filter((a): a is string => typeof a === 'string' && a.trim() !== '')
+        .map((a) => a.trim())
+    : [];
+  const year =
+    typeof record.year === 'number' && Number.isInteger(record.year) ? record.year : null;
+  const container =
+    typeof record.container === 'string' && record.container.trim() !== ''
+      ? record.container.trim()
+      : null;
+
+  const out: {
+    title: string;
+    authors: string[];
+    year: number | null;
+    container: string | null;
+    openAccess: boolean;
+    doi?: string;
+    url?: string;
+    date?: string;
+    volume?: string;
+    issue?: string;
+    pages?: string;
+    kind?: string;
+  } = {
+    title: typeof record.title === 'string' ? record.title.trim() : '',
+    authors,
+    year,
+    container,
+    openAccess: record.openAccess === true,
+  };
+
+  if (typeof record.doi === 'string' && record.doi.trim() !== '') {
+    out.doi = normaliseDoi(record.doi) ?? record.doi.trim();
+  }
+  for (const key of ['url', 'date', 'volume', 'issue', 'pages', 'kind'] as const) {
+    const val = record[key];
+    if (typeof val === 'string' && val.trim() !== '') out[key] = val.trim();
+  }
+
+  return out;
 }
