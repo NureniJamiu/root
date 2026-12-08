@@ -44,6 +44,14 @@ import type {
 import { decideStatus, fillFromRegistry } from './metadata-verifier';
 import type { VerificationDecision } from './metadata-verifier';
 import { isFetchableUrl, isPdf, pageDetails } from './reader';
+import {
+  parseReferenceFile,
+  printReferences,
+  REFERENCE_MAX_BYTES,
+  REFERENCE_MAX_ENTRIES,
+  ReferenceLimitError,
+} from './reference-io';
+import type { ReferenceFormat, SkippedEntry } from './reference-io';
 import { LOOKUP_TIMEOUT_MS, VERIFY_ATTEMPTS, VERIFY_TIMEOUT_MS } from './scholarly-registry';
 import type { RegistryRecord, ScholarlyRegistry } from './scholarly-registry';
 
@@ -53,6 +61,13 @@ export const PDF_MAX_BYTES = 26_214_400;
 /** Rejection message for the PDF upload/attach gate (Requirement 2.2). */
 export const PDF_GATE_ERROR = 'Only PDF files up to 25 MB (26,214,400 bytes) are accepted.';
 
+/** Rejection message naming reference import formats and limits (Requirement 8.9). */
+export const REFERENCE_IMPORT_LIMIT_ERROR =
+  'Only .bib (BibTeX) and .ris (RIS) files can be imported, up to 5 MB and 2,000 entries.';
+
+/** Rejection message when a reference export selects 0 or >2,000 entries (Requirement 8.11). */
+export const REFERENCE_EXPORT_LIMIT_ERROR = 'An export takes 1 to 2,000 library entries.';
+
 /** Maximum accepted length for a URL Entry_Point (Requirements 2.4, 2.5). */
 export const URL_MAX_LENGTH = 2048;
 
@@ -60,6 +75,19 @@ export const URL_MAX_LENGTH = 2048;
 export const URL_FETCH_TIMEOUT_MS = 30_000;
 
 const MAX_URL_REDIRECTS = 5;
+
+/** Result payload of `POST /api/library/reference-import` (Requirements 2.8, 3.3, 8.3, 8.10). */
+export interface ReferenceImportResult {
+  readonly added: number;
+  readonly matched: number;
+  readonly skipped: SkippedEntry[];
+  readonly entryCount: number;
+  readonly incomplete: boolean;
+  readonly firstUnprocessedPosition?: number;
+  readonly error?: string;
+  readonly entries: LibraryEntry[];
+  readonly jobs: IngestionJob[];
+}
 
 /**
  * The PDF upload gating predicate (Requirements 2.1, 2.2; Property 35):
@@ -790,6 +818,287 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
     }
   });
 
+  /* ------------------------------------------------------------------------ */
+  /* Reference import and export routes (task 8.7)                            */
+  /* ------------------------------------------------------------------------ */
+
+  const importJson = express.json({ limit: '15mb' });
+  const importRaw = express.raw({ type: () => true, limit: REFERENCE_MAX_BYTES });
+
+  /** Parse either JSON `{ filename, content, projectId? }` or raw text for reference import. */
+  function parseReferenceImportBody(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ): void {
+    const parser = req.is('application/json') ? importJson : importRaw;
+    parser(req, res, (err) => {
+      if (err) {
+        const status =
+          typeof (err as { status?: unknown }).status === 'number'
+            ? (err as { status: number }).status
+            : 400;
+        const isTooLarge = status === 413 || (err as { type?: unknown }).type === 'entity.too.large';
+        if (isTooLarge) {
+          res.status(413).json({
+            error: `The file exceeds the 5 MB size limit. ${REFERENCE_IMPORT_LIMIT_ERROR}`,
+            code: 'too-large',
+          });
+          return;
+        }
+        res.status(400).json({ error: 'Invalid request body.', code: 'invalid' });
+        return;
+      }
+      next();
+    });
+  }
+
+  // Import a BibTeX (`.bib`) or RIS (`.ris`) Reference_File (Requirements 2.8,
+  // 2.9, 2.13, 3.1, 3.3, 3.8, 6.3, 8.1–8.3, 8.8–8.10). Whole-file extension,
+  // 5 MB and 2,000-entry checks reject the entire file before any write. Each
+  // readable reference becomes an `import`-origin `metadata-only` entry (or
+  // matches an existing / earlier-in-file entry by Normalised_DOI); jobs are
+  // queued only for new entries that have a valid DOI.
+  router.post('/reference-import', parseReferenceImportBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+
+      let filename = '';
+      let content: string | null = null;
+      let projectId: string | null | undefined;
+
+      if (req.is('application/json')) {
+        const body =
+          req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+            ? (req.body as Record<string, unknown>)
+            : null;
+        if (!body) {
+          return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+        }
+        const rawName = typeof body.filename === 'string' ? body.filename : typeof body.name === 'string' ? body.name : '';
+        filename = rawName.trim();
+        content =
+          typeof body.content === 'string'
+            ? body.content
+            : typeof body.text === 'string'
+              ? body.text
+              : null;
+        projectId = readProjectId(req, body.projectId);
+      } else {
+        const rawName =
+          typeof req.query.filename === 'string'
+            ? req.query.filename
+            : typeof req.query.name === 'string'
+              ? req.query.name
+              : (req.header('x-filename') ?? '');
+        filename = rawName.trim();
+        const bytes =
+          req.body instanceof Uint8Array
+            ? new Uint8Array(req.body.buffer, req.body.byteOffset, req.body.byteLength)
+            : new Uint8Array(0);
+        if (bytes.byteLength > REFERENCE_MAX_BYTES) {
+          return res.status(413).json({
+            error: `The file exceeds the 5 MB size limit. ${REFERENCE_IMPORT_LIMIT_ERROR}`,
+            code: 'too-large',
+          });
+        }
+        content = new TextDecoder('utf-8').decode(bytes);
+        projectId = readProjectId(req);
+      }
+
+      if (projectId === null) {
+        return res.status(400).json({ error: 'Invalid projectId.', code: 'invalid' });
+      }
+      if (!filename) {
+        return res.status(400).json({ error: REFERENCE_IMPORT_LIMIT_ERROR, code: 'bad-extension' });
+      }
+      if (content === null) {
+        return res.status(400).json({ error: 'Reference file content is required.', code: 'invalid' });
+      }
+
+      let parsed: ReturnType<typeof parseReferenceFile>;
+      try {
+        parsed = parseReferenceFile(filename, content);
+      } catch (err) {
+        if (err instanceof ReferenceLimitError) {
+          if (err.code === 'too-large') {
+            return res.status(413).json({
+              error: `The file exceeds the 5 MB size limit. ${REFERENCE_IMPORT_LIMIT_ERROR}`,
+              code: err.code,
+            });
+          }
+          if (err.code === 'too-many-entries') {
+            return res.status(400).json({
+              error: `The file exceeds the 2,000-entry limit. ${REFERENCE_IMPORT_LIMIT_ERROR}`,
+              code: err.code,
+            });
+          }
+          return res.status(400).json({
+            error: REFERENCE_IMPORT_LIMIT_ERROR,
+            code: err.code,
+          });
+        }
+        throw err;
+      }
+
+      if (parsed.records.length === 0) {
+        return res.status(400).json({
+          error: 'The reference file contains no readable references.',
+          code: 'no-readable-references',
+          added: 0,
+          matched: 0,
+          skipped: parsed.skipped,
+          entryCount: parsed.entryCount,
+          incomplete: false,
+          entries: [],
+          jobs: [],
+        });
+      }
+
+      if (!(await ensureProjectOwned(res, userId, projectId))) return;
+
+      const plan = await planFor(userId);
+      const recordPositions = readableRecordPositions(parsed.entryCount, parsed.skipped);
+      const seenByDoi = new Map<string, LibraryEntry>();
+      const entries: LibraryEntry[] = [];
+      const jobs: IngestionJob[] = [];
+      let added = 0;
+      let matched = 0;
+
+      for (let i = 0; i < parsed.records.length; i++) {
+        const record = parsed.records[i]!;
+        const position = recordPositions[i]!;
+        try {
+          const rawDoi = typeof record.doi === 'string' ? record.doi : undefined;
+          const normDoi = rawDoi ? normaliseDoi(rawDoi) : null;
+
+          if (normDoi) {
+            const existing = seenByDoi.get(normDoi) ?? (await store.findByDoi(userId, normDoi));
+            if (existing) {
+              seenByDoi.set(normDoi, existing);
+              if (projectId) {
+                await store.include(userId, projectId, existing.id, { status: 'accepted', origin: 'import' });
+              }
+              matched++;
+              continue;
+            }
+          }
+
+          if (normDoi) {
+            const created = await store.createEntryWithJob(userId, plan, {
+              origin: 'import',
+              contentState: 'metadata-only',
+              metadata: { ...record },
+              ...(projectId ? { projectId, inclusionOrigin: 'import' } : {}),
+            });
+            await store.setMetadataOnlyRecord(userId, created.entry.id);
+            seenByDoi.set(normDoi, created.entry);
+            entries.push(created.entry);
+            jobs.push(created.job);
+            added++;
+          } else {
+            const entry = await store.create(userId, plan, {
+              origin: 'import',
+              contentState: 'metadata-only',
+              metadata: { ...record },
+            });
+            await store.setMetadataOnlyRecord(userId, entry.id);
+            if (projectId) {
+              await store.include(userId, projectId, entry.id, { status: 'accepted', origin: 'import' });
+            }
+            entries.push(entry);
+            added++;
+          }
+        } catch (err) {
+          console.error('Reference import stopped early', err);
+          if (jobs.length > 0) opts.scheduleTick?.();
+          const skippedSoFar = parsed.skipped.filter((s) => s.position < position);
+          const partial: ReferenceImportResult = {
+            added,
+            matched,
+            skipped: skippedSoFar,
+            entryCount: parsed.entryCount,
+            incomplete: true,
+            firstUnprocessedPosition: position,
+            error: 'Import stopped before every entry was processed.',
+            entries,
+            jobs,
+          };
+          return res.status(200).json(partial);
+        }
+      }
+
+      if (jobs.length > 0) opts.scheduleTick?.();
+      const result: ReferenceImportResult = {
+        added,
+        matched,
+        skipped: parsed.skipped,
+        entryCount: parsed.entryCount,
+        incomplete: false,
+        entries,
+        jobs,
+      };
+      return res.status(200).json(result);
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to import reference file');
+    }
+  });
+
+  // Export 1 to 2,000 selected Library_Entries as BibTeX (`.bib`) or RIS
+  // (`.ris`), preserving list order and including `metadata-only` entries
+  // (Requirements 1.3, 1.4, 8.4, 8.7, 8.11).
+  router.post('/reference-export', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+
+      const format = parseExportFormat(body.format);
+      if (!format) {
+        return res.status(400).json({ error: 'Export format must be "bib" or "ris".', code: 'invalid' });
+      }
+
+      const rawIds = body.entryIds;
+      if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > REFERENCE_MAX_ENTRIES) {
+        return res.status(400).json({ error: REFERENCE_EXPORT_LIMIT_ERROR, code: 'invalid' });
+      }
+
+      const entryIds: string[] = [];
+      for (const id of rawIds) {
+        if (typeof id !== 'string' || id.trim() === '') {
+          return res.status(400).json({ error: 'Each entry id must be a non-empty string.', code: 'invalid' });
+        }
+        entryIds.push(id.trim());
+      }
+
+      const owned = await store.getByIds(userId, entryIds);
+      const byId = new Map<string, LibraryEntry>(owned.map((e) => [e.id, e]));
+      const records: PublicationMetadata[] = [];
+      for (const id of entryIds) {
+        const entry = byId.get(id);
+        if (!entry) return notFound(res);
+        records.push(entry.metadata);
+      }
+
+      const content = printReferences(records, format);
+      const ext = format === 'bibtex' ? 'bib' : 'ris';
+      const contentType =
+        format === 'bibtex'
+          ? 'application/x-bibtex; charset=utf-8'
+          : 'application/x-research-info-systems; charset=utf-8';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="references.${ext}"`);
+      return res.status(200).send(content);
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to export references');
+    }
+  });
+
   /** Resolve each inclusion's project title through the optional `projectTitles` dep. */
   async function withProjectTitles(userId: string, inclusions: ProjectInclusion[]): Promise<InclusionView[]> {
     if (inclusions.length === 0) return [];
@@ -1296,4 +1605,30 @@ function applyMetadataPatch(
   else delete next.fromRegistry;
 
   return next;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reference import / export helpers                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Compute the 1-based file position of each readable record in `ParseResult.records`
+ * by taking the complement of `skipped` positions in `1..entryCount`.
+ */
+function readableRecordPositions(entryCount: number, skipped: readonly SkippedEntry[]): number[] {
+  const skippedPositions = new Set(skipped.map((s) => s.position));
+  const positions: number[] = [];
+  for (let pos = 1; pos <= entryCount; pos++) {
+    if (!skippedPositions.has(pos)) positions.push(pos);
+  }
+  return positions;
+}
+
+/** Normalise the export format field (`bib` | `bibtex` | `ris`) to a ReferenceFormat. */
+function parseExportFormat(raw: unknown): ReferenceFormat | null {
+  if (typeof raw !== 'string') return null;
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'bib' || lower === 'bibtex') return 'bibtex';
+  if (lower === 'ris') return 'ris';
+  return null;
 }

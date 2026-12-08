@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { memoryBlobStore } from '../blob-store';
 import { createLibraryRouter } from '../library-api';
-import type { LibraryRouterOptions } from '../library-api';
+import type { LibraryRouterOptions, ReferenceImportResult } from '../library-api';
 import { createLibraryStore, LIBRARY_LIMITS } from '../library-store';
+import { parseReferences, REFERENCE_MAX_BYTES, REFERENCE_MAX_ENTRIES } from '../reference-io';
 import type { ScholarlyRegistry } from '../scholarly-registry';
 import { memorySql } from './memory-sql';
 
@@ -57,6 +58,7 @@ async function start(overrides: Partial<LibraryRouterOptions> = {}) {
       rawBody?: Uint8Array;
       contentType?: string;
       user?: string | null;
+      headers?: Record<string, string>;
     } = {},
   ) =>
     fetch(`${base}${path}`, {
@@ -64,6 +66,7 @@ async function start(overrides: Partial<LibraryRouterOptions> = {}) {
       headers: {
         'content-type': init.contentType ?? (init.rawBody !== undefined ? 'application/pdf' : 'application/json'),
         ...(init.user === null ? {} : { 'x-user': init.user ?? 'user-1' }),
+        ...(init.headers ?? {}),
       },
       ...(init.rawBody !== undefined
         ? { body: Buffer.from(init.rawBody) }
@@ -807,5 +810,345 @@ describe('GET /api/library/jobs & POST /api/library/jobs/:id/retry', () => {
     expect(missing.status).toBe(404);
     expect(notOwned.status).toBe(404);
     expect(await missing.json()).toEqual(await notOwned.json());
+  });
+});
+
+describe('/api/library/reference-import', () => {
+  it('rejects bad extension, >5 MB file, >2,000 entries, and zero readable references without creating anything', async () => {
+    const { store, call, scheduleTick } = await start();
+
+    // Bad extension
+    const badExt = await call('/reference-import', {
+      body: { filename: 'papers.csv', content: '@article{a, title={Test}}' },
+    });
+    expect(badExt.status).toBe(400);
+    const badExtBody = (await badExt.json()) as { error: string; code: string };
+    expect(badExtBody.code).toBe('bad-extension');
+    expect(badExtBody.error).toContain('.bib');
+    expect(badExtBody.error).toContain('.ris');
+    expect(badExtBody.error).toContain('5 MB');
+    expect(badExtBody.error).toContain('2,000');
+
+    // Over 5 MB
+    const bigContent = `@article{big, title={${'a'.repeat(REFERENCE_MAX_BYTES + 10)}}}`;
+    const tooLarge = await call('/reference-import', {
+      body: { filename: 'big.bib', content: bigContent },
+    });
+    expect(tooLarge.status).toBe(413);
+    const tooLargeBody = (await tooLarge.json()) as { error: string; code: string };
+    expect(tooLargeBody.code).toBe('too-large');
+    expect(tooLargeBody.error).toContain('5 MB');
+    expect(tooLargeBody.error).toContain('.bib');
+    expect(tooLargeBody.error).toContain('2,000');
+
+    // Over 2,000 entries
+    const manyEntries = Array.from(
+      { length: REFERENCE_MAX_ENTRIES + 1 },
+      (_, i) => `@article{k${i}, title={Paper ${i}}}`,
+    ).join('\n');
+    const tooMany = await call('/reference-import', {
+      body: { filename: 'many.bib', content: manyEntries },
+    });
+    expect(tooMany.status).toBe(400);
+    const tooManyBody = (await tooMany.json()) as { error: string; code: string };
+    expect(tooManyBody.code).toBe('too-many-entries');
+    expect(tooManyBody.error).toContain('2,000');
+    expect(tooManyBody.error).toContain('5 MB');
+
+    // No readable references (all missing title)
+    const noReadable = await call('/reference-import', {
+      body: { filename: 'broken.bib', content: '@article{x, author={Ada}}' },
+    });
+    expect(noReadable.status).toBe(400);
+    const noReadableBody = (await noReadable.json()) as {
+      error: string;
+      code: string;
+      added: number;
+      matched: number;
+      skipped: Array<{ position: number; line: number; reason: string }>;
+      entryCount: number;
+    };
+    expect(noReadableBody.code).toBe('no-readable-references');
+    expect(noReadableBody.added).toBe(0);
+    expect(noReadableBody.matched).toBe(0);
+    expect(noReadableBody.skipped).toHaveLength(1);
+    expect(noReadableBody.entryCount).toBe(1);
+
+    expect(await store.list('user-1')).toHaveLength(0);
+    expect(await store.listJobs('user-1')).toHaveLength(0);
+    expect(scheduleTick).not.toHaveBeenCalled();
+  });
+
+  it('imports .bib references as import/metadata-only, matches existing & in-file DOIs, queues jobs only for DOI entries, and reports skipped', async () => {
+    const { store, call, scheduleTick } = await start();
+
+    // Pre-existing entry with DOI 10.1000/existing
+    const existing = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      contentState: 'full-text',
+      metadata: { title: 'Already Here', doi: '10.1000/existing', year: 2020 },
+    });
+
+    const bib = [
+      '@article{newdoi, title={New Paper With DOI}, author={Ada Lovelace}, year={2024}, doi={https://doi.org/10.1000/NEW-1}}',
+      '@article{dupInFile, title={Repeated In File}, doi={doi:10.1000/new-1}}',
+      '@article{notitle, author={Missing Title Author}}',
+      '@article{nodoi, title={Book Without DOI}, author={Grace Hopper}, year={2022}}',
+      '@article{dupExisting, title={Matches Existing}, doi={10.1000/EXISTING}}',
+    ].join('\n');
+
+    const res = await call('/reference-import', {
+      body: { filename: 'library.bib', content: bib },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ReferenceImportResult;
+
+    expect(body.incomplete).toBe(false);
+    expect(body.firstUnprocessedPosition).toBeUndefined();
+    expect(body.entryCount).toBe(5);
+    expect(body.added).toBe(2);
+    expect(body.matched).toBe(2);
+    expect(body.skipped).toHaveLength(1);
+    expect(body.added + body.matched + body.skipped.length).toBe(body.entryCount);
+    expect(body.skipped[0]).toMatchObject({
+      position: 3,
+      line: 3,
+      reason: expect.stringContaining('title'),
+    });
+
+    // Two new entries, both origin='import', contentState='metadata-only', dimensions not-extractable
+    expect(body.entries).toHaveLength(2);
+    for (const e of body.entries) {
+      expect(e.origin).toBe('import');
+      expect(e.contentState).toBe('metadata-only');
+      const rec = await store.getRecord('user-1', e.id);
+      const nonPub = rec!.dimensions.filter((d) => d.dimensionId !== 'publication');
+      expect(nonPub.every((d) => d.state === 'not-extractable')).toBe(true);
+    }
+
+    // Only the new DOI entry gets a queued job; scheduleTick called once
+    expect(body.jobs).toHaveLength(1);
+    expect(body.jobs[0]!.status).toBe('queued');
+    expect(body.jobs[0]!.entryId).toBe(body.entries[0]!.id);
+    expect(scheduleTick).toHaveBeenCalledTimes(1);
+
+    // Existing entry was untouched
+    const existingAfter = await store.get('user-1', existing.id);
+    expect(existingAfter?.metadata.title).toBe('Already Here');
+    expect(existingAfter?.contentState).toBe('full-text');
+    expect(await store.list('user-1')).toHaveLength(3);
+  });
+
+  it('imports .ris via raw body with x-filename, does not call scheduleTick when no entries have a DOI, and bypasses Library_Limit', async () => {
+    const { store, call, scheduleTick } = await start({ defaultPlan: 'free' });
+
+    // Fill Free plan to its Library_Limit (50 content entries)
+    for (let i = 0; i < LIBRARY_LIMITS.free; i++) {
+      await store.create('user-1', 'free', {
+        origin: 'researcher',
+        contentState: 'full-text',
+        metadata: { title: `Full ${i}` },
+      });
+    }
+
+    const ris = ['TY  - JOUR', 'TI  - RIS Entry Without DOI', 'AU  - Turing, Alan', 'PY  - 1950', 'ER  - '].join('\n');
+    const res = await call('/reference-import', {
+      rawBody: new TextEncoder().encode(ris),
+      contentType: 'application/x-research-info-systems',
+      headers: { 'x-filename': 'refs.ris' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ReferenceImportResult;
+    expect(body.added).toBe(1);
+    expect(body.matched).toBe(0);
+    expect(body.skipped).toHaveLength(0);
+    expect(body.jobs).toHaveLength(0);
+    expect(scheduleTick).not.toHaveBeenCalled();
+  });
+
+  it('creates import-origin accepted inclusions when projectId is provided, preserving existing inclusion origin', async () => {
+    const { store, call } = await start({
+      ownsProject: async (userId, projectId) => userId === 'user-1' && projectId === 'proj-1',
+    });
+
+    const preExisting = await store.create('user-1', 'pro', {
+      origin: 'ai',
+      contentState: 'metadata-only',
+      metadata: { title: 'AI Discovered', doi: '10.1000/ai-paper' },
+    });
+    await store.include('user-1', 'proj-1', preExisting.id, {
+      status: 'candidate',
+      origin: 'ai',
+      reason: 'Matches RQ',
+    });
+
+    // Foreign projectId is rejected with 404 before any entry is created
+    const foreignRes = await call('/reference-import', {
+      body: {
+        filename: 'refs.bib',
+        content: '@article{a, title={Should Not Exist}}',
+        projectId: 'proj-foreign',
+      },
+    });
+    expect(foreignRes.status).toBe(404);
+    expect(await store.list('user-1')).toHaveLength(1);
+
+    const bib = [
+      '@article{existing, title={AI Discovered}, doi={10.1000/ai-paper}}',
+      '@article{freshDoi, title={Fresh With DOI}, doi={10.1000/fresh-1}}',
+      '@article{freshNoDoi, title={Fresh Without DOI}}',
+    ].join('\n');
+
+    const res = await call('/reference-import', {
+      body: { filename: 'refs.bib', content: bib, projectId: 'proj-1' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ReferenceImportResult;
+    expect(body.added).toBe(2);
+    expect(body.matched).toBe(1);
+
+    // Existing AI candidate inclusion promoted to accepted while keeping origin 'ai'
+    const incExisting = await store.getInclusion('user-1', 'proj-1', preExisting.id);
+    expect(incExisting).toMatchObject({ status: 'accepted', origin: 'ai', reason: 'Matches RQ' });
+
+    // Newly imported entries get accepted inclusions with origin 'import'
+    for (const e of body.entries) {
+      const inc = await store.getInclusion('user-1', 'proj-1', e.id);
+      expect(inc).toMatchObject({ status: 'accepted', origin: 'import' });
+    }
+  });
+
+  it('keeps created entries and reports incomplete + firstUnprocessedPosition when stopped early', async () => {
+    const { store, call, scheduleTick } = await start();
+
+    // Fail on the 2nd store.createEntryWithJob / store.create call
+    const origCreate = store.create.bind(store);
+    let createCalls = 0;
+    vi.spyOn(store, 'create').mockImplementation(async (...args) => {
+      createCalls++;
+      if (createCalls === 2) throw new Error('Simulated storage write failure');
+      return origCreate(...args);
+    });
+
+    const bib = [
+      '@article{first, title={First With DOI}, doi={10.1000/first}}',
+      '@article{skip2, author={No Title}}',
+      '@article{third, title={Third No DOI}}',
+      '@article{fourth, title={Fourth Fails Here}}',
+      '@article{fifth, title={Fifth Never Reached}}',
+    ].join('\n');
+
+    const res = await call('/reference-import', {
+      body: { filename: 'partial.bib', content: bib },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ReferenceImportResult;
+
+    expect(body.incomplete).toBe(true);
+    expect(body.firstUnprocessedPosition).toBe(4);
+    expect(body.added).toBe(2); // position 1 (DOI) and position 3 (no DOI)
+    expect(body.matched).toBe(0);
+    expect(body.skipped).toHaveLength(1); // position 2 (before position 4)
+    expect(body.skipped[0]!.position).toBe(2);
+    expect(body.added + body.matched + body.skipped.length).toBe(body.firstUnprocessedPosition! - 1);
+    expect(body.entries).toHaveLength(2);
+    expect(body.jobs).toHaveLength(1);
+    expect(scheduleTick).toHaveBeenCalledTimes(1);
+
+    // Already-created entries are kept in the store
+    expect(await store.list('user-1')).toHaveLength(2);
+  });
+});
+
+describe('/api/library/reference-export', () => {
+  it('refuses 0 entries, >2,000 entries, and invalid format with clear messages', async () => {
+    const { call } = await start();
+
+    const empty = await call('/reference-export', {
+      body: { entryIds: [], format: 'bib' },
+    });
+    expect(empty.status).toBe(400);
+    expect(((await empty.json()) as { error: string }).error).toContain('1 to 2,000');
+
+    const tooManyIds = Array.from({ length: REFERENCE_MAX_ENTRIES + 1 }, (_, i) => `id-${i}`);
+    const tooMany = await call('/reference-export', {
+      body: { entryIds: tooManyIds, format: 'ris' },
+    });
+    expect(tooMany.status).toBe(400);
+    expect(((await tooMany.json()) as { error: string }).error).toContain('1 to 2,000');
+
+    const badFormat = await call('/reference-export', {
+      body: { entryIds: ['id-1'], format: 'csv' },
+    });
+    expect(badFormat.status).toBe(400);
+  });
+
+  it('exports owned entries in requested list order (including metadata-only) as .bib and .ris', async () => {
+    const { store, call } = await start();
+    const first = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      contentState: 'full-text',
+      metadata: {
+        title: 'First Paper',
+        authors: ['Ada Lovelace'],
+        year: 2021,
+        container: 'Journal of Testing',
+        doi: '10.1000/first',
+      },
+    });
+    const second = await store.create('user-1', 'pro', {
+      origin: 'import',
+      contentState: 'metadata-only',
+      metadata: {
+        title: 'Second Metadata-Only Paper',
+        authors: ['Grace Hopper'],
+        year: 2023,
+      },
+    });
+
+    // Request in reverse order [second, first] and verify list order is preserved
+    const bibRes = await call('/reference-export', {
+      body: { entryIds: [second.id, first.id], format: 'bib' },
+    });
+    expect(bibRes.status).toBe(200);
+    expect(bibRes.headers.get('content-type')).toContain('application/x-bibtex');
+    expect(bibRes.headers.get('content-disposition')).toContain('references.bib');
+    const bibText = await bibRes.text();
+    const parsedBib = parseReferences(bibText, 'bibtex');
+    expect(parsedBib.skipped).toHaveLength(0);
+    expect(parsedBib.records.map((r) => r.title)).toEqual(['Second Metadata-Only Paper', 'First Paper']);
+
+    const risRes = await call('/reference-export', {
+      body: { entryIds: [second.id, first.id], format: 'ris' },
+    });
+    expect(risRes.status).toBe(200);
+    expect(risRes.headers.get('content-type')).toContain('application/x-research-info-systems');
+    expect(risRes.headers.get('content-disposition')).toContain('references.ris');
+    const risText = await risRes.text();
+    const parsedRis = parseReferences(risText, 'ris');
+    expect(parsedRis.skipped).toHaveLength(0);
+    expect(parsedRis.records.map((r) => r.title)).toEqual(['Second Metadata-Only Paper', 'First Paper']);
+  });
+
+  it('returns identical 404 when any requested entry id is missing or foreign', async () => {
+    const { store, call } = await start();
+    const mine = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Mine' },
+    });
+    const foreign = await store.create('user-2', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Theirs' },
+    });
+
+    const missingRes = await call('/reference-export', {
+      body: { entryIds: [mine.id, 'does-not-exist'], format: 'bib' },
+    });
+    const foreignRes = await call('/reference-export', {
+      body: { entryIds: [mine.id, foreign.id], format: 'bib' },
+    });
+    expect(missingRes.status).toBe(404);
+    expect(foreignRes.status).toBe(404);
+    expect(await missingRes.json()).toEqual(await foreignRes.json());
   });
 });

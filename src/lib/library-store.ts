@@ -969,6 +969,28 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
     /** One entry, or `null` for both a missing and a foreign entry. */
     get,
 
+    /**
+     * Fetch the subset of `ids` owned by `userId`, chunked to stay well under
+     * D1's 100-parameter-per-query limit. Missing and foreign ids are omitted.
+     */
+    async getByIds(userId: string, ids: readonly string[]): Promise<LibraryEntry[]> {
+      const unique = [...new Set(ids)];
+      if (unique.length === 0) return [];
+      const CHUNK = 90;
+      const out: LibraryEntry[] = [];
+      for (let i = 0; i < unique.length; i += CHUNK) {
+        const chunk = unique.slice(i, i + CHUNK);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = await sql.all<EntryRow>(
+          `SELECT ${SELECT_COLUMNS} FROM library_entry WHERE userId = ? AND id IN (${placeholders})`,
+          userId,
+          ...chunk,
+        );
+        for (const row of rows) out.push(toEntry(row));
+      }
+      return out;
+    },
+
     /** The user's entries, newest first. */
     async list(userId: string): Promise<LibraryEntry[]> {
       const rows = await sql.all<EntryRow>(

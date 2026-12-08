@@ -348,7 +348,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `GET /api/library/jobs?ids=` and `POST /api/library/jobs/:id/retry` (refused with "already in progress or finished" unless `failed`)
     - _Requirements: 2.10, 4.3, 4.6, 4.11, 6.7, 7.6, 7.7, 7.10, 16.3, 16.6, 16.8_
 
-  - [ ] 8.7 Add reference import and export routes
+  - [x] 8.7 Add reference import and export routes
     - `POST /api/library/reference-import`: name and limit checks reject the whole file; each readable reference becomes an `import`-origin `metadata-only` entry (DOI matches, including repeats within the file, count as matched); jobs queued only for references with a DOI; return added, matched, skipped (with position, line, reason) and, if stopped early, the first unprocessed position
     - `POST /api/library/reference-export`: 1 to 2,000 entry ids in list order, `.bib` or `.ris`, including metadata-only entries; otherwise refuse with the 1–2,000 message
     - With a `projectId`, inclusions get Origin `import`
