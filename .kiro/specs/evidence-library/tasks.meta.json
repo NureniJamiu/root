@@ -7,6 +7,10 @@
     "3.8 Write property test for quality and relevance independence": {
       "status": "passed",
       "lastRunTimestamp": 1796679222801
+    },
+    "4.6 Write property test for registry fill": {
+      "status": "passed",
+      "lastRunTimestamp": 1796693261788
     }
   },
   "executionHistory": {
@@ -450,6 +454,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686658432
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693100676
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693486146
       }
     ],
     "4.3 Add duplicate detection to `library-store.ts`": [
@@ -457,6 +471,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686658566
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693100094
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693485277
       }
     ],
     "4.4 Write unit tests for duplicate detection": [
@@ -488,6 +512,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686658988
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693102061
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693487098
       }
     ],
     "4.7 Write property test for the metadata field-match predicate": [
@@ -495,6 +529,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686659134
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693103130
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693489326
       }
     ],
     "4.8 Write unit tests for verification status decisions": [
@@ -502,6 +546,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686659289
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693103703
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796693489639
       }
     ],
     "4.9 Add `citationFromMetadata(meta)` to `src/lib/citation.ts`": [

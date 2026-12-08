@@ -443,4 +443,46 @@ describe('library store', () => {
       expect(await store.get(USER, entry.id)).not.toBeNull();
     });
   });
+
+  // Light coverage; task 4.4 covers duplicate detection fully.
+  describe('duplicate detection', () => {
+    it('finds an EXACT duplicate by Normalised_DOI across content states', async () => {
+      const kept = await store.create(USER, 'free', {
+        contentState: 'metadata-only',
+        origin: 'researcher',
+        metadata: { title: 'A', doi: '10.1000/abc' },
+      });
+      // A raw DOI (resolver prefix, mixed case) normalises to the same key.
+      const found = await store.findByDoi(USER, 'https://doi.org/10.1000/ABC');
+      expect(found!.id).toBe(kept.id);
+
+      const matches = await store.findDuplicates(USER, { doi: 'doi:10.1000/abc' });
+      expect(matches).toEqual([{ entryId: kept.id, kind: 'exact' }]);
+    });
+
+    it('flags a SUSPECTED duplicate by Normalised_Title and year, once', async () => {
+      const a = await store.create(USER, 'free', { origin: 'researcher', metadata: { title: 'My Paper!', year: 2020 } });
+      const b = await store.create(USER, 'free', { origin: 'researcher', metadata: { title: 'my  paper', year: 2020 } });
+      const pairs = await store.suspectedDuplicates(USER);
+      expect(pairs).toEqual([{ entryA: a.id <= b.id ? a.id : b.id, entryB: a.id <= b.id ? b.id : a.id }]);
+    });
+
+    it('excludes a pair whose DOIs both exist and differ', async () => {
+      await store.create(USER, 'free', { origin: 'researcher', metadata: { title: 'T', year: 2021, doi: '10.1000/x' } });
+      await store.create(USER, 'free', { origin: 'researcher', metadata: { title: 'T', year: 2021, doi: '10.2000/y' } });
+      expect(await store.suspectedDuplicates(USER)).toEqual([]);
+    });
+
+    it('dismissed pair is not re-flagged until a title or year changes', async () => {
+      const a = await store.create(USER, 'free', { origin: 'researcher', metadata: { title: 'Same', year: 2019 } });
+      const b = await store.create(USER, 'free', { origin: 'researcher', metadata: { title: 'same', year: 2019 } });
+      expect(await store.dismissDuplicate(USER, a.id, b.id)).toBe(true);
+      expect(await store.isDismissed(USER, b.id, a.id)).toBe(true);
+      expect(await store.suspectedDuplicates(USER)).toEqual([]);
+
+      // Changing one entry's year clears the dismissal and re-flags the pair.
+      await store.update(USER, a.id, { metadata: { title: 'Same', year: 2020 } });
+      expect(await store.isDismissed(USER, a.id, b.id)).toBe(false);
+    });
+  });
 });

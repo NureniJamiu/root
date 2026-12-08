@@ -134,11 +134,11 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `normaliseTitle`: lowercase, remove punctuation, collapse whitespace, trim
     - _Requirements: 2.3, 2.5, 3.4, 3.5_
 
-  - [ ] 4.2 Write property test for Normalised_DOI
+  - [x] 4.2 Write property test for Normalised_DOI
     - **Property 1: Normalised_DOI idempotence and output form**
     - **Validates: Requirements 3.5**
 
-  - [ ] 4.3 Add duplicate detection to `library-store.ts`
+  - [x] 4.3 Add duplicate detection to `library-store.ts`
     - Store `normalisedDoi`, `normalisedTitle` and `pubYear` on every metadata write; `findByDoi`, `findBySha256`
     - `suspectedDuplicates(userId)`: same Normalised_Title and year, excluding pairs where both DOIs exist and differ, and excluding dismissed pairs whose stored title/year snapshot is unchanged; `dismissDuplicate(a, b)` stores the canonical sorted pair with the snapshot
     - _Requirements: 3.1, 3.2, 3.4, 3.7_
@@ -153,15 +153,15 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `decideStatus(meta, record | null, reason?)`: `verified`, `mismatch` with per-field diffs, `unverified` with reason, or `incomplete` naming empty Required_Citation_Fields (still recording diffs)
     - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.8_
 
-  - [ ] 4.6 Write property test for registry fill
+  - [x] 4.6 Write property test for registry fill
     - **Property 6: Registry fill never overwrites set values**
     - **Validates: Requirements 7.8**
 
-  - [ ] 4.7 Write property test for the metadata field-match predicate
+  - [x] 4.7 Write property test for the metadata field-match predicate
     - **Property 7: Metadata field-match predicate**
     - **Validates: Requirements 7.1**
 
-  - [ ] 4.8 Write unit tests for verification status decisions
+  - [x] 4.8 Write unit tests for verification status decisions
     - One example per outcome: all match → `verified`; differing year → `mismatch` with both values; no record → `unverified`; missing container after fill → `incomplete` with diffs kept
     - _Requirements: 7.2, 7.3, 7.4, 7.5_
 

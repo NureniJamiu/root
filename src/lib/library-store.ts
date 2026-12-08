@@ -25,6 +25,7 @@ import crypto from 'node:crypto';
 import { blobKeys } from './blob-store';
 import type { BlobStore } from './blob-store';
 import type { Plan } from './ai/plans';
+import { normaliseDoi, normaliseTitle } from './doi';
 import { stmt } from './sql';
 import type { Sql, SqlStatement } from './sql';
 
@@ -187,6 +188,44 @@ export interface LimitCheck {
   count: number;
 }
 
+/**
+ * The duplicate-detection keys derived from a Library_Entry's
+ * Publication_Metadata and stored on the row so matching is an indexed lookup
+ * (indexes `idx_library_entry_doi` and `idx_library_entry_dup`). `null` for a
+ * field the metadata does not supply in a usable form.
+ */
+export interface DuplicateKeys {
+  /** The Normalised_DOI, or `null` when the metadata has no DOI-shaped DOI. */
+  normalisedDoi: string | null;
+  /** The Normalised_Title, or `null` when the metadata has no title. */
+  normalisedTitle: string | null;
+  /** The four-digit publication year, or `null` when none is held. */
+  pubYear: number | null;
+}
+
+/**
+ * How a candidate matches an existing Library_Entry. An `exact` match shares
+ * the Normalised_DOI (Requirement 3.1); a `suspected` match shares the
+ * Normalised_Title and publication year (Requirement 3.4).
+ */
+export type DuplicateKind = 'exact' | 'suspected';
+
+/** One existing entry a candidate's metadata matches, with the match kind. */
+export interface DuplicateMatch {
+  entryId: string;
+  kind: DuplicateKind;
+}
+
+/**
+ * A pair of the Researcher's Library_Entries flagged as a suspected duplicate
+ * (same Normalised_Title and year), with the ids canonically sorted so a pair
+ * appears once (Requirement 3.4).
+ */
+export interface SuspectedPair {
+  entryA: string;
+  entryB: string;
+}
+
 /** A request the store refuses, with the HTTP status the route should use. */
 export class LibraryError extends Error {
   constructor(
@@ -212,6 +251,9 @@ interface EntryRow {
   origin: Origin;
   sourceQuality: SourceQuality;
   metadata: string;
+  normalisedDoi: string | null;
+  normalisedTitle: string | null;
+  pubYear: number | null;
   originalKey: string | null;
   originalMime: string | null;
   originalSha256: string | null;
@@ -222,6 +264,7 @@ interface EntryRow {
 
 const SELECT_COLUMNS =
   'id, contentState, verificationStatus, origin, sourceQuality, metadata, ' +
+  'normalisedDoi, normalisedTitle, pubYear, ' +
   'originalKey, originalMime, originalSha256, pageNotes, createdAt, updatedAt';
 
 function toEntry(row: EntryRow): LibraryEntry {
@@ -294,6 +337,24 @@ function toInclusion(row: InclusionRow): ProjectInclusion {
   };
 }
 
+interface DismissedRow {
+  entryA: string;
+  entryB: string;
+  titleA: string;
+  yearA: number | null;
+  titleB: string;
+  yearB: number | null;
+}
+
+/**
+ * Order a pair of entry ids so a dismissed pair is stored and looked up
+ * canonically regardless of the order the Researcher named the two entries
+ * (Requirement 3.7). Returns `[low, high]` by string comparison.
+ */
+function canonicalPair(a: string, b: string): [string, string] {
+  return a <= b ? [a, b] : [b, a];
+}
+
 const paperTextDecoder = new TextDecoder();
 const paperTextEncoder = new TextEncoder();
 
@@ -301,6 +362,48 @@ const paperTextEncoder = new TextEncoder();
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.webcrypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* -------------------------------------------------------------------------- */
+/* Duplicate-detection keys                                                   */
+/* -------------------------------------------------------------------------- */
+
+/** A string field from opaque metadata, trimmed; `undefined` if not a string. */
+function readString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim() : undefined;
+}
+
+/**
+ * The four-digit publication year held in opaque Publication_Metadata, read the
+ * same way the citation builder does: the leading year of a `date` string
+ * ("YYYY", "YYYY-MM", "YYYY-MM-DD") if present, else a numeric or four-digit
+ * string `year`. `null` when neither yields a plausible year.
+ */
+function readPubYear(metadata: PublicationMetadata): number | null {
+  const date = readString(metadata.date);
+  const fromDate = date?.match(/^(\d{4})\b/)?.[1];
+  if (fromDate) return Number(fromDate);
+  const year = metadata.year;
+  if (typeof year === 'number' && Number.isInteger(year)) return year;
+  const fromString = readString(year)?.match(/^(\d{4})$/)?.[1];
+  return fromString ? Number(fromString) : null;
+}
+
+/**
+ * Derive the Normalised_DOI, Normalised_Title and publication year used for
+ * duplicate detection from a Library_Entry's opaque Publication_Metadata
+ * (Requirements 3.1, 3.4). Reads `doi`, `title` and `year`/`date` defensively
+ * so a metadata object lacking a field, or holding a non-string, simply yields
+ * `null` for that key rather than throwing. Pure.
+ */
+export function duplicateKeys(metadata: PublicationMetadata): DuplicateKeys {
+  const doi = readString(metadata.doi);
+  const title = readString(metadata.title);
+  return {
+    normalisedDoi: doi ? normaliseDoi(doi) : null,
+    normalisedTitle: title ? normaliseTitle(title) || null : null,
+    pubYear: readPubYear(metadata),
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -371,16 +474,24 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       if (await sql.first('SELECT 1 FROM library_entry WHERE id = ?', id)) {
         throw new LibraryError(409, 'invalid', 'a library entry with this id already exists');
       }
+      const metadata = input.metadata ?? {};
+      // Keep the indexed duplicate-detection columns in step with the metadata
+      // so matching is an indexed lookup (Requirements 3.1, 3.4).
+      const keys = duplicateKeys(metadata);
       await sql.run(
         `INSERT INTO library_entry
-           (id, userId, contentState, verificationStatus, origin, sourceQuality, metadata, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, 'not-assessed', ?, ?, ?)`,
+           (id, userId, contentState, verificationStatus, origin, sourceQuality, metadata,
+            normalisedDoi, normalisedTitle, pubYear, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, 'not-assessed', ?, ?, ?, ?, ?, ?)`,
         id,
         userId,
         contentState,
         input.verificationStatus ?? 'pending',
         input.origin,
-        JSON.stringify(input.metadata ?? {}),
+        JSON.stringify(metadata),
+        keys.normalisedDoi,
+        keys.normalisedTitle,
+        keys.pubYear,
         now,
         now,
       );
@@ -413,6 +524,16 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       const existing = await getRow(userId, id);
       if (!existing) return null;
       const now = new Date().toISOString();
+      // When metadata is replaced, re-derive the duplicate-detection keys from
+      // the new metadata; otherwise leave the stored columns untouched.
+      const keys =
+        input.metadata !== undefined
+          ? duplicateKeys(input.metadata)
+          : {
+              normalisedDoi: existing.normalisedDoi,
+              normalisedTitle: existing.normalisedTitle,
+              pubYear: existing.pubYear,
+            };
       const next = {
         contentState: input.contentState ?? existing.contentState,
         verificationStatus: input.verificationStatus ?? existing.verificationStatus,
@@ -422,13 +543,17 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       };
       await sql.run(
         `UPDATE library_entry
-           SET contentState = ?, verificationStatus = ?, sourceQuality = ?, metadata = ?, pageNotes = ?, updatedAt = ?
+           SET contentState = ?, verificationStatus = ?, sourceQuality = ?, metadata = ?, pageNotes = ?,
+               normalisedDoi = ?, normalisedTitle = ?, pubYear = ?, updatedAt = ?
          WHERE id = ? AND userId = ?`,
         next.contentState,
         next.verificationStatus,
         next.sourceQuality,
         next.metadata,
         next.pageNotes,
+        keys.normalisedDoi,
+        keys.normalisedTitle,
+        keys.pubYear,
         now,
         id,
         userId,
@@ -804,6 +929,185 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
         stmt('DELETE FROM library_entry WHERE id = ? AND userId = ?', entryId, userId),
       ]);
       return results[results.length - 1]!.changes > 0;
+    },
+
+    /* -- Duplicate detection ------------------------------------------------ */
+
+    /**
+     * The Researcher's Library_Entry whose Normalised_DOI equals `doi`'s
+     * Normalised_DOI, in any Content_State, or `null` when none matches or the
+     * input is not a DOI (Requirement 3.1). This is the EXACT-duplicate lookup;
+     * it uses the `idx_library_entry_doi` index. The `doi` argument may be raw
+     * (resolver prefix, mixed case) — it is normalised here.
+     */
+    async findByDoi(userId: string, doi: string): Promise<LibraryEntry | null> {
+      const normalised = normaliseDoi(doi);
+      if (!normalised) return null;
+      const row = await sql.first<EntryRow>(
+        `SELECT ${SELECT_COLUMNS} FROM library_entry WHERE userId = ? AND normalisedDoi = ? ORDER BY createdAt ASC`,
+        userId,
+        normalised,
+      );
+      return row ? toEntry(row) : null;
+    },
+
+    /**
+     * The Researcher's Library_Entry whose Original_File has SHA-256 `sha256`,
+     * or `null` when none matches (Requirement 3.2). A match is returned whatever
+     * the matching entry's Ingestion_Job status, so an in-flight ingest is still
+     * recognised. `sha256` is compared as stored (lowercase hex).
+     */
+    async findBySha256(userId: string, sha256: string): Promise<LibraryEntry | null> {
+      const row = await sql.first<EntryRow>(
+        `SELECT ${SELECT_COLUMNS} FROM library_entry WHERE userId = ? AND originalSha256 = ?`,
+        userId,
+        sha256,
+      );
+      return row ? toEntry(row) : null;
+    },
+
+    /**
+     * Find the Researcher's existing Library_Entries that a candidate's
+     * Publication_Metadata duplicates, without yet creating the candidate. An
+     * `exact` match shares the Normalised_DOI (Requirement 3.1); a `suspected`
+     * match shares the Normalised_Title and publication year (Requirement 3.4).
+     * A given entry is reported once, as `exact` when both apply. `excludeId`
+     * drops a specific entry (e.g. the candidate itself once it exists).
+     *
+     * Dismissals are NOT applied here: this is the raw metadata lookup used at
+     * ingest time. The Library_View's suspected-duplicate flagging, which honours
+     * the "not duplicates" ledger, is {@link suspectedDuplicates}.
+     */
+    async findDuplicates(
+      userId: string,
+      metadata: PublicationMetadata,
+      excludeId?: string,
+    ): Promise<DuplicateMatch[]> {
+      const keys = duplicateKeys(metadata);
+      const matched = new Map<string, DuplicateKind>();
+      if (keys.normalisedDoi) {
+        const rows = await sql.all<{ id: string }>(
+          'SELECT id FROM library_entry WHERE userId = ? AND normalisedDoi = ?',
+          userId,
+          keys.normalisedDoi,
+        );
+        for (const r of rows) if (r.id !== excludeId) matched.set(r.id, 'exact');
+      }
+      if (keys.normalisedTitle && keys.pubYear !== null) {
+        const rows = await sql.all<{ id: string }>(
+          'SELECT id FROM library_entry WHERE userId = ? AND normalisedTitle = ? AND pubYear = ?',
+          userId,
+          keys.normalisedTitle,
+          keys.pubYear,
+        );
+        // An exact DOI match wins over a title+year match for the same entry.
+        for (const r of rows) if (r.id !== excludeId && !matched.has(r.id)) matched.set(r.id, 'suspected');
+      }
+      return [...matched].map(([entryId, kind]) => ({ entryId, kind }));
+    },
+
+    /**
+     * Every pair of the Researcher's Library_Entries to flag as a suspected
+     * duplicate in the Library_View (Requirement 3.4): two entries with the same
+     * Normalised_Title and the same publication year. A pair is excluded when
+     * both entries have DOIs whose Normalised_DOIs differ (they are distinct
+     * works), and when the pair has been dismissed as "not duplicates" and
+     * neither entry's title or year has changed since (Requirement 3.7). Each
+     * pair is returned once with ids canonically sorted.
+     */
+    async suspectedDuplicates(userId: string): Promise<SuspectedPair[]> {
+      // Group entries sharing (normalisedTitle, pubYear); both must be present.
+      const rows = await sql.all<{
+        id: string;
+        normalisedTitle: string;
+        pubYear: number;
+        normalisedDoi: string | null;
+      }>(
+        `SELECT id, normalisedTitle, pubYear, normalisedDoi
+           FROM library_entry
+          WHERE userId = ? AND normalisedTitle IS NOT NULL AND pubYear IS NOT NULL
+          ORDER BY id ASC`,
+        userId,
+      );
+      const groups = new Map<string, { id: string; normalisedDoi: string | null }[]>();
+      for (const r of rows) {
+        const key = `${r.normalisedTitle}\u0000${r.pubYear}`;
+        const list = groups.get(key) ?? [];
+        list.push({ id: r.id, normalisedDoi: r.normalisedDoi });
+        groups.set(key, list);
+      }
+      const pairs: SuspectedPair[] = [];
+      for (const list of groups.values()) {
+        for (let i = 0; i < list.length; i++) {
+          for (let j = i + 1; j < list.length; j++) {
+            const a = list[i]!;
+            const b = list[j]!;
+            // Both have DOIs that differ => distinct works, not a duplicate.
+            if (a.normalisedDoi && b.normalisedDoi && a.normalisedDoi !== b.normalisedDoi) continue;
+            const [entryA, entryB] = canonicalPair(a.id, b.id);
+            if (await this.isDismissed(userId, entryA, entryB)) continue;
+            pairs.push({ entryA, entryB });
+          }
+        }
+      }
+      return pairs;
+    },
+
+    /**
+     * Record a suspected-duplicate pair as "not duplicates" (Requirement 3.7).
+     * Stores the canonically sorted pair together with a snapshot of each entry's
+     * current Normalised_Title and publication year; {@link isDismissed} compares
+     * that snapshot against the entries' current values so the pair re-flags only
+     * after either entry's title or year changes. A no-op (returns `false`) when
+     * the two ids are equal or either entry is missing or foreign. Returns `true`
+     * when the dismissal was stored.
+     */
+    async dismissDuplicate(userId: string, a: string, b: string): Promise<boolean> {
+      if (a === b) return false;
+      const [entryA, entryB] = canonicalPair(a, b);
+      const rowA = await getRow(userId, entryA);
+      const rowB = await getRow(userId, entryB);
+      if (!rowA || !rowB) return false;
+      await sql.run(
+        `INSERT INTO duplicate_dismissed (userId, entryA, entryB, titleA, yearA, titleB, yearB)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (userId, entryA, entryB) DO UPDATE SET
+           titleA = excluded.titleA, yearA = excluded.yearA,
+           titleB = excluded.titleB, yearB = excluded.yearB`,
+        userId,
+        entryA,
+        entryB,
+        rowA.normalisedTitle ?? '',
+        rowA.pubYear,
+        rowB.normalisedTitle ?? '',
+        rowB.pubYear,
+      );
+      return true;
+    },
+
+    /**
+     * Whether the pair `(a, b)` is currently dismissed as "not duplicates": a
+     * dismissal row exists and the stored title/year snapshot of each entry still
+     * matches the entry's current Normalised_Title and publication year. A change
+     * to either entry's title or year since the dismissal clears it, so the pair
+     * flags again (Requirement 3.7). Ids are canonicalised, so order does not
+     * matter.
+     */
+    async isDismissed(userId: string, a: string, b: string): Promise<boolean> {
+      const [entryA, entryB] = canonicalPair(a, b);
+      const dismissed = await sql.first<DismissedRow>(
+        'SELECT entryA, entryB, titleA, yearA, titleB, yearB FROM duplicate_dismissed WHERE userId = ? AND entryA = ? AND entryB = ?',
+        userId,
+        entryA,
+        entryB,
+      );
+      if (!dismissed) return false;
+      const rowA = await getRow(userId, entryA);
+      const rowB = await getRow(userId, entryB);
+      if (!rowA || !rowB) return false;
+      const sameA = (rowA.normalisedTitle ?? '') === dismissed.titleA && rowA.pubYear === dismissed.yearA;
+      const sameB = (rowB.normalisedTitle ?? '') === dismissed.titleB && rowB.pubYear === dismissed.yearB;
+      return sameA && sameB;
     },
   };
 }
