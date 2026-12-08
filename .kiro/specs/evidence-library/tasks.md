@@ -207,7 +207,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - A blank page is marked not extractable and later pages still processed; a 401-page input yields pages 1–400 and records the total and the cut
     - _Requirements: 5.6, 5.8_
 
-  - [ ] 4.18 Add `resolveAnchor(paperText, anchor)` to `src/data/anchor.ts`
+  - [x] 4.18 Add `resolveAnchor(paperText, anchor)` to `src/data/anchor.ts`
     - Accept only when `start ≥ 0`, `start < end`, `end ≤ length`, `fullText.slice(start, end) === quote`, and `page` equals the page of the block containing `start`; return a typed reason on failure for the "passage does not match the paper text" message
     - _Requirements: 10.5, 10.6_
 
@@ -216,7 +216,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Generate Paper_Text versions plus valid anchors and anchors corrupted in offset, quote or page; assert acceptance if and only if every condition holds
     - **Validates: Requirements 10.5, 10.6**
 
-  - [ ] 4.20 Create `src/lib/evidence-record.ts` with the Evidence_Record schema and pure helpers
+  - [x] 4.20 Create `src/lib/evidence-record.ts` with the Evidence_Record schema and pure helpers
     - Zod schemas for the eleven Dimension_Ids, Dimension_States, Evidence_Items (text, Item_Kind, Confidence, Review_Status, variable role, `derivesFrom`, anchor required outside `publication`, Extracted_Provenance); `serialiseRecord`/`parseRecord`
     - `validateRecord` rejecting omitted, duplicated or unknown Dimension_Ids or a missing state
     - `canSetDimensionState(state, items)`; `metadataOnlyRecord(record)` setting the ten non-`publication` Dimensions to `not-extractable` with no items; `pendingRecord()`
