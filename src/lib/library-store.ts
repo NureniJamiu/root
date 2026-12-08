@@ -1903,12 +1903,18 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       userId: string,
       entryId: string,
       itemId: string,
-      edit: Partial<Pick<EvidenceItem, 'text' | 'itemKind' | 'confidence' | 'variableRole' | 'anchor'>>,
+      edit: Partial<
+        Pick<EvidenceItem, 'text' | 'itemKind' | 'confidence' | 'variableRole' | 'derivesFrom' | 'anchor'>
+      >,
     ): Promise<EvidenceItem | null> {
       const record = await readRecord(userId, entryId);
       if (!record) return null;
       const current = record.dimensions.flatMap((d) => d.items).find((i) => i.id === itemId);
       if (!current) return null;
+
+      if ('text' in edit && (typeof edit.text !== 'string' || edit.text.trim().length === 0)) {
+        throw new LibraryError(400, 'invalid', 'Evidence item text cannot be empty.');
+      }
 
       const merged: EvidenceItem = {
         ...current,
@@ -1920,6 +1926,10 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       if ('variableRole' in edit) {
         if (edit.variableRole === undefined) delete merged.variableRole;
         else merged.variableRole = edit.variableRole;
+      }
+      if ('derivesFrom' in edit) {
+        if (edit.derivesFrom === undefined) delete merged.derivesFrom;
+        else merged.derivesFrom = edit.derivesFrom;
       }
 
       const parsed = evidenceItemSchema.safeParse(merged);
@@ -1970,14 +1980,18 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
         }
       }
 
-      // Mark AI provenance edited; a verified item returns to accepted when its
-      // text or anchor changed (Requirement 12.6).
+      // Mark AI provenance edited; keep extracted provenance's anchor in sync;
+      // a verified item returns to accepted when its text or anchor changed (Requirement 12.6).
       let reviewStatus = editedItem.reviewStatus;
       if (reviewStatus === 'verified' && (textChanged || anchorChanged)) reviewStatus = 'accepted';
+      let nextProvenance = markEdited(editedItem.provenance);
+      if (anchorChanged && editedItem.anchor && nextProvenance.origin === 'extracted') {
+        nextProvenance = { ...nextProvenance, anchor: { ...editedItem.anchor } };
+      }
       const finalItem: EvidenceItem = {
         ...editedItem,
         reviewStatus,
-        provenance: markEdited(editedItem.provenance),
+        provenance: nextProvenance,
       };
 
       const now = new Date().toISOString();

@@ -98,7 +98,8 @@ export function extractedProvenance(anchor: PassageAnchor, extractor: Extractor)
   return { origin: 'extracted', anchor: { ...anchor }, extractor: copied, edited: false };
 }
 
-/** The provenance after a researcher edit: AI items become `edited`, others are unchanged. */
+/** The provenance after a researcher edit: AI items (including AI-extracted ones) become `edited`, others are unchanged. */
 export function markEdited(p: Provenance): Provenance {
-  return p.origin === 'ai' && !p.edited ? { ...p, edited: true } : p;
+  const isAi = p.origin === 'ai' || (p.origin === 'extracted' && p.extractor.by === 'ai');
+  return isAi && !p.edited ? { ...p, edited: true } : p;
 }

@@ -1,15 +1,20 @@
 // @vitest-environment node
+import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { PassageAnchor } from '../../data/anchor';
+import { extractedProvenance } from '../../data/model/provenance';
 import { createSearchIndex } from '../ai/search-index';
 import type { SearchIndex } from '../ai/search-index';
 import { memoryBlobStore } from '../blob-store';
 import {
+  ANCHOR_MISMATCH_ERROR,
   createLibraryRouter,
   createProjectInclusionsRouter,
+  ITEM_NO_BACKING_PASSAGE_ERROR,
   SEARCH_EMPTY_MESSAGE,
   SEARCH_QUERY_MAX_LENGTH,
 } from '../library-api';
@@ -21,6 +26,7 @@ import type {
   ReferenceImportResult,
 } from '../library-api';
 import { createLibraryStore, LIBRARY_LIMITS } from '../library-store';
+import type { AcceptAllResult, EvidenceItem, EvidenceRecord } from '../library-store';
 import { parseReferences, REFERENCE_MAX_BYTES, REFERENCE_MAX_ENTRIES } from '../reference-io';
 import { LOOKUP_TIMEOUT_MS, SEARCH_RESULT_LIMIT } from '../scholarly-registry';
 import type { ScholarlyRegistry } from '../scholarly-registry';
@@ -1654,6 +1660,404 @@ describe('/api/projects/:pid/inclusions (task 8.10)', () => {
     const okBody = (await okRetry.json()) as { indexed: boolean };
     expect(okBody.indexed).toBe(true);
     expect(await realIndex.keywordSearch('user-1', 'proj-1', 'quantum coherence', 10)).toHaveLength(1);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Evidence_Item and Dimension_State routes (task 8.11)                       */
+/* -------------------------------------------------------------------------- */
+
+describe('/api/library/entries/:id/items and dimensions routes', () => {
+  const SAMPLE_TEXT = 'The intervention reduced fatigue by 28% across all three cohorts.';
+
+  async function seedEntryWithText(
+    store: ReturnType<typeof createLibraryStore>,
+    userId = 'user-1',
+    text = SAMPLE_TEXT,
+  ) {
+    const entry = await store.create(userId, 'pro', {
+      origin: 'researcher',
+      contentState: 'full-text',
+      metadata: { title: 'Clinical Study' },
+    });
+    await store.addPaperTextVersion(
+      userId,
+      entry.id,
+      text,
+      [{ kind: 'paragraph', page: 1, start: 0, end: text.length, extractable: true }],
+      1,
+    );
+    return entry;
+  }
+
+  function makeAnchor(entryId: string, text: string, start: number, end: number): PassageAnchor {
+    return {
+      libraryEntryId: entryId,
+      version: 1,
+      page: 1,
+      start,
+      end,
+      quote: text.slice(start, end),
+    };
+  }
+
+  function makeAiCandidate(entryId: string, anchor: PassageAnchor, text = 'Fatigue fell by 28%'): EvidenceItem {
+    return {
+      id: crypto.randomUUID(),
+      entryId,
+      dimensionId: 'findings',
+      text,
+      itemKind: 'stated',
+      confidence: 'supported',
+      reviewStatus: 'candidate',
+      anchor,
+      provenance: extractedProvenance(anchor, {
+        by: 'ai',
+        ai: { feature: 'ai.extract', model: 'gemini-2.5-flash', acceptedAt: '2024-01-01T00:00:00.000Z' },
+      }),
+    };
+  }
+
+  it('creates a manual stated item with researcher provenance and sets the dimension to found (Reqs 11.10, 11.16)', async () => {
+    const { store, call } = await start();
+    const entry = await seedEntryWithText(store);
+    const anchor = makeAnchor(entry.id, SAMPLE_TEXT, 0, 39);
+
+    const res = await call(`/entries/${entry.id}/items`, {
+      body: { dimensionId: 'findings', text: anchor.quote, anchor },
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as EvidenceItem;
+    expect(created).toMatchObject({
+      entryId: entry.id,
+      dimensionId: 'findings',
+      text: anchor.quote,
+      itemKind: 'stated',
+      confidence: 'supported',
+      reviewStatus: 'accepted',
+      anchor,
+      provenance: {
+        origin: 'extracted',
+        anchor,
+        extractor: { by: 'researcher' },
+        edited: false,
+      },
+    });
+
+    const record = await store.getRecord('user-1', entry.id);
+    expect(record!.dimensions.find((d) => d.dimensionId === 'findings')!.state).toBe('found');
+  });
+
+  it('rejects anchorless and non-matching items with matching messages and stores nothing (Reqs 10.4, 10.6)', async () => {
+    const { store, call } = await start();
+    const entry = await seedEntryWithText(store);
+
+    // Anchorless outside `publication` (Req 10.4).
+    const noAnchor = await call(`/entries/${entry.id}/items`, {
+      body: { dimensionId: 'findings', text: 'Unsupported claim' },
+    });
+    expect(noAnchor.status).toBe(400);
+    expect((await noAnchor.json()).error).toBe(ITEM_NO_BACKING_PASSAGE_ERROR);
+
+    // Wrong quote (Req 10.6).
+    const badQuote = await call(`/entries/${entry.id}/items`, {
+      body: {
+        dimensionId: 'findings',
+        text: 'Drifted quote',
+        anchor: { ...makeAnchor(entry.id, SAMPLE_TEXT, 0, 16), quote: 'Completely wrong' },
+      },
+    });
+    expect(badQuote.status).toBe(400);
+    expect(((await badQuote.json()).error as string).toLowerCase()).toContain('passage does not match the paper text');
+
+    // Wrong page (Req 10.6).
+    const badPage = await call(`/entries/${entry.id}/items`, {
+      body: {
+        dimensionId: 'findings',
+        text: 'Wrong page',
+        anchor: { ...makeAnchor(entry.id, SAMPLE_TEXT, 0, 16), page: 2 },
+      },
+    });
+    expect(badPage.status).toBe(400);
+    expect(((await badPage.json()).error as string).toLowerCase()).toContain('passage does not match the paper text');
+
+    // Empty text.
+    const emptyText = await call(`/entries/${entry.id}/items`, {
+      body: {
+        dimensionId: 'findings',
+        text: '   ',
+        anchor: makeAnchor(entry.id, SAMPLE_TEXT, 0, 16),
+      },
+    });
+    expect(emptyText.status).toBe(400);
+
+    // Nothing was stored.
+    const record = await store.getRecord('user-1', entry.id);
+    expect(record!.dimensions.find((d) => d.dimensionId === 'findings')!.items).toEqual([]);
+  });
+
+  it('handles accept, reject, and mark verified with status checks (Reqs 12.2, 12.3, 12.5)', async () => {
+    const { store, call } = await start();
+    const entry = await seedEntryWithText(store);
+    const a1 = makeAnchor(entry.id, SAMPLE_TEXT, 0, 39);
+    const a2 = makeAnchor(entry.id, SAMPLE_TEXT, 40, SAMPLE_TEXT.length);
+    const c1 = (await store.addItem('user-1', entry.id, makeAiCandidate(entry.id, a1, 'First')))!;
+    const c2 = (await store.addItem('user-1', entry.id, makeAiCandidate(entry.id, a2, 'Second')))!;
+
+    // Verify before accept is refused (Req 12.5).
+    const earlyVerify = await call(`/entries/${entry.id}/items/${c1.id}/verify`, { method: 'POST' });
+    expect(earlyVerify.status).toBe(400);
+
+    // Accept records acceptance time and preserves text/kind/confidence/anchor (Req 12.2).
+    const acc = await call(`/entries/${entry.id}/items/${c1.id}/accept`, { method: 'POST' });
+    expect(acc.status).toBe(200);
+    const accepted = (await acc.json()) as EvidenceItem;
+    expect(accepted.reviewStatus).toBe('accepted');
+    expect(accepted.text).toBe('First');
+    expect(
+      accepted.provenance.origin === 'extracted' &&
+        accepted.provenance.extractor.by === 'ai' &&
+        accepted.provenance.extractor.ai.acceptedAt,
+    ).not.toBe('2024-01-01T00:00:00.000Z');
+
+    // Mark verified succeeds from `accepted` (Req 12.5).
+    const ver = await call(`/entries/${entry.id}/items/${c1.id}/verify`, { method: 'POST' });
+    expect(ver.status).toBe(200);
+    expect(((await ver.json()) as EvidenceItem).reviewStatus).toBe('verified');
+
+    // Reject keeps the item in the record with status `rejected` (Req 12.3).
+    const rej = await call(`/entries/${entry.id}/items/${c2.id}/reject`, { method: 'POST' });
+    expect(rej.status).toBe(200);
+    expect(((await rej.json()) as EvidenceItem).reviewStatus).toBe('rejected');
+    expect((await store.getItem('user-1', entry.id, c2.id))?.reviewStatus).toBe('rejected');
+  });
+
+  it('edits items, marks AI provenance edited, downgrades verified on text/anchor edit, and rejects invalid edits (Reqs 12.4, 12.6, 12.11)', async () => {
+    const { store, call } = await start();
+    const entry = await seedEntryWithText(store);
+    const a1 = makeAnchor(entry.id, SAMPLE_TEXT, 0, 39);
+    const a2 = makeAnchor(entry.id, SAMPLE_TEXT, 40, SAMPLE_TEXT.length);
+    const item = (await store.addItem('user-1', entry.id, makeAiCandidate(entry.id, a1, 'Original text')))!;
+    await store.acceptItem('user-1', entry.id, item.id);
+    await store.markVerified('user-1', entry.id, item.id);
+
+    // Editing confidence alone keeps `verified` and marks AI provenance `edited: true` (Reqs 12.4, 12.6).
+    const confRes = await call(`/entries/${entry.id}/items/${item.id}`, {
+      method: 'PUT',
+      body: { confidence: 'partially-supported' },
+    });
+    expect(confRes.status).toBe(200);
+    const afterConf = (await confRes.json()) as EvidenceItem;
+    expect(afterConf.reviewStatus).toBe('verified');
+    expect(afterConf.confidence).toBe('partially-supported');
+    expect(afterConf.provenance.edited).toBe(true);
+
+    // Editing text on a `verified` item returns it to `accepted` (Req 12.6).
+    const textRes = await call(`/entries/${entry.id}/items/${item.id}`, {
+      method: 'PUT',
+      body: { text: 'Refined statement' },
+    });
+    expect(textRes.status).toBe(200);
+    const afterText = (await textRes.json()) as EvidenceItem;
+    expect(afterText.reviewStatus).toBe('accepted');
+    expect(afterText.text).toBe('Refined statement');
+
+    // Re-verify, then edit anchor -> returns to `accepted`.
+    await store.markVerified('user-1', entry.id, item.id);
+    const anchorRes = await call(`/entries/${entry.id}/items/${item.id}`, {
+      method: 'PUT',
+      body: { anchor: a2 },
+    });
+    expect(anchorRes.status).toBe(200);
+    const afterAnchor = (await anchorRes.json()) as EvidenceItem;
+    expect(afterAnchor.reviewStatus).toBe('accepted');
+    expect(afterAnchor.anchor).toEqual(a2);
+
+    // Invalid edits (empty text, bad anchor, interpretation without stated root) leave prior values unchanged (Req 12.11).
+    const emptyEdit = await call(`/entries/${entry.id}/items/${item.id}`, {
+      method: 'PUT',
+      body: { text: '' },
+    });
+    expect(emptyEdit.status).toBe(400);
+
+    const badAnchorEdit = await call(`/entries/${entry.id}/items/${item.id}`, {
+      method: 'PUT',
+      body: { anchor: { ...a1, quote: 'Mismatch' } },
+    });
+    expect(badAnchorEdit.status).toBe(400);
+    expect(((await badAnchorEdit.json()).error as string).toLowerCase()).toContain('passage does not match the paper text');
+
+    const interpEdit = await call(`/entries/${entry.id}/items/${item.id}`, {
+      method: 'PUT',
+      body: { itemKind: 'interpretation' },
+    });
+    expect(interpEdit.status).toBe(400);
+
+    const unchanged = await store.getItem('user-1', entry.id, item.id);
+    expect(unchanged).toEqual(afterAnchor);
+  });
+
+  it('supports accept-all and single-step undo accept-all (Req 12.8)', async () => {
+    const { store, call } = await start();
+    const entry = await seedEntryWithText(store);
+    const a1 = makeAnchor(entry.id, SAMPLE_TEXT, 0, 20);
+    const a2 = makeAnchor(entry.id, SAMPLE_TEXT, 21, 39);
+    const c1 = (await store.addItem('user-1', entry.id, makeAiCandidate(entry.id, a1, 'One')))!;
+    const c2 = (await store.addItem('user-1', entry.id, makeAiCandidate(entry.id, a2, 'Two')))!;
+    const before = await store.getRecord('user-1', entry.id);
+
+    const accAll = await call(`/entries/${entry.id}/items/accept-all`, {
+      body: { dimensionId: 'findings' },
+    });
+    expect(accAll.status).toBe(200);
+    const token = (await accAll.json()) as AcceptAllResult;
+    expect(token.acceptedItemIds.sort()).toEqual([c1.id, c2.id].sort());
+
+    const afterAccept = await store.getRecord('user-1', entry.id);
+    expect(
+      afterAccept!.dimensions
+        .find((d) => d.dimensionId === 'findings')!
+        .items.every((i) => i.reviewStatus === 'accepted'),
+    ).toBe(true);
+
+    const undo = await call(`/entries/${entry.id}/items/undo-accept-all`, {
+      body: token,
+    });
+    expect(undo.status).toBe(200);
+    const afterUndo = (await undo.json()) as EvidenceRecord;
+    expect(afterUndo).toEqual(before);
+  });
+
+  it('sets Dimension_State with setByResearcher and rejects inconsistent states (Reqs 12.7, 12.12)', async () => {
+    const { store, call } = await start();
+    const entry = await seedEntryWithText(store);
+
+    // Setting `found` when dimension has no items is refused (Req 12.12).
+    const badFound = await call(`/entries/${entry.id}/dimensions/limitations`, {
+      method: 'PUT',
+      body: { state: 'found' },
+    });
+    expect(badFound.status).toBe(400);
+
+    // Setting `absent` with reason succeeds and marks `setByResearcher: true` (Req 12.7).
+    const setAbsent = await call(`/entries/${entry.id}/dimensions/limitations`, {
+      method: 'PUT',
+      body: { state: 'absent', reason: 'Paper does not discuss limitations.' },
+    });
+    expect(setAbsent.status).toBe(200);
+    const rec = (await setAbsent.json()) as EvidenceRecord;
+    expect(rec.dimensions.find((d) => d.dimensionId === 'limitations')).toMatchObject({
+      state: 'absent',
+      setByResearcher: true,
+      reason: 'Paper does not discuss limitations.',
+    });
+
+    // Adding an accepted item makes `absent` inconsistent (Req 12.12).
+    const anchor = makeAnchor(entry.id, SAMPLE_TEXT, 0, 20);
+    const addRes = await call(`/entries/${entry.id}/items`, {
+      body: { dimensionId: 'limitations', text: anchor.quote, anchor },
+    });
+    expect(addRes.status).toBe(201);
+
+    const conflict = await call(`/entries/${entry.id}/dimensions/limitations`, {
+      method: 'PUT',
+      body: { state: 'absent' },
+    });
+    expect(conflict.status).toBe(400);
+    const stillFound = await store.getRecord('user-1', entry.id);
+    expect(stillFound!.dimensions.find((d) => d.dimensionId === 'limitations')!.state).toBe('found');
+  });
+
+  it('returns identical 404 bodies for missing and foreign entries/items (Req 1.4)', async () => {
+    const { store, call } = await start();
+    const foreign = await seedEntryWithText(store, 'user-2');
+    const foreignItem = (await store.addItem(
+      'user-2',
+      foreign.id,
+      makeAiCandidate(foreign.id, makeAnchor(foreign.id, SAMPLE_TEXT, 0, 20)),
+    ))!;
+
+    const missingId = crypto.randomUUID();
+    const missingItemId = crypto.randomUUID();
+
+    // POST /items
+    const pMissing = await call(`/entries/${missingId}/items`, {
+      body: { dimensionId: 'findings', text: 'x', anchor: makeAnchor(missingId, SAMPLE_TEXT, 0, 5) },
+    });
+    const pForeign = await call(`/entries/${foreign.id}/items`, {
+      body: { dimensionId: 'findings', text: 'x', anchor: makeAnchor(foreign.id, SAMPLE_TEXT, 0, 5) },
+    });
+    expect(pMissing.status).toBe(404);
+    expect(pForeign.status).toBe(404);
+    expect(await pMissing.json()).toEqual(await pForeign.json());
+
+    // POST /items/:itemId/accept
+    const aMissing = await call(`/entries/${missingId}/items/${missingItemId}/accept`, { method: 'POST' });
+    const aForeign = await call(`/entries/${foreign.id}/items/${foreignItem.id}/accept`, { method: 'POST' });
+    expect(aMissing.status).toBe(404);
+    expect(aForeign.status).toBe(404);
+    expect(await aMissing.json()).toEqual(await aForeign.json());
+
+    // PUT /dimensions/:dim
+    const dMissing = await call(`/entries/${missingId}/dimensions/findings`, {
+      method: 'PUT',
+      body: { state: 'absent' },
+    });
+    const dForeign = await call(`/entries/${foreign.id}/dimensions/findings`, {
+      method: 'PUT',
+      body: { state: 'absent' },
+    });
+    expect(dMissing.status).toBe(404);
+    expect(dForeign.status).toBe(404);
+    expect(await dMissing.json()).toEqual(await dForeign.json());
+  });
+
+  it('returns an error without mutating prior stored values when a store write fails (Req 12.13)', async () => {
+    const sql = memorySql();
+    const realStore = createLibraryStore(sql, memoryBlobStore());
+    const entry = await seedEntryWithText(realStore);
+    const item = (await realStore.addItem(
+      'user-1',
+      entry.id,
+      makeAiCandidate(entry.id, makeAnchor(entry.id, SAMPLE_TEXT, 0, 20), 'Kept text'),
+    ))!;
+    const before = await realStore.getRecord('user-1', entry.id);
+
+    const failingStore: typeof realStore = {
+      ...realStore,
+      acceptItem: async () => {
+        throw new Error('storage offline');
+      },
+      editItem: async () => {
+        throw new Error('storage offline');
+      },
+      setDimensionState: async () => {
+        throw new Error('storage offline');
+      },
+    };
+    const { call } = await start({ store: failingStore });
+
+    const acc = await call(`/entries/${entry.id}/items/${item.id}/accept`, { method: 'POST' });
+    expect(acc.status).toBe(500);
+    expect(((await acc.json()).error as string).toLowerCase()).toContain('not saved');
+
+    const edit = await call(`/entries/${entry.id}/items/${item.id}`, {
+      method: 'PUT',
+      body: { text: 'New text' },
+    });
+    expect(edit.status).toBe(500);
+    expect(((await edit.json()).error as string).toLowerCase()).toContain('not saved');
+
+    const dim = await call(`/entries/${entry.id}/dimensions/limitations`, {
+      method: 'PUT',
+      body: { state: 'absent' },
+    });
+    expect(dim.status).toBe(500);
+    expect(((await dim.json()).error as string).toLowerCase()).toContain('not saved');
+
+    expect(await realStore.getRecord('user-1', entry.id)).toEqual(before);
+    // Keep ANCHOR_MISMATCH_ERROR referenced and verified.
+    expect(ANCHOR_MISMATCH_ERROR.toLowerCase()).toContain('passage does not match the paper text');
   });
 });
 

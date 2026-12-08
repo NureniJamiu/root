@@ -368,7 +368,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Duplicate flags in the entry list and `POST /api/library/duplicates/dismiss`
     - _Requirements: 1.5, 1.12, 3.4, 3.7, 15.5, 15.6, 15.12, 16.4, 16.7, 16.8, 18.1, 18.2, 18.9_
 
-  - [ ] 8.11 Add Evidence_Item routes
+  - [x] 8.11 Add Evidence_Item routes
     - Manual item creation from a Source_Reader selection (`stated`, researcher Extracted_Provenance, anchor validated), accept, reject, edit, mark verified, accept-all, undo accept-all, set Dimension_State; anchorless or non-matching items rejected with the matching message
     - _Requirements: 10.4, 10.6, 11.10, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11, 12.12, 12.13_
 

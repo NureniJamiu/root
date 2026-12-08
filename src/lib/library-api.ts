@@ -25,16 +25,30 @@
  * Requirement 1.9); anything else is a logged 500.
  */
 
+import crypto from 'node:crypto';
 import express from 'express';
 
+import { passageAnchorSchema } from '../data/anchor';
+import type { PassageAnchor } from '../data/anchor';
+import { extractedProvenance, researcherProvenance } from '../data/model/provenance';
 import type { AiStore } from './ai/ai-store';
 import type { Plan } from './ai/plans';
 import { libraryChunks } from './ai/project-content';
 import type { SearchIndex } from './ai/search-index';
 import type { FetchLike } from './ai/web-search';
 import { normaliseDoi } from './doi';
+import {
+  CONFIDENCES,
+  DIMENSION_IDS,
+  DIMENSION_REASON_MAX,
+  DIMENSION_STATES,
+  ITEM_KINDS,
+  isMetadataOnlyDimension,
+} from './evidence-record';
+import type { Confidence, DimensionId, DimensionState, EvidenceItem, ItemKind } from './evidence-record';
 import { LibraryError, sha256Hex } from './library-store';
 import type {
+  AcceptAllResult,
   InclusionStatus,
   IngestionJob,
   LibraryEntry,
@@ -88,6 +102,12 @@ export const SEARCH_QUERY_MAX_LENGTH = 300;
 
 /** Message shown when a Library_Search matches no works (Requirement 2.6). */
 export const SEARCH_EMPTY_MESSAGE = 'No works matched your search.';
+
+/** Rejection message for an Evidence_Item outside `publication` without a Passage_Anchor (Requirement 10.4). */
+export const ITEM_NO_BACKING_PASSAGE_ERROR = 'This item has no backing passage.';
+
+/** Rejection message for a Passage_Anchor that fails resolution against Paper_Text (Requirement 10.6). */
+export const ANCHOR_MISMATCH_ERROR = 'The passage does not match the paper text.';
 
 /** One Library_Search result returned by `GET /api/library/search` (Requirement 2.6). */
 export interface LibrarySearchResult {
@@ -1273,6 +1293,255 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
     }
   });
 
+  /* ------------------------------------------------------------------------ */
+  /* Evidence_Item and Dimension_State routes (task 8.11)                     */
+  /* ------------------------------------------------------------------------ */
+
+  /** The 404 body used for a missing or foreign Evidence_Item (identical, Requirement 1.4). */
+  function itemNotFound(res: express.Response): express.Response {
+    return res.status(404).json({ error: 'Evidence item not found' });
+  }
+
+  // Manual Evidence_Item creation from a Source_Reader selection
+  // (Requirements 10.3, 10.4, 10.5, 10.6, 11.10, 11.16, 12.13).
+  // Stamps `itemKind: 'stated'`, `reviewStatus: 'accepted'`,
+  // `confidence: 'supported'`, and researcher Extracted_Provenance, validates
+  // the Passage_Anchor against stored Paper_Text, and sets the Dimension to `found`.
+  router.post('/entries/:id/items', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entryId = String(req.params.id);
+      const entry = await store.get(userId, entryId);
+      if (!entry) return notFound(res);
+
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+
+      const rawDim = body.dimensionId ?? body.dimension;
+      if (typeof rawDim !== 'string' || !VALID_DIMENSION_IDS.has(rawDim)) {
+        return res.status(400).json({ error: 'Invalid dimension id.', code: 'invalid' });
+      }
+      const dimensionId = rawDim as DimensionId;
+
+      if (typeof body.text !== 'string' || body.text.trim().length === 0) {
+        return res.status(400).json({ error: 'Evidence item text cannot be empty.', code: 'invalid' });
+      }
+      const text = body.text;
+
+      let variableRole: string | undefined;
+      if ('variableRole' in body && body.variableRole !== undefined && body.variableRole !== null) {
+        if (typeof body.variableRole !== 'string' || body.variableRole.trim().length === 0) {
+          return res.status(400).json({ error: 'Field "variableRole" must be a non-empty string.', code: 'invalid' });
+        }
+        variableRole = body.variableRole.trim();
+      }
+
+      const anchorResult = parseItemAnchor(body.anchor, entry.id, dimensionId);
+      if (!anchorResult.ok) {
+        return res.status(400).json({ error: anchorResult.error, code: 'invalid' });
+      }
+      const anchor = anchorResult.anchor;
+
+      const item: EvidenceItem = {
+        id: crypto.randomUUID(),
+        entryId: entry.id,
+        dimensionId,
+        text,
+        itemKind: 'stated',
+        confidence: 'supported',
+        reviewStatus: 'accepted',
+        ...(variableRole !== undefined ? { variableRole } : {}),
+        anchor,
+        provenance: anchor
+          ? extractedProvenance(anchor, { by: 'researcher' })
+          : researcherProvenance(),
+      };
+
+      const created = await store.addItem(userId, entry.id, item);
+      if (!created) return notFound(res);
+      return res.status(201).json(created);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The evidence item was not saved.');
+    }
+  });
+
+  // Accept every `candidate` Evidence_Item of a Dimension (or whole entry) as
+  // one action, returning the undo token for `undo-accept-all` (Requirements
+  // 12.8, 12.13). Registered before `/entries/:id/items/:itemId`.
+  router.post('/entries/:id/items/accept-all', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entryId = String(req.params.id);
+      if (!(await store.owns(userId, entryId))) return notFound(res);
+
+      let dimensionId: DimensionId | undefined;
+      if (req.body !== undefined && req.body !== null) {
+        if (typeof req.body !== 'object' || Array.isArray(req.body)) {
+          return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+        }
+        const body = req.body as Record<string, unknown>;
+        const rawDim = body.dimensionId ?? body.dimension;
+        if (rawDim !== undefined && rawDim !== null) {
+          if (typeof rawDim !== 'string' || !VALID_DIMENSION_IDS.has(rawDim)) {
+            return res.status(400).json({ error: 'Invalid dimension id.', code: 'invalid' });
+          }
+          dimensionId = rawDim as DimensionId;
+        }
+      }
+
+      const token = await store.acceptAll(userId, entryId, dimensionId);
+      if (!token) return notFound(res);
+      return res.status(200).json(token);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The accept-all change was not saved.');
+    }
+  });
+
+  // Single-step undo of one `accept-all` action, returning each item accepted
+  // by that action to `candidate` and restoring its prior acceptance time
+  // (Requirements 12.8, 12.13). Registered before `/entries/:id/items/:itemId`.
+  router.post('/entries/:id/items/undo-accept-all', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entryId = String(req.params.id);
+      if (!(await store.owns(userId, entryId))) return notFound(res);
+
+      const parsed = parseAcceptAllToken(req.body, entryId);
+      if (!parsed.ok) {
+        return res.status(400).json({ error: parsed.error, code: 'invalid' });
+      }
+
+      const record = await store.undoAcceptAll(userId, parsed.token);
+      if (!record) return notFound(res);
+      return res.status(200).json(record);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The undo accept-all change was not saved.');
+    }
+  });
+
+  // Accept a `candidate` Evidence_Item, recording the acceptance time in its
+  // Extracted_Provenance (Requirements 12.2, 12.13).
+  router.post('/entries/:id/items/:itemId/accept', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const updated = await store.acceptItem(userId, String(req.params.id), String(req.params.itemId));
+      if (!updated) return itemNotFound(res);
+      return res.status(200).json(updated);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The evidence item change was not saved.');
+    }
+  });
+
+  // Reject an Evidence_Item: sets Review_Status to `rejected` while keeping the
+  // item in the Evidence_Record (Requirements 12.3, 12.13).
+  router.post('/entries/:id/items/:itemId/reject', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const updated = await store.rejectItem(userId, String(req.params.id), String(req.params.itemId));
+      if (!updated) return itemNotFound(res);
+      return res.status(200).json(updated);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The evidence item change was not saved.');
+    }
+  });
+
+  // Mark an `accepted` Evidence_Item as checked (`verified`). Refused for any
+  // status other than `accepted` (Requirements 12.5, 12.13).
+  router.post('/entries/:id/items/:itemId/verify', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const updated = await store.markVerified(userId, String(req.params.id), String(req.params.itemId));
+      if (!updated) return itemNotFound(res);
+      return res.status(200).json(updated);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The evidence item change was not saved.');
+    }
+  });
+
+  // Edit an Evidence_Item's text, itemKind, confidence, variableRole,
+  // derivesFrom or anchor (Requirements 10.4, 10.6, 12.4, 12.6, 12.11, 12.13).
+  // Rejects empty text, an invalid/non-matching anchor, or an interpretation
+  // naming no stated item, leaving prior values unchanged; marks AI provenance
+  // `edited: true`; returns a `verified` item to `accepted` on text/anchor edit.
+  router.put('/entries/:id/items/:itemId', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entryId = String(req.params.id);
+      const itemId = String(req.params.itemId);
+
+      const existing = await store.getItem(userId, entryId, itemId);
+      if (!existing) return itemNotFound(res);
+
+      const parsed = parseItemEdit(req.body, entryId, existing.dimensionId);
+      if (!parsed.ok) {
+        return res.status(400).json({ error: parsed.error, code: 'invalid' });
+      }
+
+      const updated = await store.editItem(userId, entryId, itemId, parsed.edit);
+      if (!updated) return itemNotFound(res);
+      return res.status(200).json(updated);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The evidence item change was not saved.');
+    }
+  });
+
+  // Set a Dimension's Dimension_State as Researcher-set, validated against its
+  // items via `canSetDimensionState` (Requirements 12.7, 12.12, 12.13).
+  router.put('/entries/:id/dimensions/:dim', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entryId = String(req.params.id);
+      if (!(await store.owns(userId, entryId))) return notFound(res);
+
+      const rawDim = String(req.params.dim);
+      if (!VALID_DIMENSION_IDS.has(rawDim)) {
+        return res.status(400).json({ error: 'Invalid dimension id.', code: 'invalid' });
+      }
+      const dimensionId = rawDim as DimensionId;
+
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+
+      if (typeof body.state !== 'string' || !VALID_DIMENSION_STATES.has(body.state)) {
+        return res.status(400).json({
+          error: 'Invalid dimension state. Expected found, absent, not-extractable, or not-applicable.',
+          code: 'invalid',
+        });
+      }
+      const state = body.state as DimensionState;
+
+      let reason: string | undefined;
+      if ('reason' in body && body.reason !== undefined && body.reason !== null) {
+        if (typeof body.reason !== 'string') {
+          return res.status(400).json({ error: 'Field "reason" must be a string or null.', code: 'invalid' });
+        }
+        if (body.reason.length > DIMENSION_REASON_MAX) {
+          return res.status(400).json({
+            error: `Reason must be at most ${DIMENSION_REASON_MAX} characters.`,
+            code: 'invalid',
+          });
+        }
+        reason = body.reason;
+      }
+
+      const record = await store.setDimensionState(userId, entryId, dimensionId, state, reason);
+      if (!record) return notFound(res);
+      return res.status(200).json(record);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The dimension state change was not saved.');
+    }
+  });
+
   /** Resolve each inclusion's project title through the optional `projectTitles` dep. */
   async function withProjectTitles(userId: string, inclusions: ProjectInclusion[]): Promise<InclusionView[]> {
     if (inclusions.length === 0) return [];
@@ -2286,4 +2555,186 @@ function toSearchResult(record: RegistryRecord): LibrarySearchResult {
   }
 
   return out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Evidence_Item and Dimension_State helpers                                  */
+/* -------------------------------------------------------------------------- */
+
+const VALID_DIMENSION_IDS: ReadonlySet<string> = new Set<DimensionId>(DIMENSION_IDS);
+const VALID_DIMENSION_STATES: ReadonlySet<string> = new Set<DimensionState>(DIMENSION_STATES);
+const VALID_ITEM_KINDS: ReadonlySet<string> = new Set<ItemKind>(ITEM_KINDS);
+const VALID_CONFIDENCES: ReadonlySet<string> = new Set<Confidence>(CONFIDENCES);
+
+type ItemAnchorResult =
+  | { readonly ok: true; readonly anchor: PassageAnchor | null }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * Parse and validate an Evidence_Item's Passage_Anchor input (Requirements
+ * 10.3, 10.4, 10.6). Outside `publication`, a missing or null anchor is
+ * rejected with {@link ITEM_NO_BACKING_PASSAGE_ERROR}; a structurally invalid
+ * anchor or one naming another entry is rejected with
+ * {@link ANCHOR_MISMATCH_ERROR}.
+ */
+function parseItemAnchor(raw: unknown, entryId: string, dimensionId: DimensionId): ItemAnchorResult {
+  if (raw === undefined || raw === null) {
+    if (isMetadataOnlyDimension(dimensionId)) {
+      return { ok: true, anchor: null };
+    }
+    return { ok: false, error: ITEM_NO_BACKING_PASSAGE_ERROR };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: ANCHOR_MISMATCH_ERROR };
+  }
+  const obj = raw as Record<string, unknown>;
+  const candidate = {
+    ...obj,
+    libraryEntryId: obj.libraryEntryId === undefined ? entryId : obj.libraryEntryId,
+  };
+  if (candidate.libraryEntryId !== entryId) {
+    return { ok: false, error: ANCHOR_MISMATCH_ERROR };
+  }
+  const parsed = passageAnchorSchema.safeParse(candidate);
+  if (!parsed.success) {
+    return { ok: false, error: ANCHOR_MISMATCH_ERROR };
+  }
+  return { ok: true, anchor: parsed.data };
+}
+
+type ItemEditPatch = Partial<
+  Pick<EvidenceItem, 'text' | 'itemKind' | 'confidence' | 'variableRole' | 'derivesFrom' | 'anchor'>
+>;
+
+type ItemEditResult =
+  | { readonly ok: true; readonly edit: ItemEditPatch }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * Parse and validate a `PUT /entries/:id/items/:itemId` body (Requirements
+ * 10.4, 10.6, 12.4, 12.11). Rejects empty text, invalid enums, or a bad/missing
+ * anchor outside `publication` before any store write occurs.
+ */
+function parseItemEdit(raw: unknown, entryId: string, dimensionId: DimensionId): ItemEditResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Request body must be a JSON object.' };
+  }
+  const body = raw as Record<string, unknown>;
+  const edit: ItemEditPatch = {};
+  let touched = 0;
+
+  if ('text' in body) {
+    touched++;
+    if (typeof body.text !== 'string' || body.text.trim().length === 0) {
+      return { ok: false, error: 'Evidence item text cannot be empty.' };
+    }
+    edit.text = body.text;
+  }
+
+  if ('itemKind' in body) {
+    touched++;
+    if (typeof body.itemKind !== 'string' || !VALID_ITEM_KINDS.has(body.itemKind)) {
+      return { ok: false, error: 'Invalid item kind. Expected stated or interpretation.' };
+    }
+    edit.itemKind = body.itemKind as ItemKind;
+  }
+
+  if ('confidence' in body) {
+    touched++;
+    if (typeof body.confidence !== 'string' || !VALID_CONFIDENCES.has(body.confidence)) {
+      return {
+        ok: false,
+        error: 'Invalid confidence. Expected supported, partially-supported, or uncertain.',
+      };
+    }
+    edit.confidence = body.confidence as Confidence;
+  }
+
+  if ('variableRole' in body) {
+    touched++;
+    if (body.variableRole === null || body.variableRole === undefined) {
+      edit.variableRole = undefined;
+    } else if (typeof body.variableRole === 'string' && body.variableRole.trim().length > 0) {
+      edit.variableRole = body.variableRole.trim();
+    } else {
+      return { ok: false, error: 'Field "variableRole" must be a non-empty string or null.' };
+    }
+  }
+
+  if ('derivesFrom' in body) {
+    touched++;
+    if (body.derivesFrom === null || body.derivesFrom === undefined) {
+      edit.derivesFrom = undefined;
+    } else if (
+      Array.isArray(body.derivesFrom) &&
+      body.derivesFrom.every((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    ) {
+      edit.derivesFrom = body.derivesFrom.map((id) => id.trim());
+    } else {
+      return { ok: false, error: 'Field "derivesFrom" must be an array of item ids or null.' };
+    }
+  }
+
+  if ('anchor' in body) {
+    touched++;
+    const anchorResult = parseItemAnchor(body.anchor, entryId, dimensionId);
+    if (!anchorResult.ok) {
+      return { ok: false, error: anchorResult.error };
+    }
+    edit.anchor = anchorResult.anchor;
+  }
+
+  if (touched === 0) {
+    return { ok: false, error: 'Provide at least one evidence item field to update.' };
+  }
+  return { ok: true, edit };
+}
+
+type AcceptAllTokenResult =
+  | { readonly ok: true; readonly token: AcceptAllResult }
+  | { readonly ok: false; readonly error: string };
+
+/** Parse and validate the undo token body for `POST /entries/:id/items/undo-accept-all`. */
+function parseAcceptAllToken(raw: unknown, entryId: string): AcceptAllTokenResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Request body must be a JSON object.' };
+  }
+  const envelope = raw as Record<string, unknown>;
+  const src =
+    envelope.token && typeof envelope.token === 'object' && !Array.isArray(envelope.token)
+      ? (envelope.token as Record<string, unknown>)
+      : envelope;
+
+  if (src.entryId !== undefined && src.entryId !== entryId) {
+    return { ok: false, error: 'Undo token does not match this library entry.' };
+  }
+  if (
+    !Array.isArray(src.acceptedItemIds) ||
+    !src.acceptedItemIds.every((id): id is string => typeof id === 'string' && id.length > 0)
+  ) {
+    return { ok: false, error: 'Undo token must include acceptedItemIds.' };
+  }
+  if (typeof src.acceptedAt !== 'string' || src.acceptedAt.trim().length === 0) {
+    return { ok: false, error: 'Undo token must include acceptedAt.' };
+  }
+  if (!src.priorAcceptedAt || typeof src.priorAcceptedAt !== 'object' || Array.isArray(src.priorAcceptedAt)) {
+    return { ok: false, error: 'Undo token must include priorAcceptedAt.' };
+  }
+  const priorAcceptedAt: Record<string, string | null> = {};
+  for (const [key, val] of Object.entries(src.priorAcceptedAt as Record<string, unknown>)) {
+    if (val !== null && typeof val !== 'string') {
+      return { ok: false, error: 'Undo token priorAcceptedAt values must be strings or null.' };
+    }
+    priorAcceptedAt[key] = val;
+  }
+
+  return {
+    ok: true,
+    token: {
+      entryId,
+      acceptedItemIds: [...src.acceptedItemIds],
+      acceptedAt: src.acceptedAt,
+      priorAcceptedAt,
+    },
+  };
 }
