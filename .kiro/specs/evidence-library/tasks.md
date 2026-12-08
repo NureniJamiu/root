@@ -379,7 +379,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
 - [x] 9. Checkpoint: API
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 10. M1 rules in the shared engine (D7)
+- [x] 10. M1 rules in the shared engine (D7)
   - [x] 10.1 Extend `src/data/model/rules.ts`
     - Add the seven M1 ids to `RULE_IDS`; add optional `GraphView.library` (`inclusions: Map<entryId, status>`, `entries: Map<entryId, Set<version>>`); export `OBSERVATION_ONLY_RULES = { 'finding-unsourced', 'objective-without-evidence' }`
     - _Requirements: 14.1, 14.9_
@@ -415,16 +415,16 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Extend `loadProject` in `src/lib/app.ts` to attach the same `library` map read from the Library_Store for the user and project before the gap check
     - _Requirements: 14.12_
 
-  - [ ] 10.9 Write property test for migration and the Observation-only rules
+  - [x] 10.9 Write property test for migration and the Observation-only rules
     - **Property 33: Migration preserves issues and keeps the two rules off badges**
     - Generate canvases below version 3; assert equal issue sets before and after migration and no `finding-unsourced` or `objective-without-evidence` issue in the badge output
     - **Validates: Requirements 19.8**
 
-- [ ] 11. Checkpoint: rules
+- [-] 11. Checkpoint: rules
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 12. AI features: `ai.extract`, `ai.discover`, `ai.observe` (D8)
-  - [ ] 12.1 Add request and output schemas to `src/lib/ai/contracts.ts`
+  - [x] 12.1 Add request and output schemas to `src/lib/ai/contracts.ts`
     - `extractOutputSchema` (per-dimension `state?`, `reason?` ≤300 chars, `items?` with text, Item_Kind, Confidence, variable role, `derivesFrom`, anchor `{ version, page, start, end, quote }`), `discoverOutputSchema` (work refs + reason ≤500 chars naming cards used), `observeOutputSchema` (observation text, cited anchors, optional theme cards and connectors)
     - _Requirements: 11.1, 11.5, 15.2, 17.5_
 
