@@ -8,6 +8,7 @@
  * link still gives a usable reference. Pure.
  */
 
+import { SOURCE_AUTHORS_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../data';
 import type { Source } from '../data';
 
 export type CitationStyle = 'apa' | 'mla' | 'chicago';
@@ -312,4 +313,129 @@ export function bibtexEntry(source: Source, key: string): string {
   if (source.accessed) fields.push(['urldate', source.accessed]);
   const body = fields.map(([k, v]) => `  ${k} = {${v}}`).join(',\n');
   return `@${BIB_TYPES[source.kind]}{${key}${body ? `,\n${body}` : ''}\n}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* From Publication_Metadata                                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The Publication_Metadata of a Library_Entry, as a permissive, read-only
+ * input. Its structured shape (see the design's Data Models and
+ * `library-store.ts` `PublicationMetadata = Record<string, unknown>`) is still
+ * settling across tasks 4.3/4.5, so this reads each field defensively rather
+ * than requiring a fixed schema; unknown keys are ignored and nothing is
+ * invented.
+ */
+export interface PublicationMetadataInput {
+  readonly title?: unknown;
+  readonly authors?: unknown;
+  /** A publication year such as `2024`, or as a string. */
+  readonly year?: unknown;
+  /** A publication date: "2024", "2024-03" or "2024-03-18". */
+  readonly date?: unknown;
+  readonly container?: unknown;
+  readonly doi?: unknown;
+  readonly url?: unknown;
+  /** Kept only on the Library_Entry; never copied onto the citation record. */
+  readonly volume?: unknown;
+  readonly issue?: unknown;
+  readonly pages?: unknown;
+  /** An optional publication-type hint (e.g. from a registry record). */
+  readonly kind?: unknown;
+  readonly type?: unknown;
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** Trim and cap a text field at `SOURCE_TEXT_MAX`; drop it when empty. */
+function citeText(value: unknown): string | undefined {
+  const s = asString(value)?.trim();
+  return s ? s.slice(0, SOURCE_TEXT_MAX) : undefined;
+}
+
+/** The publication date at the precision held: "YYYY", "YYYY-MM" or "YYYY-MM-DD". */
+function citeDate(meta: PublicationMetadataInput): string | undefined {
+  const date = asString(meta.date)?.trim();
+  if (date) {
+    const m = date.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
+    if (m) return m[3] ? `${m[1]}-${m[2]}-${m[3]}` : m[2] ? `${m[1]}-${m[2]}` : m[1]!;
+  }
+  const year =
+    typeof meta.year === 'number' && Number.isInteger(meta.year)
+      ? String(meta.year)
+      : asString(meta.year)?.trim().match(/^\d{4}$/)?.[0];
+  return year && /^\d{4}$/.test(year) ? year : undefined;
+}
+
+/** A URL within the length limit and with an http(s) scheme, else dropped. */
+function citeUrl(value: unknown): string | undefined {
+  const url = asString(value)?.trim();
+  if (!url || url.length > SOURCE_URL_MAX || !/^https?:\/\//i.test(url)) return undefined;
+  return url;
+}
+
+/** Up to `SOURCE_AUTHORS_MAX` authors, each trimmed, capped and non-empty, in order. */
+function citeAuthors(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const authors = value
+    .map((a) => asString(a)?.trim())
+    .filter((a): a is string => !!a)
+    .slice(0, SOURCE_AUTHORS_MAX)
+    .map((a) => a.slice(0, SOURCE_TEXT_MAX));
+  return authors.length > 0 ? authors : undefined;
+}
+
+/**
+ * The source kind for the citation layout, inferred from the metadata.
+ *
+ * With no container the work is a stand-alone `other`. With a container the
+ * Publication_Metadata alone cannot always tell a journal from a publisher, so
+ * an explicit `kind`/`type` hint wins first; failing that, journal-article
+ * signals (volume, issue or pages) mark an `article`, and a bare container is
+ * treated as a publisher, i.e. a `book`. (Requirement 9.11.)
+ */
+function citeKind(meta: PublicationMetadataInput, container: string | undefined): Source['kind'] {
+  if (!container) return 'other';
+  const hint = (asString(meta.kind) ?? asString(meta.type))?.toLowerCase();
+  if (hint) {
+    if (/journal|article|proceeding|conference|paper/.test(hint)) return 'article';
+    if (/book|monograph|chapter/.test(hint)) return 'book';
+    if (/report|thesis|dissertation|working.?paper|preprint/.test(hint)) return 'report';
+    if (/web|online|page|post|blog/.test(hint)) return 'web';
+  }
+  const hasArticleSignal = [meta.volume, meta.issue, meta.pages].some((f) => !!asString(f)?.trim());
+  return hasArticleSignal ? 'article' : 'book';
+}
+
+/**
+ * Build a Source_Card `source` citation record from a Library_Entry's
+ * Publication_Metadata (Requirements 9.11, 9.12).
+ *
+ * Copies title, authors (in order), the publication date at the precision
+ * held, container, DOI and URL, leaving out any field the metadata lacks, and
+ * sets the kind from the container (see `citeKind`). Volume, issue and pages
+ * are deliberately not copied: they stay on the Library_Entry. Every text
+ * field is capped at 500 characters, at most 30 authors are kept, and a URL
+ * that is too long or has a non-http(s) scheme is dropped. The input is never
+ * mutated; the result is a fresh object.
+ */
+export function citationFromMetadata(meta: PublicationMetadataInput): Source {
+  const title = citeText(meta.title);
+  const authors = citeAuthors(meta.authors);
+  const published = citeDate(meta);
+  const container = citeText(meta.container);
+  const doi = citeText(meta.doi);
+  const url = citeUrl(meta.url);
+  return {
+    kind: citeKind(meta, container),
+    ...(title ? { title } : {}),
+    ...(authors ? { authors } : {}),
+    ...(published ? { published } : {}),
+    ...(container ? { container } : {}),
+    ...(doi ? { doi } : {}),
+    ...(url ? { url } : {}),
+  };
 }

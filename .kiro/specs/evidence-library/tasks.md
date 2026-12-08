@@ -129,7 +129,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - _Requirements: 1.5, 1.6, 1.8, 1.9, 1.10, 1.12, 1.13_
 
 - [ ] 4. Pure libraries
-  - [ ] 4.1 Create `src/lib/doi.ts` with `normaliseDoi`, `isDoiShape` and `normaliseTitle`
+  - [x] 4.1 Create `src/lib/doi.ts` with `normaliseDoi`, `isDoiShape` and `normaliseTitle`
     - Trim, strip a case-insensitive `https://doi.org/`, `http://doi.org/`, `https://dx.doi.org/`, `http://dx.doi.org/` or `doi:` prefix, lowercase; `isDoiShape` checks `10.<registrant>/<non-empty suffix>`
     - `normaliseTitle`: lowercase, remove punctuation, collapse whitespace, trim
     - _Requirements: 2.3, 2.5, 3.4, 3.5_
@@ -147,7 +147,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - DOI match across Content_States, SHA-256 match while the matching job is `queued`, title+year flag, different-DOI exclusion, re-flag after a title or year change
     - _Requirements: 3.1, 3.2, 3.4, 3.7_
 
-  - [ ] 4.5 Create the pure comparison part of `src/lib/metadata-verifier.ts`
+  - [x] 4.5 Create the pure comparison part of `src/lib/metadata-verifier.ts`
     - `fieldsMatch(a, b)`: title and container equal ignoring case, punctuation and repeated whitespace; authors equal family-name lists in order (case-insensitive); year equal
     - `fillFromRegistry(meta, record)`: fills only empty fields, records `fromRegistry`, never touches `researcherSet` fields
     - `decideStatus(meta, record | null, reason?)`: `verified`, `mismatch` with per-field diffs, `unverified` with reason, or `incomplete` naming empty Required_Citation_Fields (still recording diffs)
@@ -165,7 +165,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - One example per outcome: all match → `verified`; differing year → `mismatch` with both values; no record → `unverified`; missing container after fill → `incomplete` with diffs kept
     - _Requirements: 7.2, 7.3, 7.4, 7.5_
 
-  - [ ] 4.9 Add `citationFromMetadata(meta)` to `src/lib/citation.ts`
+  - [x] 4.9 Add `citationFromMetadata(meta)` to `src/lib/citation.ts`
     - Builds the Source_Card `source` citation record: title, authors in order, date at the precision held, container, DOI, URL; kind `article` for journal/proceedings, `book` for a publisher, `other` with no container; volume, issue and pages stay in the entry
     - Cut title, container, DOI and each author to 500 characters, keep the first 30 authors, omit a URL over 2,000 characters or with a non-http(s) scheme; never mutate the input
     - _Requirements: 9.11, 9.12_
@@ -174,7 +174,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - **Property 13: Source_Card citation record respects limits and kind**
     - **Validates: Requirements 9.11, 9.12**
 
-  - [ ] 4.11 Create `src/lib/reference-io.ts` with the BibTeX and RIS Reference_Parser and Reference_Printer
+  - [x] 4.11 Create `src/lib/reference-io.ts` with the BibTeX and RIS Reference_Parser and Reference_Printer
     - Parser: choose format by `.bib`/`.ris`; fill title, authors (file order), year or date, container, DOI, URL, volume, issue, pages; decode LaTeX accent commands to Unicode and remove grouping braces; skip entries with a syntax error or no title, reporting 1-based position, start line and reason, and continue
     - Printer: one entry per record, non-empty fields only, distinct BibTeX citation keys
     - Enforce 5 MB (5,242,880 bytes) and 2,000-entry limits as typed errors
@@ -193,7 +193,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - LaTeX accents (`{\"o}`, `\'e`), nested braces, an entry with no title and one with a syntax error reported with position, line and reason, over-limit files rejected
     - _Requirements: 8.1, 8.2, 8.8, 8.9_
 
-  - [ ] 4.15 Factor the pure grouping core and add the Paper_Text builder
+  - [x] 4.15 Factor the pure grouping core and add the Paper_Text builder
     - Move the pdf.js-independent loop out of `src/lib/pdfText.ts` so `pdfLayout.ts` (`linesOf`, `paragraphsOf`, `repeatedLines`, `pdfDetails`) serves both the live reader and ingestion, with no behaviour change for the reader (existing `pdfLayout.test.ts` and `reader.test.ts` still pass)
     - Create `src/lib/pdf-extract.ts` with pure `buildPaperText(pages)`: blocks (heading, paragraph, quote, item) with 1-based page, joined by exactly one `\n`, `start` = running length, `end = start + text.length`; pages with zero non-whitespace characters marked `extractable: false`; pages after 400 dropped with total page count recorded
     - _Requirements: 5.4, 5.6, 5.7, 5.8_
