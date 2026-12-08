@@ -4,13 +4,18 @@ import type { Server } from 'node:http';
 import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createSearchIndex } from '../ai/search-index';
+import type { SearchIndex } from '../ai/search-index';
 import { memoryBlobStore } from '../blob-store';
 import {
   createLibraryRouter,
+  createProjectInclusionsRouter,
   SEARCH_EMPTY_MESSAGE,
   SEARCH_QUERY_MAX_LENGTH,
 } from '../library-api';
 import type {
+  EntrySummary,
+  InclusionResponse,
   LibraryRouterOptions,
   LibrarySearchResponse,
   ReferenceImportResult,
@@ -34,9 +39,10 @@ afterEach(() => {
 async function start(overrides: Partial<LibraryRouterOptions> = {}) {
   const sql = memorySql();
   const store = createLibraryStore(sql, memoryBlobStore());
+  const index = overrides.index ?? createSearchIndex(sql);
   const scheduleTick = vi.fn();
   const app = express();
-  app.use('/api/library', (req, res, next) => {
+  const authMiddleware: express.RequestHandler = (req, res, next) => {
     const userId = req.header('x-user');
     if (!userId) {
       res.status(401).json({ error: 'Not signed in' });
@@ -44,46 +50,55 @@ async function start(overrides: Partial<LibraryRouterOptions> = {}) {
     }
     res.locals.userId = userId;
     next();
-  });
-  app.use(
-    '/api/library',
-    createLibraryRouter({
-      store,
-      defaultPlan: 'pro',
-      scheduleTick,
-      projectTitles: async (_userId, ids) => Object.fromEntries(ids.map((id) => [id, `Project ${id}`])),
-      ...overrides,
-    }),
-  );
+  };
+  const routerOpts: LibraryRouterOptions = {
+    store,
+    index,
+    defaultPlan: 'pro',
+    scheduleTick,
+    projectTitles: async (_userId, ids) => Object.fromEntries(ids.map((id) => [id, `Project ${id}`])),
+    ...overrides,
+  };
+  app.use('/api/library', authMiddleware, createLibraryRouter(routerOpts));
+  app.use('/api/projects/:pid/inclusions', authMiddleware, createProjectInclusionsRouter(routerOpts));
   const server = app.listen(0);
   servers.push(server);
   await new Promise((r) => server.once('listening', r));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/library`;
-  const call = (
-    path: string,
-    init: {
-      method?: string;
-      body?: unknown;
-      rawBody?: Uint8Array;
-      contentType?: string;
-      user?: string | null;
-      headers?: Record<string, string>;
-    } = {},
-  ) =>
-    fetch(`${base}${path}`, {
-      method: init.method ?? (init.body === undefined && init.rawBody === undefined ? 'GET' : 'POST'),
-      headers: {
-        'content-type': init.contentType ?? (init.rawBody !== undefined ? 'application/pdf' : 'application/json'),
-        ...(init.user === null ? {} : { 'x-user': init.user ?? 'user-1' }),
-        ...(init.headers ?? {}),
-      },
-      ...(init.rawBody !== undefined
-        ? { body: Buffer.from(init.rawBody) }
-        : init.body === undefined
-          ? {}
-          : { body: JSON.stringify(init.body) }),
-    });
-  return { store, call, scheduleTick };
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const base = `${origin}/api/library`;
+  const makeCall =
+    (prefix: string) =>
+    (
+      path: string,
+      init: {
+        method?: string;
+        body?: unknown;
+        rawBody?: Uint8Array;
+        contentType?: string;
+        user?: string | null;
+        headers?: Record<string, string>;
+      } = {},
+    ) =>
+      fetch(`${prefix}${path}`, {
+        method: init.method ?? (init.body === undefined && init.rawBody === undefined ? 'GET' : 'POST'),
+        headers: {
+          'content-type': init.contentType ?? (init.rawBody !== undefined ? 'application/pdf' : 'application/json'),
+          ...(init.user === null ? {} : { 'x-user': init.user ?? 'user-1' }),
+          ...(init.headers ?? {}),
+        },
+        ...(init.rawBody !== undefined
+          ? { body: Buffer.from(init.rawBody) }
+          : init.body === undefined
+            ? {}
+            : { body: JSON.stringify(init.body) }),
+      });
+  const call = makeCall(base);
+  const callProject = (
+    pid: string,
+    subpath = '',
+    init: Parameters<typeof call>[1] = {},
+  ) => makeCall(`${origin}/api/projects/${pid}/inclusions`)(subpath, init);
+  return { store, index, call, callProject, scheduleTick };
 }
 
 describe('/api/library read routes', () => {
@@ -1328,3 +1343,317 @@ describe('GET /api/library/search (Library_Search)', () => {
     expect(await store.listJobs('user-1')).toHaveLength(0);
   });
 });
+
+describe('Duplicate flags and POST /api/library/duplicates/dismiss (task 8.10)', () => {
+  it('flags suspected duplicates in GET /entries and respects differing DOIs', async () => {
+    const { store, call } = await start();
+    const a = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Neural Scaling Laws!', year: 2024 },
+    });
+    const b = await store.create('user-1', 'pro', {
+      origin: 'import',
+      metadata: { title: 'neural scaling laws', year: 2024 },
+    });
+    const distinctDoi1 = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Different Works', year: 2023, doi: '10.1000/one' },
+    });
+    const distinctDoi2 = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Different Works', year: 2023, doi: '10.1000/two' },
+    });
+
+    const res = await call('/entries');
+    expect(res.status).toBe(200);
+    const list = (await res.json()) as EntrySummary[];
+    const byId = new Map(list.map((e) => [e.id, e]));
+    expect(byId.get(a.id)?.suspectedDuplicateIds).toEqual([b.id]);
+    expect(byId.get(b.id)?.suspectedDuplicateIds).toEqual([a.id]);
+    expect(byId.get(distinctDoi1.id)?.suspectedDuplicateIds).toEqual([]);
+    expect(byId.get(distinctDoi2.id)?.suspectedDuplicateIds).toEqual([]);
+  });
+
+  it('dismisses a suspected-duplicate pair and re-flags only after title or year changes', async () => {
+    const { store, call } = await start();
+    const a = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Shared Title', year: 2022 },
+    });
+    const b = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Shared Title', year: 2022 },
+    });
+
+    const dismiss = await call('/duplicates/dismiss', { body: { entryA: b.id, entryB: a.id } });
+    expect(dismiss.status).toBe(200);
+    const dismissBody = (await dismiss.json()) as { dismissed: boolean; entryA: string; entryB: string };
+    expect(dismissBody.dismissed).toBe(true);
+    expect([dismissBody.entryA, dismissBody.entryB].sort()).toEqual([a.id, b.id].sort());
+
+    const afterDismiss = (await (await call('/entries')).json()) as EntrySummary[];
+    for (const entry of afterDismiss) expect(entry.suspectedDuplicateIds).toEqual([]);
+
+    // Updating year on both entries changes the snapshot so the pair flags again.
+    await store.update('user-1', a.id, { metadata: { title: 'Shared Title', year: 2023 } });
+    await store.update('user-1', b.id, { metadata: { title: 'Shared Title', year: 2023 } });
+    const afterChange = (await (await call('/entries')).json()) as EntrySummary[];
+    const byId = new Map(afterChange.map((e) => [e.id, e]));
+    expect(byId.get(a.id)?.suspectedDuplicateIds).toEqual([b.id]);
+    expect(byId.get(b.id)?.suspectedDuplicateIds).toEqual([a.id]);
+  });
+
+  it('returns identical 404 for missing or foreign entries and 400 for invalid dismiss payloads', async () => {
+    const { store, call } = await start();
+    const mine = await store.create('user-1', 'pro', { origin: 'researcher', metadata: { title: 'Mine', year: 2024 } });
+    const foreign = await store.create('user-2', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Mine', year: 2024 },
+    });
+
+    expect((await call('/duplicates/dismiss', { body: { entryA: mine.id, entryB: mine.id } })).status).toBe(400);
+    expect((await call('/duplicates/dismiss', { body: { entryA: mine.id } })).status).toBe(400);
+
+    const missing = await call('/duplicates/dismiss', { body: { entryA: mine.id, entryB: 'missing-id' } });
+    const notOwned = await call('/duplicates/dismiss', { body: { entryA: mine.id, entryB: foreign.id } });
+    expect(missing.status).toBe(404);
+    expect(notOwned.status).toBe(404);
+    expect(await missing.json()).toEqual(await notOwned.json());
+  });
+});
+
+describe('/api/projects/:pid/inclusions (task 8.10)', () => {
+  const ownedProjects: Record<string, Set<string>> = {
+    'user-1': new Set(['proj-1', 'proj-2']),
+    'user-2': new Set(['proj-other']),
+  };
+  const ownsProject = async (userId: string, projectId: string) =>
+    ownedProjects[userId]?.has(projectId) ?? false;
+
+  it('lists, creates, deduplicates and promotes inclusions with ownership enforcement', async () => {
+    const { store, callProject } = await start({ ownsProject });
+    const entry = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Paper One' },
+    });
+    const foreignEntry = await store.create('user-2', 'pro', {
+      origin: 'researcher',
+      metadata: { title: 'Foreign Paper' },
+    });
+
+    // Missing and foreign projects return identical 404.
+    const missingProj = await callProject('proj-missing');
+    const foreignProj = await callProject('proj-other');
+    expect(missingProj.status).toBe(404);
+    expect(foreignProj.status).toBe(404);
+    expect(await missingProj.json()).toEqual(await foreignProj.json());
+
+    // Missing and foreign entries return identical 404 on POST.
+    const missingEntryRes = await callProject('proj-1', '', { body: { entryId: 'no-such-entry' } });
+    const foreignEntryRes = await callProject('proj-1', '', { body: { entryId: foreignEntry.id } });
+    expect(missingEntryRes.status).toBe(404);
+    expect(foreignEntryRes.status).toBe(404);
+    expect(await missingEntryRes.json()).toEqual(await foreignEntryRes.json());
+
+    // First include creates with default status `accepted`, origin `researcher`, relevance `not-assessed`.
+    const created = await callProject('proj-1', '', { body: { entryId: entry.id } });
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as InclusionResponse;
+    expect(createdBody).toMatchObject({
+      projectId: 'proj-1',
+      entryId: entry.id,
+      status: 'accepted',
+      origin: 'researcher',
+      relevance: 'not-assessed',
+    });
+
+    // Second include is idempotent (200, no duplicate row).
+    const again = await callProject('proj-1', '', { body: { entryId: entry.id } });
+    expect(again.status).toBe(200);
+    const listed = (await (await callProject('proj-1')).json()) as InclusionResponse[];
+    expect(listed).toHaveLength(1);
+
+    // Promoting a candidate via POST preserves Origin, reason and relevance.
+    await store.include('user-1', 'proj-2', entry.id, {
+      status: 'candidate',
+      origin: 'ai',
+      reason: 'Matches research question',
+    });
+    const promoted = await callProject('proj-2', '', { body: { entryId: entry.id } });
+    expect(promoted.status).toBe(200);
+    expect(await promoted.json()).toMatchObject({
+      projectId: 'proj-2',
+      entryId: entry.id,
+      status: 'accepted',
+      origin: 'ai',
+      reason: 'Matches research question',
+      relevance: 'not-assessed',
+    });
+  });
+
+  it('accepts/rejects candidates, starts one job for metadata-only candidate, and validates relevance', async () => {
+    const { store, callProject, scheduleTick } = await start({ ownsProject });
+    const metaEntry = await store.create('user-1', 'pro', {
+      origin: 'ai',
+      contentState: 'metadata-only',
+      metadata: { title: 'Paywalled Paper', doi: '10.1000/meta' },
+    });
+    await store.include('user-1', 'proj-1', metaEntry.id, {
+      status: 'candidate',
+      origin: 'ai',
+      reason: 'Relevant to objective',
+    });
+    await store.include('user-1', 'proj-2', metaEntry.id, {
+      status: 'candidate',
+      origin: 'ai',
+      reason: 'Relevant to proj-2',
+    });
+
+    // Rejecting in proj-2 keeps Origin, reason and entry in library (Req 15.6).
+    const rejected = await callProject('proj-2', `/${metaEntry.id}`, {
+      method: 'PUT',
+      body: { status: 'rejected' },
+    });
+    expect(rejected.status).toBe(200);
+    expect(await rejected.json()).toMatchObject({
+      status: 'rejected',
+      origin: 'ai',
+      reason: 'Relevant to proj-2',
+    });
+    expect(await store.get('user-1', metaEntry.id)).not.toBeNull();
+    expect(scheduleTick).not.toHaveBeenCalled();
+
+    // Accepting metadata-only candidate in proj-1 starts exactly one Ingestion_Job (Req 15.5, 15.12).
+    const accepted = await callProject('proj-1', `/${metaEntry.id}`, {
+      method: 'PUT',
+      body: { status: 'accepted' },
+    });
+    expect(accepted.status).toBe(200);
+    const acceptedBody = (await accepted.json()) as InclusionResponse;
+    expect(acceptedBody).toMatchObject({
+      status: 'accepted',
+      origin: 'ai',
+      reason: 'Relevant to objective',
+      relevance: 'not-assessed',
+    });
+    expect(acceptedBody.job).toMatchObject({ entryId: metaEntry.id, status: 'queued' });
+    expect(scheduleTick).toHaveBeenCalledTimes(1);
+
+    // Accepting an already-accepted inclusion does NOT start a second job.
+    const acceptedAgain = await callProject('proj-1', '', {
+      method: 'PUT',
+      body: { entryId: metaEntry.id, status: 'accepted', relevance: 'high' },
+    });
+    expect(acceptedAgain.status).toBe(200);
+    const againBody = (await acceptedAgain.json()) as InclusionResponse;
+    expect(againBody.relevance).toBe('high');
+    expect(againBody.job).toBeUndefined();
+    expect(await store.listJobs('user-1')).toHaveLength(1);
+
+    // Relevance change leaves other project's relevance and entry's Source_Quality unchanged (Req 16.4).
+    expect((await store.getInclusion('user-1', 'proj-2', metaEntry.id))?.relevance).toBe('not-assessed');
+    expect((await store.get('user-1', metaEntry.id))?.sourceQuality).toBe('not-assessed');
+
+    // Invalid relevance is rejected with 400 and leaves prior value unchanged (Req 16.8).
+    const badRel = await callProject('proj-1', `/${metaEntry.id}`, {
+      method: 'PUT',
+      body: { relevance: 'not-a-valid-level' },
+    });
+    expect(badRel.status).toBe(400);
+    expect((await store.getInclusion('user-1', 'proj-1', metaEntry.id))?.relevance).toBe('high');
+  });
+
+  it('syncs library passages to the search index on accept and removes them on reject/delete', async () => {
+    const { store, index, callProject } = await start({ ownsProject });
+    const entry = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      contentState: 'full-text',
+      metadata: { title: 'Photosynthesis Study' },
+    });
+    const text = 'Chlorophyll absorbs blue and red photons efficiently.';
+    await store.addPaperTextVersion(
+      'user-1',
+      entry.id,
+      text,
+      [{ kind: 'paragraph', page: 1, start: 0, end: text.length, extractable: true }],
+      1,
+    );
+
+    // Including as accepted indexes the entry's passages into proj-1 search (Req 18.1).
+    const inc = await callProject('proj-1', '', { body: { entryId: entry.id } });
+    expect(inc.status).toBe(201);
+    const hitsAfterAccept = await index.keywordSearch('user-1', 'proj-1', 'chlorophyll photons', 10);
+    expect(hitsAfterAccept).toHaveLength(1);
+    expect(hitsAfterAccept[0]!.key).toBe(`lib:${entry.id}:v1:0`);
+
+    // Changing status away from accepted removes passages before response returns (Req 18.2).
+    const rej = await callProject('proj-1', `/${entry.id}`, {
+      method: 'PUT',
+      body: { status: 'rejected' },
+    });
+    expect(rej.status).toBe(200);
+    expect(await index.keywordSearch('user-1', 'proj-1', 'chlorophyll photons', 10)).toEqual([]);
+
+    // Re-accepting re-indexes; DELETE removes passages again.
+    const reAccept = await callProject('proj-1', `/${entry.id}`, {
+      method: 'PUT',
+      body: { status: 'accepted' },
+    });
+    expect(reAccept.status).toBe(200);
+    expect(await index.keywordSearch('user-1', 'proj-1', 'chlorophyll', 10)).toHaveLength(1);
+
+    const del = await callProject('proj-1', `/${entry.id}`, { method: 'DELETE' });
+    expect(del.status).toBe(200);
+    expect(await index.keywordSearch('user-1', 'proj-1', 'chlorophyll', 10)).toEqual([]);
+  });
+
+  it('keeps Content_State unchanged and offers per-inclusion retry when indexing fails (Req 18.9)', async () => {
+    let shouldFail = true;
+    const realSql = memorySql();
+    const realIndex = createSearchIndex(realSql);
+    const flakyIndex: SearchIndex = {
+      ...realIndex,
+      syncLibraryEntry: async (userId, projectId, entryId, chunks, embedModel) => {
+        if (shouldFail) throw new Error('disk full');
+        return realIndex.syncLibraryEntry(userId, projectId, entryId, chunks, embedModel);
+      },
+    };
+    const { store, callProject } = await start({ ownsProject, index: flakyIndex });
+    const entry = await store.create('user-1', 'pro', {
+      origin: 'researcher',
+      contentState: 'full-text',
+      metadata: { title: 'Resilient Indexing Paper' },
+    });
+    const text = 'Quantum coherence persists in biological complexes.';
+    await store.addPaperTextVersion(
+      'user-1',
+      entry.id,
+      text,
+      [{ kind: 'paragraph', page: 1, start: 0, end: text.length, extractable: true }],
+      1,
+    );
+
+    const res = await callProject('proj-1', '', { body: { entryId: entry.id } });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as InclusionResponse;
+    expect(body.status).toBe('accepted');
+    expect(body.indexError).toBeTruthy();
+    // Content_State stays `full-text` (outside-job indexing failure must not set `failed`).
+    expect((await store.get('user-1', entry.id))?.contentState).toBe('full-text');
+    expect(await realIndex.keywordSearch('user-1', 'proj-1', 'quantum coherence', 10)).toEqual([]);
+
+    // Retrying while still failing returns 500 and keeps Content_State unchanged.
+    const failedRetry = await callProject('proj-1', `/${entry.id}/reindex`, { method: 'POST' });
+    expect(failedRetry.status).toBe(500);
+    expect((await store.get('user-1', entry.id))?.contentState).toBe('full-text');
+
+    // Once the index recovers, per-inclusion retry succeeds and indexes the passages.
+    shouldFail = false;
+    const okRetry = await callProject('proj-1', `/${entry.id}/reindex`, { method: 'POST' });
+    expect(okRetry.status).toBe(200);
+    const okBody = (await okRetry.json()) as { indexed: boolean };
+    expect(okBody.indexed).toBe(true);
+    expect(await realIndex.keywordSearch('user-1', 'proj-1', 'quantum coherence', 10)).toHaveLength(1);
+  });
+});
+

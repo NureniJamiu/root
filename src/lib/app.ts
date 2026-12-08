@@ -19,7 +19,7 @@ import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
-import { createLibraryRouter } from './library-api';
+import { createLibraryRouter, createProjectInclusionsRouter } from './library-api';
 import { createLibraryStore } from './library-store';
 import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
 import { devMailboxEnabled, lastMailTo } from './mailer';
@@ -343,32 +343,31 @@ export async function createApp({
   /* ------------------------------------------------------------------------ */
 
   // The one Library_Store built above (for the project-deletion cascade) is
-  // shared with the router so the request path and the ingestion runner use the
-  // same store. `requireUser` in front puts the owner on res.locals.userId.
-  app.use(
-    '/api/library',
-    requireUser,
-    createLibraryRouter({
-      store: library,
-      ai: aiStore,
-      defaultPlan: aiDefaultPlan,
-      index: searchIndex,
-      registry: createScholarlyRegistry(readRegistryEnv(env)),
-      ownsProject: (userId, projectId) => projects.owns(userId, projectId),
-      // Entry_Point routes (task 8.3) kick the runner so a job starts promptly;
-      // on Node the interval loop would pick it up anyway.
-      ...(scheduleTick ? { scheduleTick } : {}),
-      // Resolve inclusion project titles for the entry-detail route.
-      projectTitles: async (userId, projectIds) => {
-        if (projectIds.length === 0) return {};
-        const summaries = await projects.list(userId);
-        const wanted = new Set(projectIds);
-        const titles: Record<string, string | null> = {};
-        for (const summary of summaries) if (wanted.has(summary.id)) titles[summary.id] = summary.title;
-        return titles;
-      },
-    }),
-  );
+  // shared with the routers so the request path and the ingestion runner use
+  // the same store. `requireUser` in front puts the owner on res.locals.userId.
+  const libraryRouterOpts = {
+    store: library,
+    ai: aiStore,
+    defaultPlan: aiDefaultPlan,
+    index: searchIndex,
+    registry: createScholarlyRegistry(readRegistryEnv(env)),
+    ownsProject: (userId: string, projectId: string) => projects.owns(userId, projectId),
+    // Entry_Point routes (task 8.3) kick the runner so a job starts promptly;
+    // on Node the interval loop would pick it up anyway.
+    ...(scheduleTick ? { scheduleTick } : {}),
+    // Resolve inclusion project titles for the entry-detail route.
+    projectTitles: async (userId: string, projectIds: readonly string[]) => {
+      if (projectIds.length === 0) return {};
+      const summaries = await projects.list(userId);
+      const wanted = new Set(projectIds);
+      const titles: Record<string, string | null> = {};
+      for (const summary of summaries) if (wanted.has(summary.id)) titles[summary.id] = summary.title;
+      return titles;
+    },
+  };
+  app.use('/api/library', requireUser, createLibraryRouter(libraryRouterOpts));
+  // `/api/projects` is already behind `requireUser` above.
+  app.use('/api/projects/:pid/inclusions', createProjectInclusionsRouter(libraryRouterOpts));
 
   /* ------------------------------------------------------------------------ */
   /* Source reader                                                            */

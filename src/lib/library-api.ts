@@ -29,17 +29,21 @@ import express from 'express';
 
 import type { AiStore } from './ai/ai-store';
 import type { Plan } from './ai/plans';
+import { libraryChunks } from './ai/project-content';
 import type { SearchIndex } from './ai/search-index';
 import type { FetchLike } from './ai/web-search';
 import { normaliseDoi } from './doi';
 import { LibraryError, sha256Hex } from './library-store';
 import type {
+  InclusionStatus,
   IngestionJob,
   LibraryEntry,
   LibraryStore,
+  Origin,
   ProjectInclusion,
   PublicationMetadata,
   SourceQuality,
+  SourceRelevance,
 } from './library-store';
 import { decideStatus, fillFromRegistry } from './metadata-verifier';
 import type { VerificationDecision } from './metadata-verifier';
@@ -185,12 +189,22 @@ export interface LibraryRouterOptions {
   readonly ownsProject?: (userId: string, projectId: string) => Promise<boolean>;
 }
 
-/** A Library_Entry summary for the list view: the entry plus its job progress. */
-interface EntrySummary extends LibraryEntry {
+/** A Library_Entry summary for the list view: the entry plus its job progress and duplicate flags. */
+export interface EntrySummary extends LibraryEntry {
   /** The most recent Ingestion_Job's status, or `null` when the entry has none. */
   jobStatus: IngestionJob['status'] | null;
   /** The job's current Pipeline_Stage, or `null` when the entry has no job. */
   jobStage: IngestionJob['stage'] | null;
+  /** Ids of other Library_Entries flagged as suspected duplicates of this entry (Requirement 3.4). */
+  suspectedDuplicateIds: string[];
+}
+
+/** Response for an inclusion write, carrying any started job or indexing error. */
+export interface InclusionResponse extends ProjectInclusion {
+  /** The Ingestion_Job started when accepting a metadata-only candidate (Requirement 15.12). */
+  job?: IngestionJob;
+  /** Plain-language indexing failure message when adding passages to project search failed (Requirement 18.9). */
+  indexError?: string;
 }
 
 /** One inclusion in the detail view, with the including project's title resolved. */
@@ -236,18 +250,38 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
   /* ------------------------------------------------------------------------ */
 
   // List the Researcher's Library_Entries, newest first, each carrying its most
-  // recent Ingestion_Job's status and stage so the Library_View can poll
-  // progress (Requirements 1.3, 4.2, design D9).
+  // recent Ingestion_Job's status and stage and any suspected-duplicate flags
+  // so the Library_View can poll progress and flag duplicates (Requirements
+  // 1.3, 3.4, 3.7, 4.2, design D9).
   router.get('/entries', async (_req, res) => {
     try {
       const userId = res.locals.userId as string;
-      const [entries, jobs] = await Promise.all([store.list(userId), store.listJobs(userId)]);
+      const [entries, jobs, duplicatePairs] = await Promise.all([
+        store.list(userId),
+        store.listJobs(userId),
+        store.suspectedDuplicates(userId),
+      ]);
       // listJobs is newest first, so the first job seen for an entry is its most recent.
       const latest = new Map<string, IngestionJob>();
       for (const job of jobs) if (!latest.has(job.entryId)) latest.set(job.entryId, job);
+      // Flag both entries of each non-dismissed suspected-duplicate pair (Requirement 3.4).
+      const dupMap = new Map<string, string[]>();
+      for (const { entryA, entryB } of duplicatePairs) {
+        const listA = dupMap.get(entryA) ?? [];
+        listA.push(entryB);
+        dupMap.set(entryA, listA);
+        const listB = dupMap.get(entryB) ?? [];
+        listB.push(entryA);
+        dupMap.set(entryB, listB);
+      }
       const summaries: EntrySummary[] = entries.map((entry) => {
         const job = latest.get(entry.id) ?? null;
-        return { ...entry, jobStatus: job?.status ?? null, jobStage: job?.stage ?? null };
+        return {
+          ...entry,
+          jobStatus: job?.status ?? null,
+          jobStage: job?.stage ?? null,
+          suspectedDuplicateIds: dupMap.get(entry.id) ?? [],
+        };
       });
       return res.json(summaries);
     } catch (error) {
@@ -1203,6 +1237,42 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
     }
   });
 
+  /* ------------------------------------------------------------------------ */
+  /* Duplicate dismissal route (task 8.10)                                    */
+  /* ------------------------------------------------------------------------ */
+
+  // Mark a pair of suspected-duplicate Library_Entries as "not duplicates"
+  // (Requirement 3.7). Both entries must be owned by the signed-in Researcher;
+  // missing or foreign entries receive the identical 404.
+  router.post('/duplicates/dismiss', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+      const rawA = readTrimmedString(body.entryA ?? body.a);
+      const rawB = readTrimmedString(body.entryB ?? body.b);
+      if (!rawA || !rawB || rawA === rawB) {
+        return res.status(400).json({
+          error: 'Provide two distinct library entry ids.',
+          code: 'invalid',
+        });
+      }
+
+      const dismissed = await store.dismissDuplicate(userId, rawA, rawB);
+      if (!dismissed) return notFound(res);
+
+      const [entryA, entryB] = rawA <= rawB ? [rawA, rawB] : [rawB, rawA];
+      return res.status(200).json({ dismissed: true, entryA, entryB });
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to dismiss suspected duplicate');
+    }
+  });
+
   /** Resolve each inclusion's project title through the optional `projectTitles` dep. */
   async function withProjectTitles(userId: string, inclusions: ProjectInclusion[]): Promise<InclusionView[]> {
     if (inclusions.length === 0) return [];
@@ -1217,6 +1287,432 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
       projectTitle: titles[inclusion.projectId] ?? null,
     }));
   }
+
+  return router;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Project_Inclusion router: /api/projects/:pid/inclusions (task 8.10)        */
+/* -------------------------------------------------------------------------- */
+
+const VALID_INCLUSION_STATUSES: ReadonlySet<string> = new Set<InclusionStatus>([
+  'candidate',
+  'accepted',
+  'rejected',
+]);
+
+const VALID_ORIGINS: ReadonlySet<string> = new Set<Origin>(['researcher', 'ai', 'import']);
+
+const VALID_SOURCE_RELEVANCES: ReadonlySet<string> = new Set<SourceRelevance>([
+  'high',
+  'moderate',
+  'low',
+  'not-assessed',
+]);
+
+const INDEXING_FAILED_MESSAGE =
+  'The source could not be added to project search. Retry indexing for this project.';
+
+/**
+ * `/api/projects/:pid/inclusions`: manage Project_Inclusions for one project
+ * (Requirements 1.3–1.5, 1.12, 15.5–15.6, 15.12, 16.4, 16.7–16.8, 18.1–18.2,
+ * 18.9, design D9).
+ *
+ * Mounted behind `requireUser` in `app.ts` with `mergeParams: true` so `:pid`
+ * is read from `req.params.pid`. Every route verifies that the signed-in user
+ * owns `:pid` (when `ownsProject` is wired) and owns the named Library_Entry,
+ * returning identical 404 bodies for missing and foreign objects.
+ */
+export function createProjectInclusionsRouter(opts: LibraryRouterOptions): express.Router {
+  const router = express.Router({ mergeParams: true });
+  const { store } = opts;
+  const jsonBody = express.json({ limit: '1mb' });
+
+  function parseJson(req: express.Request, res: express.Response, next: express.NextFunction): void {
+    jsonBody(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ error: 'Invalid JSON request body.', code: 'invalid' });
+        return;
+      }
+      next();
+    });
+  }
+
+  function sendError(res: express.Response, error: unknown, fallback: string): express.Response {
+    if (error instanceof LibraryError) {
+      return res.status(error.status).json({
+        error: error.message,
+        code: error.code,
+        ...(error.limit !== undefined ? { limit: error.limit } : {}),
+      });
+    }
+    console.error(fallback, error);
+    return res.status(500).json({ error: fallback });
+  }
+
+  async function ensureProjectOwned(
+    res: express.Response,
+    userId: string,
+    projectId: string,
+  ): Promise<boolean> {
+    if (!opts.ownsProject) return true;
+    if (await opts.ownsProject(userId, projectId)) return true;
+    res.status(404).json({ error: 'Project not found' });
+    return false;
+  }
+
+  /**
+   * Index a `full-text` Library_Entry's highest Paper_Text version into one
+   * project's search index (Requirements 18.1, 18.9). Never mutates the entry's
+   * Content_State, Paper_Text, or Evidence_Record; on failure returns a
+   * plain-language `indexError` so the inclusion can surface a per-inclusion
+   * retry action.
+   */
+  async function indexEntryForProject(
+    userId: string,
+    projectId: string,
+    entry: LibraryEntry,
+  ): Promise<{ indexed: boolean; indexError?: string }> {
+    if (!opts.index || entry.contentState !== 'full-text') {
+      return { indexed: false };
+    }
+    const latest = await store.getLatestPaperText(userId, entry.id);
+    if (!latest) return { indexed: false };
+
+    const chunks = libraryChunks({
+      entryId: entry.id,
+      version: latest.version,
+      title: entryTitle(entry),
+      fullText: latest.fullText,
+      blocks: latest.blocks,
+    });
+
+    try {
+      await opts.index.syncLibraryEntry(userId, projectId, entry.id, chunks, null);
+      return { indexed: true };
+    } catch (err) {
+      console.error('Failed to index library entry for project', err);
+      return { indexed: false, indexError: INDEXING_FAILED_MESSAGE };
+    }
+  }
+
+  /**
+   * Remove all of a Library_Entry's passages from one project's search index
+   * before reporting a status drop or removal as saved (Requirement 18.2).
+   */
+  async function removeEntryFromProjectIndex(
+    userId: string,
+    projectId: string,
+    entryId: string,
+  ): Promise<void> {
+    if (!opts.index) return;
+    await opts.index.syncLibraryEntry(userId, projectId, entryId, [], null);
+  }
+
+  /** Read `:pid` merged from the parent mount path `/api/projects/:pid/inclusions`. */
+  function projectIdParam(req: express.Request): string {
+    return String((req.params as Record<string, string | undefined>).pid ?? '');
+  }
+
+  // List the Researcher's Project_Inclusions for project `:pid`.
+  router.get('/', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const pid = projectIdParam(req);
+      if (!(await ensureProjectOwned(res, userId, pid))) return;
+      return res.json(await store.listInclusions(userId, pid));
+    } catch (error) {
+      return sendError(res, error, 'Failed to list project inclusions');
+    }
+  });
+
+  // Include a Library_Entry in project `:pid` (Requirements 1.5, 1.12, 15.12,
+  // 16.7, 18.1, 18.9). Defaults to status `accepted`, origin `researcher`,
+  // relevance `not-assessed`. Re-including an existing candidate/rejected
+  // inclusion promotes it to `accepted` while keeping its Origin, reason and
+  // relevance; an already-accepted inclusion is returned unchanged.
+  router.post('/', parseJson, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const pid = projectIdParam(req);
+      if (!(await ensureProjectOwned(res, userId, pid))) return;
+
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+
+      const entryId = readTrimmedString(body.entryId);
+      if (!entryId) {
+        return res.status(400).json({ error: 'entryId is required.', code: 'invalid' });
+      }
+
+      const rawStatus = body.status === undefined ? 'accepted' : body.status;
+      if (typeof rawStatus !== 'string' || !VALID_INCLUSION_STATUSES.has(rawStatus)) {
+        return res.status(400).json({
+          error: 'Invalid inclusion status. Expected candidate, accepted, or rejected.',
+          code: 'invalid',
+        });
+      }
+      const status = rawStatus as InclusionStatus;
+
+      const rawOrigin = body.origin === undefined ? 'researcher' : body.origin;
+      if (typeof rawOrigin !== 'string' || !VALID_ORIGINS.has(rawOrigin)) {
+        return res.status(400).json({
+          error: 'Invalid origin. Expected researcher, ai, or import.',
+          code: 'invalid',
+        });
+      }
+      const origin = rawOrigin as Origin;
+
+      let reason: string | null | undefined;
+      if (body.reason === undefined) {
+        reason = undefined;
+      } else if (body.reason === null) {
+        reason = null;
+      } else if (typeof body.reason === 'string') {
+        reason = body.reason;
+      } else {
+        return res.status(400).json({ error: 'Field "reason" must be a string or null.', code: 'invalid' });
+      }
+
+      const entry = await store.get(userId, entryId);
+      if (!entry) {
+        return res.status(404).json({ error: 'Library entry not found' });
+      }
+
+      const before = await store.getInclusion(userId, pid, entryId);
+      const inclusion = await store.include(userId, pid, entryId, {
+        status,
+        origin,
+        ...(reason !== undefined ? { reason } : {}),
+      });
+      if (!inclusion) {
+        return res.status(404).json({ error: 'Library entry not found' });
+      }
+
+      let job: IngestionJob | undefined;
+      if (before?.status === 'candidate' && inclusion.status === 'accepted' && entry.contentState === 'metadata-only') {
+        const started = await store.createJob(userId, { entryId: entry.id });
+        if (started) {
+          job = started;
+          opts.scheduleTick?.();
+        }
+      }
+
+      let indexError: string | undefined;
+      const becameAccepted = (!before || before.status !== 'accepted') && inclusion.status === 'accepted';
+      if (becameAccepted && entry.contentState === 'full-text') {
+        const result = await indexEntryForProject(userId, pid, entry);
+        if (result.indexError) indexError = result.indexError;
+      }
+
+      const response: InclusionResponse = {
+        ...inclusion,
+        ...(job ? { job } : {}),
+        ...(indexError ? { indexError } : {}),
+      };
+      return res.status(before ? 200 : 201).json(response);
+    } catch (error) {
+      return sendError(res, error, 'Failed to include library entry in project');
+    }
+  });
+
+  // Shared handler for `PUT /api/projects/:pid/inclusions/:entryId` and
+  // `PUT /api/projects/:pid/inclusions` (body carries `entryId`). Updates
+  // Inclusion_Status (accept/reject candidate) and/or Source_Relevance
+  // (Requirements 15.5, 15.6, 15.12, 16.4, 16.8, 18.1, 18.2, 18.9).
+  async function handleUpdateInclusion(
+    req: express.Request,
+    res: express.Response,
+    paramEntryId?: string,
+  ): Promise<express.Response | void> {
+    try {
+      const userId = res.locals.userId as string;
+      const pid = projectIdParam(req);
+      if (!(await ensureProjectOwned(res, userId, pid))) return;
+
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+
+      const entryId = paramEntryId ? paramEntryId.trim() : readTrimmedString(body.entryId);
+      if (!entryId) {
+        return res.status(400).json({ error: 'entryId is required.', code: 'invalid' });
+      }
+
+      const hasStatus = 'status' in body && body.status !== undefined;
+      const hasRelevance = 'relevance' in body && body.relevance !== undefined;
+      if (!hasStatus && !hasRelevance) {
+        return res.status(400).json({
+          error: 'Provide status or relevance to update.',
+          code: 'invalid',
+        });
+      }
+
+      // Validate both fields before writing anything so an invalid value
+      // leaves all previously stored values unchanged (Requirement 16.8).
+      let nextStatus: InclusionStatus | undefined;
+      if (hasStatus) {
+        if (typeof body.status !== 'string' || !VALID_INCLUSION_STATUSES.has(body.status)) {
+          return res.status(400).json({
+            error: 'Invalid inclusion status. Expected candidate, accepted, or rejected.',
+            code: 'invalid',
+          });
+        }
+        nextStatus = body.status as InclusionStatus;
+      }
+
+      let nextRelevance: SourceRelevance | undefined;
+      if (hasRelevance) {
+        if (typeof body.relevance !== 'string' || !VALID_SOURCE_RELEVANCES.has(body.relevance)) {
+          return res.status(400).json({
+            error:
+              'Invalid source relevance. Expected high, moderate, low, or not-assessed. The rating was not saved.',
+            code: 'invalid',
+          });
+        }
+        nextRelevance = body.relevance as SourceRelevance;
+      }
+
+      const before = await store.getInclusion(userId, pid, entryId);
+      if (!before) {
+        return res.status(404).json({ error: 'Project inclusion not found' });
+      }
+      const entry = await store.get(userId, entryId);
+      if (!entry) {
+        return res.status(404).json({ error: 'Project inclusion not found' });
+      }
+
+      // Transitioning away from `accepted`: remove all passages from the
+      // project's search index before reporting the change as saved (Req 18.2).
+      if (nextStatus !== undefined && before.status === 'accepted' && nextStatus !== 'accepted') {
+        await removeEntryFromProjectIndex(userId, pid, entryId);
+      }
+
+      let current: ProjectInclusion = before;
+      if (nextStatus !== undefined && nextStatus !== before.status) {
+        const updated = await store.setInclusionStatus(userId, pid, entryId, nextStatus);
+        if (!updated) {
+          return res.status(404).json({ error: 'Project inclusion not found' });
+        }
+        current = updated;
+      }
+
+      if (nextRelevance !== undefined) {
+        const updated = await store.setRelevance(userId, pid, entryId, nextRelevance);
+        if (!updated) {
+          return res.status(404).json({ error: 'Project inclusion not found' });
+        }
+        current = updated;
+      }
+
+      // Accepting a metadata-only candidate starts exactly one Ingestion_Job (Req 15.12).
+      let job: IngestionJob | undefined;
+      if (before.status === 'candidate' && current.status === 'accepted' && entry.contentState === 'metadata-only') {
+        const started = await store.createJob(userId, { entryId: entry.id });
+        if (started) {
+          job = started;
+          opts.scheduleTick?.();
+        }
+      }
+
+      // Transitioning to `accepted` for a full-text entry indexes its highest
+      // Paper_Text version for this project, with per-inclusion retry on failure
+      // (Requirements 18.1, 18.9).
+      let indexError: string | undefined;
+      if (before.status !== 'accepted' && current.status === 'accepted' && entry.contentState === 'full-text') {
+        const result = await indexEntryForProject(userId, pid, entry);
+        if (result.indexError) indexError = result.indexError;
+      }
+
+      const response: InclusionResponse = {
+        ...current,
+        ...(job ? { job } : {}),
+        ...(indexError ? { indexError } : {}),
+      };
+      return res.status(200).json(response);
+    } catch (error) {
+      return sendError(
+        res,
+        error,
+        'The project inclusion update was not saved.',
+      );
+    }
+  }
+
+  router.put('/', parseJson, (req, res) => handleUpdateInclusion(req, res));
+  router.put('/:entryId', parseJson, (req, res) => handleUpdateInclusion(req, res, String(req.params.entryId)));
+
+  // Per-inclusion retry for search indexing when an outside-job index write
+  // failed (Requirement 18.9). Leaves Content_State unchanged on failure.
+  router.post('/:entryId/reindex', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const pid = projectIdParam(req);
+      if (!(await ensureProjectOwned(res, userId, pid))) return;
+
+      const entryId = String(req.params.entryId);
+      const inclusion = await store.getInclusion(userId, pid, entryId);
+      if (!inclusion) {
+        return res.status(404).json({ error: 'Project inclusion not found' });
+      }
+      if (inclusion.status !== 'accepted') {
+        return res.status(409).json({
+          error: 'Only accepted project inclusions can be indexed.',
+          code: 'invalid',
+        });
+      }
+
+      const entry = await store.get(userId, entryId);
+      if (!entry) {
+        return res.status(404).json({ error: 'Library entry not found' });
+      }
+
+      const result = await indexEntryForProject(userId, pid, entry);
+      if (result.indexError) {
+        return res.status(500).json({
+          ...inclusion,
+          indexed: false,
+          indexError: result.indexError,
+          error: result.indexError,
+          code: 'index-failed',
+        });
+      }
+      return res.status(200).json({ ...inclusion, indexed: result.indexed });
+    } catch (error) {
+      return sendError(res, error, 'Failed to reindex library entry for project');
+    }
+  });
+
+  // Remove a Project_Inclusion, clearing its passages from the project search
+  // index before reporting removal as saved (Requirement 18.2).
+  router.delete('/:entryId', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const pid = projectIdParam(req);
+      if (!(await ensureProjectOwned(res, userId, pid))) return;
+
+      const entryId = String(req.params.entryId);
+      const existing = await store.getInclusion(userId, pid, entryId);
+      if (!existing) {
+        return res.status(404).json({ error: 'Project inclusion not found' });
+      }
+
+      await removeEntryFromProjectIndex(userId, pid, entryId);
+      await store.removeInclusion(userId, pid, entryId);
+      return res.status(200).json({ success: true, projectId: pid, entryId });
+    } catch (error) {
+      return sendError(res, error, 'Failed to remove project inclusion');
+    }
+  });
 
   return router;
 }

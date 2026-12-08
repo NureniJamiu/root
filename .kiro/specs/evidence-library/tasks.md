@@ -363,7 +363,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Query of 1 to 300 characters; at most 25 results with title, authors, year, container and open-access flag; empty-result and registry-unavailable responses
     - _Requirements: 2.6, 2.12_
 
-  - [ ] 8.10 Add inclusion and duplicate routes
+  - [x] 8.10 Add inclusion and duplicate routes
     - `GET/POST/PUT /api/projects/:pid/inclusions` (list, include, accept/reject candidate, set relevance); accepting a metadata-only candidate starts a full-text job; a status change to or from `accepted` adds or removes the project's library passages from the search index with a per-inclusion retry on failure
     - Duplicate flags in the entry list and `POST /api/library/duplicates/dismiss`
     - _Requirements: 1.5, 1.12, 3.4, 3.7, 15.5, 15.6, 15.12, 16.4, 16.7, 16.8, 18.1, 18.2, 18.9_
