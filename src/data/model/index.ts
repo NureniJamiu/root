@@ -46,8 +46,8 @@ export {
 export type { AiOrigin, Provenance, ProvenanceOrigin } from './provenance';
 export { STAGE_IDS, STAGES, stageIdSchema } from './stages';
 export type { StageId } from './stages';
-export { RULE_IDS } from './rules';
-export type { GraphView, Issue, Rule, RuleId } from './rules';
+export { OBSERVATION_ONLY_RULES, RULE_IDS } from './rules';
+export type { GraphView, Issue, LibraryGraphView, LibraryInclusionStatus, Rule, RuleId } from './rules';
 export { ENABLED_NODE_TYPE_IDS, ENABLED_RELATION_IDS, ENABLED_TYPES_BY_FAMILY, familyTypes } from './enabled';
 export type { EnabledNodeTypeId, EnabledRelationId } from './enabled';
 export { INTAKE_ANSWERS, intakeAnswerSchema, workspaceSchema } from './workspace';

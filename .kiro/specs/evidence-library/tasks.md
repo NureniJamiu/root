@@ -313,7 +313,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
 - [x] 7. Checkpoint: ingestion
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 8. API routes and Entry_Points (D9)
+- [x] 8. API routes and Entry_Points (D9)
   - [x] 8.1 Create `src/lib/library-api.ts` and mount it in `src/lib/app.ts` behind `requireUser`
     - `GET /api/library/entries` (summaries with Content_State, job status, stage, created time), `GET /api/library/entries/:id` (metadata, verification, dimensions, inclusions with project names, page notes), `GET …/:id/original` (bytes with stored media type), `GET …/:id/text?version=`, `DELETE …/:id`
     - Missing and foreign objects return the identical 404 body
@@ -372,15 +372,15 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Manual item creation from a Source_Reader selection (`stated`, researcher Extracted_Provenance, anchor validated), accept, reject, edit, mark verified, accept-all, undo accept-all, set Dimension_State; anchorless or non-matching items rejected with the matching message
     - _Requirements: 10.4, 10.6, 11.10, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11, 12.12, 12.13_
 
-  - [ ] 8.12 Write route tests for evidence items and inclusions
+  - [x] 8.12 Write route tests for evidence items and inclusions
     - Empty-text edit and bad anchor rejected with prior values kept; failed write returns an error with previous values; including twice is idempotent; invalid relevance value rejected
     - _Requirements: 1.12, 12.11, 12.13, 16.8_
 
-- [ ] 9. Checkpoint: API
+- [-] 9. Checkpoint: API
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. M1 rules in the shared engine (D7)
-  - [ ] 10.1 Extend `src/data/model/rules.ts`
+  - [x] 10.1 Extend `src/data/model/rules.ts`
     - Add the seven M1 ids to `RULE_IDS`; add optional `GraphView.library` (`inclusions: Map<entryId, status>`, `entries: Map<entryId, Set<version>>`); export `OBSERVATION_ONLY_RULES = { 'finding-unsourced', 'objective-without-evidence' }`
     - _Requirements: 14.1, 14.9_
 

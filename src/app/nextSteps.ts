@@ -42,6 +42,28 @@ const ISSUE_TEXT: Record<RuleId, readonly [string, (n: number) => string]> = {
   ],
   'hypothesis-without-variable': ['A hypothesis names no variables.', (n) => `${n} hypotheses name no variables.`],
   'relation-invalid': ["A card has a connector that doesn't fit.", (n) => `${n} cards have connectors that don't fit.`],
+  'evidence-edge-unanchored': [
+    'An evidence connector has no passage anchor.',
+    (n) => `${n} evidence connectors have no passage anchor.`,
+  ],
+  'source-unresolved': [
+    'A source card is not linked to an included library entry.',
+    (n) => `${n} source cards are not linked to an included library entry.`,
+  ],
+  'anchor-unresolved': [
+    'A passage anchor points to a missing library entry or version.',
+    (n) => `${n} passage anchors point to a missing library entry or version.`,
+  ],
+  'interpretation-underived': [
+    'An interpretation is not derived from any finding.',
+    (n) => `${n} interpretations are not derived from any finding.`,
+  ],
+  'theme-without-evidence': ['A theme has no supporting evidence.', (n) => `${n} themes have no supporting evidence.`],
+  'finding-unsourced': ['A finding has no recorded source.', (n) => `${n} findings have no recorded source.`],
+  'objective-without-evidence': [
+    'An objective or research question has no evidence addressing it.',
+    (n) => `${n} objectives or research questions have no evidence addressing them.`,
+  ],
 };
 
 /** The cards a stage usually starts with, and how to ask for each. */
