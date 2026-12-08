@@ -29,6 +29,7 @@ import {
   askRequestSchema,
   captureRequestSchema,
   describeRequestSchema,
+  discoverRequestSchema,
   draftRequestSchema,
   expandRequestSchema,
   extractRequestSchema,
@@ -49,12 +50,16 @@ import type {
   AiErrorCode,
   AiResultMeta,
   AiTestResult,
+  DiscoveredCandidate,
   ReviewIssue,
 } from './contracts';
 import {
   AiInputError,
+  RegistryUnavailableError,
   captureIdeas,
   describeImages,
+  discoverFramingCards,
+  discoverLiterature,
   draftDocument,
   extractEvidence,
   pingModel,
@@ -85,7 +90,9 @@ import type { SearchIndex } from './search-index';
 import { SEARCH_PROVIDER_LABELS, searchAll } from './web-search';
 import type { SearchProvider } from './web-search';
 import { persistExtractOutput } from './extract-persist';
+import { normaliseDoi } from '../doi';
 import type { LibraryStore } from '../library-store';
+import type { ScholarlyRegistry } from '../scholarly-registry';
 
 export interface AiRouterOptions {
   readonly store: AiStore;
@@ -113,6 +120,8 @@ export interface AiRouterOptions {
   readonly research?: readonly SearchProvider[];
   /** The Researcher's Evidence_Library store, for `ai.extract` / `ai.discover` / `ai.observe`. */
   readonly library?: LibraryStore;
+  /** The Scholarly_Registry client, for `ai.discover`. */
+  readonly registry?: ScholarlyRegistry;
 }
 
 const DEFAULT_TIMEOUTS = {
@@ -125,6 +134,7 @@ const DEFAULT_TIMEOUTS = {
   research: 150_000,
   describe: 90_000,
   extract: 150_000,
+  discover: 120_000,
 } as const;
 
 /** Results kept per search, and sources a research run reads at most. */
@@ -201,6 +211,7 @@ function isPassingFailure(error: unknown): boolean {
 function toHttpError(error: unknown, model?: AiModel): AiHttpError {
   if (error instanceof AiHttpError) return error;
   if (error instanceof AiInputError) return new AiHttpError(400, 'invalid', error.message);
+  if (error instanceof RegistryUnavailableError) return new AiHttpError(502, 'provider', error.message);
   if (NoObjectGeneratedError.isInstance(error)) {
     return new AiHttpError(502, 'bad-output', 'The model answered in a shape Root could not use. Try again.');
   }
@@ -932,6 +943,104 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         addedItems: persisted.addedItems,
         updatedDimensions: persisted.updatedDimensions,
         discardedCount: persisted.discardedCount,
+        ...(await meta(p)),
+      });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /**
+   * Discover candidate literature for a project from the Scholarly_Registry
+   * (Requirements 3.8, 15.1, 15.2, 15.3, 15.7, 15.10, 15.11, 16.2, 16.7; design D8).
+   *
+   * Pro-gated; requires at least one topic, problem, objective or
+   * research-question card. Sends no registry query and creates nothing when
+   * blocked by the plan gate or missing framing cards.
+   */
+  router.post('/discover', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(discoverRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+
+      // Requirement 15.10: block before querying the registry or creating anything.
+      const plan = await planOf(userId);
+      if (!PLAN_DEFINITIONS[plan].features.includes('ai.discover')) {
+        throw new AiHttpError(403, 'upgrade', 'Your plan does not include this AI feature.', 'ai.discover');
+      }
+      if (!opts.library) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read the evidence library for AI.');
+      }
+      if (!opts.registry) {
+        throw new AiHttpError(503, 'no-model', 'This server has no scholarly registry set up for literature discovery.');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      if (discoverFramingCards(content.canvas).length === 0) {
+        throw new AiHttpError(
+          400,
+          'invalid',
+          'Add at least one topic, problem, objective, or research-question card to discover literature.',
+        );
+      }
+
+      const registry = opts.registry;
+      const { p, result } = await runFeature(req, res, 'ai.discover', 'fast', timeouts.discover, (model, signal) =>
+        discoverLiterature(model, { canvas: content.canvas, registry }, signal),
+      );
+
+      // Persist surviving proposals: skip already-included works, link by Normalised_DOI
+      // or create metadata-only ai-origin entries, and add candidate ai-origin inclusions.
+      const existingInclusions = await opts.library.listInclusions(userId, body.projectId);
+      const includedEntryIds = new Set(existingInclusions.map((inc) => inc.entryId));
+      const candidates: DiscoveredCandidate[] = [];
+      let skippedCount = 0;
+
+      for (const work of result.output.works) {
+        const normDoi = typeof work.record.doi === 'string' ? normaliseDoi(work.record.doi) : null;
+        const existingEntry = normDoi ? await opts.library.findByDoi(userId, normDoi) : null;
+
+        if (existingEntry) {
+          if (includedEntryIds.has(existingEntry.id)) {
+            skippedCount += 1;
+            continue;
+          }
+          const inclusion = await opts.library.include(userId, body.projectId, existingEntry.id, {
+            status: 'candidate',
+            origin: 'ai',
+            reason: work.reason,
+          });
+          if (inclusion) {
+            includedEntryIds.add(existingEntry.id);
+            candidates.push({ entry: existingEntry, inclusion, linkedExisting: true });
+          }
+          continue;
+        }
+
+        const created = await opts.library.create(userId, p.plan, {
+          contentState: 'metadata-only',
+          origin: 'ai',
+          metadata: structuredClone(work.record),
+        });
+        await opts.library.setMetadataOnlyRecord(userId, created.id);
+        const inclusion = await opts.library.include(userId, body.projectId, created.id, {
+          status: 'candidate',
+          origin: 'ai',
+          reason: work.reason,
+        });
+        if (inclusion) {
+          includedEntryIds.add(created.id);
+          candidates.push({ entry: created, inclusion, linkedExisting: false });
+        }
+      }
+
+      res.json({
+        projectId: body.projectId,
+        candidates,
+        queries: result.output.queries,
+        skippedCount,
+        discardedCount: result.output.discardedCount,
         ...(await meta(p)),
       });
     } catch (error) {

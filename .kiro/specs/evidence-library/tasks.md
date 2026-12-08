@@ -446,11 +446,11 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - `ingestion.ts`: replace the no-op extractor; metadata-only entries send nothing and charge zero (including batch starts); plan refusal or zero allowance leaves Dimensions `pending`; a failed or unparseable response leaves Dimensions `pending`, keeps stored items, and continues the job
     - _Requirements: 6.4, 11.4, 11.5, 11.9, 11.11, 11.12, 11.13, 11.15, 12.9, 12.10_
 
-  - [ ] 12.6 Write integration tests for `ai.extract` with a mocked model
+  - [x] 12.6 Write integration tests for `ai.extract` with a mocked model
     - Injection text in the paper stays in the untrusted block; metadata-only entries charge zero; a failed model call leaves Dimensions `pending` and the job `succeeded`; a re-run keeps existing items and adds new candidates
     - _Requirements: 6.4, 11.9, 11.12, 11.15, 12.9, 12.10_
 
-  - [ ] 12.7 Implement `discoverLiterature` and `POST /api/ai/discover`
+  - [x] 12.7 Implement `discoverLiterature` and `POST /api/ai/discover`
     - Pro-gated; requires a topic, problem, objective or research-question card; queries the registry (30 s); proposes ≤10 works only from that response with metadata copied unchanged; skips works already included in the project; links to an existing entry by Normalised_DOI or creates a `metadata-only`, `ai`-origin entry; inclusions `candidate`, Origin `ai`, relevance `not-assessed`, plain-text reason
     - _Requirements: 3.8, 15.1, 15.2, 15.3, 15.7, 15.10, 15.11, 16.2, 16.7_
 

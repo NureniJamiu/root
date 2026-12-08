@@ -28,6 +28,7 @@ import type {
   EvidenceItem,
   EvidenceRecord,
 } from '../evidence-record';
+import type { LibraryEntry, ProjectInclusion } from '../library-store';
 import { typesFor } from './vocabulary';
 import type { AiModel, AiProvider, KeyedProvider } from './models';
 import type { AiFeature, Feature, Plan } from './plans';
@@ -551,6 +552,24 @@ export interface ExtractResponse extends AiResultMeta {
     readonly state: Exclude<DimensionState, 'pending'>;
     readonly reason?: string;
   }[];
+  readonly discardedCount: number;
+}
+
+/** One candidate work linked or created by `ai.discover` (Requirement 15). */
+export interface DiscoveredCandidate {
+  readonly inclusion: ProjectInclusion;
+  readonly entry: LibraryEntry;
+  /** True when linked to an existing Library_Entry by Normalised_DOI; false when a new metadata-only entry was created. */
+  readonly linkedExisting: boolean;
+}
+
+export interface DiscoverResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly candidates: readonly DiscoveredCandidate[];
+  readonly queries: readonly string[];
+  /** Number of proposed works skipped because they already have an inclusion in this project. */
+  readonly skippedCount: number;
+  /** Number of model proposals discarded because they were not in the Scholarly_Registry response. */
   readonly discardedCount: number;
 }
 

@@ -344,6 +344,7 @@ export async function createApp({
   // Everyone is on Pro in development so every feature can be tried; Free in production.
   const aiDefaultPlan = isPlan(env.AI_DEFAULT_PLAN) ? env.AI_DEFAULT_PLAN : isProduction ? 'free' : 'pro';
   const aiStore = createSqlAiStore(sql);
+  const registry = createScholarlyRegistry(readRegistryEnv(env));
   app.use(
     '/api/ai',
     requireUser,
@@ -360,8 +361,9 @@ export async function createApp({
       research: searchProvidersFor(readResearchEnv(env)),
       // Ask and the gap check read the saved project: canvas, documents and library state, never images.
       loadProject: (userId, projectId) => loadProject({ projects, documents, library }, userId, projectId),
-      // Evidence Library store for `ai.extract` (and later `ai.discover` / `ai.observe`).
+      // Evidence Library store and Scholarly_Registry for `ai.extract`, `ai.discover` and `ai.observe`.
       library,
+      registry,
     }),
   );
 
@@ -377,7 +379,7 @@ export async function createApp({
     ai: aiStore,
     defaultPlan: aiDefaultPlan,
     index: searchIndex,
-    registry: createScholarlyRegistry(readRegistryEnv(env)),
+    registry,
     ownsProject: (userId: string, projectId: string) => projects.owns(userId, projectId),
     // Entry_Point routes (task 8.3) kick the runner so a job starts promptly;
     // on Node the interval loop would pick it up anyway.
