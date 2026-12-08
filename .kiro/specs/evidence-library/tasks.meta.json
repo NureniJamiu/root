@@ -1099,6 +1099,16 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686663927
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796698743114
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796698747863
       }
     ],
     "8.1 Create `src/lib/library-api.ts` and mount it in `src/lib/app.ts` behind `requireUser`": [
@@ -1123,6 +1133,11 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686664364
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796698757315
       }
     ],
     "8.3 Add `POST /api/library/entries` for file, DOI, URL and search-result Entry_Points": [
@@ -1130,6 +1145,11 @@
         "executionId": "1a16c31a-2ba2-4a7b-bc37-ffb3020a8fb7",
         "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
         "timestamp": 1795686664522
+      },
+      {
+        "executionId": "2c7397e0-7f80-47f3-a1f8-a5efe4110228",
+        "chatSessionId": "sess_8ca4c22a-d183-4488-ba6b-beb0ca2a8cb8",
+        "timestamp": 1796698756312
       }
     ],
     "8.4 Write property test for the PDF upload gate": [

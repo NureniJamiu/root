@@ -310,7 +310,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Two concurrent runners never claim the same job; a stage stalled past 15 minutes and an expired lease are both swept to `failed` "interrupted"; a DOI entry with no open full text ends `metadata-only` and `succeeded`; retry of a non-failed job is refused
     - _Requirements: 2.11, 4.10, 4.11, 6.1_
 
-- [ ] 7. Checkpoint: ingestion
+- [x] 7. Checkpoint: ingestion
   - Run `npm run test:run` and `npm run typecheck`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 8. API routes and Entry_Points (D9)
@@ -319,12 +319,12 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Missing and foreign objects return the identical 404 body
     - _Requirements: 1.3, 1.4, 1.7, 1.8, 1.13, 4.2, 4.3, 5.3, 5.11, 10.7, 10.8_
 
-  - [ ] 8.2 Write property test for ownership
+  - [x] 8.2 Write property test for ownership
     - **Property 34: Ownership returns not-found and never mutates**
     - Generate two users and random objects of each kind (entry, original, Paper_Text, item, inclusion); assert requests by the non-owner return the same response as a random missing id and leave the store unchanged
     - **Validates: Requirements 1.3, 1.4, 5.11**
 
-  - [ ] 8.3 Add `POST /api/library/entries` for file, DOI, URL and search-result Entry_Points
+  - [x] 8.3 Add `POST /api/library/entries` for file, DOI, URL and search-result Entry_Points
     - File: 1 byte to 26,214,400 bytes starting with `%PDF-` regardless of extension; otherwise reject naming PDF and 25 MB
     - DOI: `isDoiShape`, registry lookup (15 s), metadata stored; URL: ≤2,048 chars, http(s), fetched through the reader's public-address checks with 30 s timeout and 25 MB limit, HTML or PDF only; each rejection names its reason and creates nothing
     - Duplicates by SHA-256 or Normalised_DOI reuse the existing entry and return a notice with its title and id; Library_Limit refusals state the number

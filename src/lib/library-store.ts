@@ -155,6 +155,27 @@ export interface CreateEntryInput {
   metadata?: PublicationMetadata;
 }
 
+/** Input for creating a Library_Entry and its initial queued Ingestion_Job in one batch. */
+export interface CreateEntryWithJobInput extends CreateEntryInput {
+  /** Optional Original_File bytes and media type written to the blob store before the batch. */
+  original?: { bytes: Uint8Array; mime: string };
+  /** Explicit job id; otherwise minted. */
+  jobId?: string;
+  /** Initial Pipeline_Stage for the queued job; defaults to the first stage. */
+  stage?: IngestionStage;
+  /** Optional project to include the new entry in as `accepted` in the same batch. */
+  projectId?: string;
+  /** Origin for the created Project_Inclusion; defaults to `input.origin`. */
+  inclusionOrigin?: Origin;
+}
+
+/** The result of {@link LibraryStore.createEntryWithJob}. */
+export interface EntryWithJob {
+  entry: LibraryEntry;
+  job: IngestionJob;
+  inclusion?: ProjectInclusion;
+}
+
 export interface UpdateEntryInput {
   contentState?: ContentState;
   verificationStatus?: VerificationStatus;
@@ -505,7 +526,7 @@ const paperTextDecoder = new TextDecoder();
 const paperTextEncoder = new TextEncoder();
 
 /** The SHA-256 of some bytes as lowercase hex, through WebCrypto (Node + Workers). */
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.webcrypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -826,6 +847,108 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
         now,
       );
       return (await get(userId, id))!;
+    },
+
+    /**
+     * Create a Library_Entry and its initial `queued` Ingestion_Job (and optional
+     * `accepted` Project_Inclusion) in **one `sql.batch`** (decision D1,
+     * Requirements 1.9, 1.10, 2.9, 4.1, 16.2). When `input.original` is supplied,
+     * the blob is written first so a stored row never points at a missing blob;
+     * if the SQL batch fails, the blob is cleaned up best-effort.
+     */
+    async createEntryWithJob(
+      userId: string,
+      plan: Plan,
+      input: CreateEntryWithJobInput,
+    ): Promise<EntryWithJob> {
+      const contentState: ContentState = input.contentState ?? 'processing';
+      if (contentState !== 'metadata-only') {
+        const check = await this.canAddContent(userId, plan);
+        if (!check.ok) {
+          throw new LibraryError(
+            409,
+            'limit',
+            `Your plan allows ${check.limit} library entries with content. Remove one to add another.`,
+            check.limit,
+          );
+        }
+      }
+      const now = new Date().toISOString();
+      const id = input.id ?? crypto.randomUUID();
+      const jobId = input.jobId ?? crypto.randomUUID();
+      if (await sql.first('SELECT 1 FROM library_entry WHERE id = ?', id)) {
+        throw new LibraryError(409, 'invalid', 'a library entry with this id already exists');
+      }
+      const metadata = input.metadata ?? {};
+      const keys = duplicateKeys(metadata);
+
+      let originalKey: string | null = null;
+      let originalMime: string | null = null;
+      let originalSha256: string | null = null;
+      if (input.original) {
+        originalSha256 = await sha256Hex(input.original.bytes);
+        originalKey = blobKeys.libraryOriginal(userId, id);
+        originalMime = input.original.mime;
+        // Blob first: if it throws, no SQL row is written.
+        await blobs.put(originalKey, input.original.bytes, originalMime);
+      }
+
+      const statements: SqlStatement[] = [
+        stmt(
+          `INSERT INTO library_entry
+             (id, userId, contentState, verificationStatus, origin, sourceQuality, metadata,
+              normalisedDoi, normalisedTitle, pubYear, originalKey, originalMime, originalSha256,
+              createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, 'not-assessed', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id,
+          userId,
+          contentState,
+          input.verificationStatus ?? 'pending',
+          input.origin,
+          JSON.stringify(metadata),
+          keys.normalisedDoi,
+          keys.normalisedTitle,
+          keys.pubYear,
+          originalKey,
+          originalMime,
+          originalSha256,
+          now,
+          now,
+        ),
+        this.jobInsertStatement(
+          userId,
+          { id: jobId, entryId: id, ...(input.stage !== undefined ? { stage: input.stage } : {}) },
+          now,
+        ),
+      ];
+
+      if (input.projectId) {
+        statements.push(
+          stmt(
+            `INSERT INTO project_inclusion
+               (projectId, entryId, userId, status, origin, relevance, reason, createdAt, updatedAt)
+             VALUES (?, ?, ?, 'accepted', ?, 'not-assessed', NULL, ?, ?)`,
+            input.projectId,
+            id,
+            userId,
+            input.inclusionOrigin ?? input.origin,
+            now,
+            now,
+          ),
+        );
+      }
+
+      try {
+        await sql.batch(statements);
+      } catch (err) {
+        if (originalKey) await blobs.delete([originalKey]).catch(() => {});
+        throw err;
+      }
+
+      const entry = (await get(userId, id))!;
+      const job = (await this.getJob(userId, jobId))!;
+      const inclusion = input.projectId ? ((await this.getInclusion(userId, input.projectId, id)) ?? undefined) : undefined;
+      return inclusion ? { entry, job, inclusion } : { entry, job };
     },
 
     /** One entry, or `null` for both a missing and a foreign entry. */

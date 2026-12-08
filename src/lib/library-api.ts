@@ -30,9 +30,49 @@ import express from 'express';
 import type { AiStore } from './ai/ai-store';
 import type { Plan } from './ai/plans';
 import type { SearchIndex } from './ai/search-index';
-import { LibraryError } from './library-store';
-import type { IngestionJob, LibraryEntry, LibraryStore, ProjectInclusion } from './library-store';
+import type { FetchLike } from './ai/web-search';
+import { normaliseDoi } from './doi';
+import { LibraryError, sha256Hex } from './library-store';
+import type {
+  IngestionJob,
+  LibraryEntry,
+  LibraryStore,
+  ProjectInclusion,
+  PublicationMetadata,
+} from './library-store';
+import { isFetchableUrl, isPdf, pageDetails } from './reader';
+import { LOOKUP_TIMEOUT_MS } from './scholarly-registry';
 import type { ScholarlyRegistry } from './scholarly-registry';
+
+/** Maximum accepted PDF / URL response size: 25 MB (Requirements 2.1, 2.2, 2.4). */
+export const PDF_MAX_BYTES = 26_214_400;
+
+/** Rejection message for the PDF upload/attach gate (Requirement 2.2). */
+export const PDF_GATE_ERROR = 'Only PDF files up to 25 MB (26,214,400 bytes) are accepted.';
+
+/** Maximum accepted length for a URL Entry_Point (Requirements 2.4, 2.5). */
+export const URL_MAX_LENGTH = 2048;
+
+/** Total timeout for fetching a URL Entry_Point (Requirements 2.4, 2.5). */
+export const URL_FETCH_TIMEOUT_MS = 30_000;
+
+const MAX_URL_REDIRECTS = 5;
+
+/**
+ * The PDF upload gating predicate (Requirements 2.1, 2.2; Property 35):
+ * 1 byte to 26,214,400 bytes (25 MB) inclusive, starting with `%PDF-`,
+ * regardless of file name extension. Pure.
+ */
+export function isValidPdfUpload(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 1 && bytes.byteLength <= PDF_MAX_BYTES && isPdf(bytes);
+}
+
+/** Notice returned when an Entry_Point reuses an existing Library_Entry (Requirement 3.3). */
+export interface DuplicateNotice {
+  readonly id: string;
+  readonly title: string;
+  readonly message: string;
+}
 
 /**
  * Everything the Library router needs, handed in by `app.ts` the way
@@ -63,6 +103,20 @@ export interface LibraryRouterOptions {
    * maps to `ctx.waitUntil(runTick(...))`. Defaults to a no-op.
    */
   readonly scheduleTick?: () => void;
+  /**
+   * Injectable `fetch` for the URL Entry_Point (task 8.3). Defaults to
+   * `globalThis.fetch`; tests inject a fake to exercise timeouts, redirects,
+   * size caps and media types without the network.
+   */
+  readonly fetch?: FetchLike;
+  /** Optional override for the URL Entry_Point's 30-second fetch timeout (tests). */
+  readonly urlTimeoutMs?: number;
+  /**
+   * Optional ownership check for `projectId` supplied on an Entry_Point.
+   * Wired to `projects.owns` in `app.ts` so a request cannot attach an entry
+   * to another Researcher's project.
+   */
+  readonly ownsProject?: (userId: string, projectId: string) => Promise<boolean>;
 }
 
 /** A Library_Entry summary for the list view: the entry plus its job progress. */
@@ -88,9 +142,6 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
     const stored = opts.ai ? await opts.ai.getPlan(userId) : null;
     return stored ?? opts.defaultPlan;
   }
-  // Silences "declared but never read" until the limit-bearing routes (8.3,
-  // 8.6) land; those call `planFor` to size the Library_Limit refusal.
-  void planFor;
 
   /**
    * Map a refused request to its HTTP response; anything else is a logged 500.
@@ -164,6 +215,344 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
     }
   });
 
+  /* ------------------------------------------------------------------------ */
+  /* Entry_Points (task 8.3): POST /entries for file, DOI, URL, search-result */
+  /* ------------------------------------------------------------------------ */
+
+  const entryJson = express.json({ limit: '1mb' });
+  const entryRaw = express.raw({ type: () => true, limit: PDF_MAX_BYTES });
+
+  /**
+   * Choose JSON vs raw-binary body parsing by Content-Type. A raw upload over
+   * 25 MB is caught here and turned into the PDF-gate JSON error naming PDF and
+   * 25 MB (Requirement 2.2) instead of Express's default HTML 413 page.
+   */
+  function parseEntryBody(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ): void {
+    if (req.is('application/json')) {
+      entryJson(req, res, (err) => {
+        if (err) {
+          res.status(400).json({ error: 'Invalid JSON request body.', code: 'invalid' });
+          return;
+        }
+        next();
+      });
+      return;
+    }
+    entryRaw(req, res, (err) => {
+      if (err) {
+        const status =
+          typeof (err as { status?: unknown }).status === 'number'
+            ? (err as { status: number }).status
+            : 400;
+        const isTooLarge = status === 413 || (err as { type?: unknown }).type === 'entity.too.large';
+        res.status(isTooLarge ? 413 : 400).json({ error: PDF_GATE_ERROR, code: 'invalid' });
+        return;
+      }
+      next();
+    });
+  }
+
+  /**
+   * Read an optional `projectId` from JSON body, query string or `x-project-id`
+   * header. Returns `undefined` when absent, `null` when invalid, or the trimmed id.
+   */
+  function readProjectId(req: express.Request, fromBody?: unknown): string | null | undefined {
+    const raw =
+      fromBody !== undefined
+        ? fromBody
+        : req.query.projectId !== undefined
+          ? req.query.projectId
+          : req.header('x-project-id');
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    return trimmed === '' ? undefined : trimmed;
+  }
+
+  /** Verify the signed-in user owns `projectId` when `ownsProject` is wired. */
+  async function ensureProjectOwned(
+    res: express.Response,
+    userId: string,
+    projectId: string | undefined,
+  ): Promise<boolean> {
+    if (!projectId || !opts.ownsProject) return true;
+    if (await opts.ownsProject(userId, projectId)) return true;
+    res.status(404).json({ error: 'Project not found' });
+    return false;
+  }
+
+  /** Build the duplicate notice response and ensure inclusion when `projectId` is set. */
+  async function respondDuplicate(
+    res: express.Response,
+    userId: string,
+    existing: LibraryEntry,
+    projectId: string | undefined,
+    jobOverride?: IngestionJob | null,
+  ): Promise<express.Response> {
+    const [job, inclusion] = await Promise.all([
+      jobOverride !== undefined ? Promise.resolve(jobOverride) : store.getJobForEntry(userId, existing.id),
+      projectId
+        ? store.include(userId, projectId, existing.id, { status: 'accepted', origin: 'researcher' })
+        : Promise.resolve(null),
+    ]);
+    return res.status(200).json({
+      entry: existing,
+      job: job ?? null,
+      duplicate: duplicateNotice(existing),
+      ...(inclusion ? { inclusion } : {}),
+    });
+  }
+
+  /**
+   * Handle `POST /api/library/entries` for the four Entry_Points:
+   *   - raw binary body: PDF file upload (1 B – 25 MB, `%PDF-` signature)
+   *   - JSON `{ kind: 'doi', doi, projectId? }`
+   *   - JSON `{ kind: 'url', url, projectId? }`
+   *   - JSON `{ kind: 'search-result', metadata, projectId? }`
+   *
+   * Writes the entry and its `queued` Ingestion_Job in one batch, calls
+   * `scheduleTick`, and returns immediately without running any Pipeline_Stage
+   * (Requirements 1.9–1.10, 2.1–2.5, 2.7, 2.9, 2.12, 3.1–3.3, 3.6, 3.8, 4.1, 16.2).
+   */
+  router.post('/entries', parseEntryBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+
+      // 1. Raw file upload Entry_Point (non-JSON Content-Type).
+      if (!req.is('application/json')) {
+        const projectId = readProjectId(req);
+        if (projectId === null) {
+          return res.status(400).json({ error: 'Invalid projectId.', code: 'invalid' });
+        }
+        const bytes =
+          req.body instanceof Uint8Array
+            ? new Uint8Array(req.body.buffer, req.body.byteOffset, req.body.byteLength)
+            : new Uint8Array(0);
+        if (!isValidPdfUpload(bytes)) {
+          const status = bytes.byteLength > PDF_MAX_BYTES ? 413 : 400;
+          return res.status(status).json({ error: PDF_GATE_ERROR, code: 'invalid' });
+        }
+        if (!(await ensureProjectOwned(res, userId, projectId))) return;
+
+        // Duplicate by SHA-256 reuses the existing entry without storing a copy
+        // or starting a new job (Requirement 3.2).
+        const sha = await sha256Hex(bytes);
+        const existing = await store.findBySha256(userId, sha);
+        if (existing) {
+          return respondDuplicate(res, userId, existing, projectId);
+        }
+
+        const rawTitle =
+          typeof req.query.title === 'string'
+            ? req.query.title.trim()
+            : typeof req.query.filename === 'string'
+              ? req.query.filename.trim()
+              : (req.header('x-filename')?.trim() ?? '');
+        const metadata: PublicationMetadata = rawTitle ? { title: rawTitle } : {};
+
+        const plan = await planFor(userId);
+        const created = await store.createEntryWithJob(userId, plan, {
+          origin: 'researcher',
+          contentState: 'processing',
+          metadata,
+          original: { bytes, mime: 'application/pdf' },
+          ...(projectId ? { projectId, inclusionOrigin: 'researcher' } : {}),
+        });
+        opts.scheduleTick?.();
+        return res.status(201).json(created);
+      }
+
+      // JSON Entry_Points: discriminated on `kind`.
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+      const projectId = readProjectId(req, body.projectId);
+      if (projectId === null) {
+        return res.status(400).json({ error: 'Invalid projectId.', code: 'invalid' });
+      }
+
+      switch (body.kind) {
+        case 'doi': {
+          const rawDoi = typeof body.doi === 'string' ? body.doi : '';
+          const normalised = normaliseDoi(rawDoi);
+          if (!normalised) {
+            return res.status(400).json({
+              error: 'Invalid DOI format. Enter a DOI starting with 10. followed by a registrant code, a slash, and a suffix.',
+              code: 'invalid',
+            });
+          }
+          if (!(await ensureProjectOwned(res, userId, projectId))) return;
+
+          // Exact duplicate by Normalised_DOI reuses the existing entry in any
+          // Content_State (Requirement 3.1).
+          const existing = await store.findByDoi(userId, normalised);
+          if (existing) {
+            return respondDuplicate(res, userId, existing, projectId);
+          }
+
+          if (!opts.registry) {
+            return res.status(503).json({
+              error: 'The scholarly registry is unavailable right now. Please try again later.',
+              code: 'registry-unavailable',
+            });
+          }
+
+          const lookup = await opts.registry.lookupByDoi(normalised, {
+            timeoutMs: LOOKUP_TIMEOUT_MS,
+            attempts: 1,
+          });
+          if (lookup.outcome === 'unreachable') {
+            return res.status(503).json({
+              error: 'The scholarly registry is unavailable right now. Please try again later.',
+              code: 'registry-unavailable',
+            });
+          }
+          if (lookup.outcome !== 'found') {
+            return res.status(404).json({
+              error: 'No scholarly registry record was found for that DOI.',
+              code: 'not-found',
+            });
+          }
+
+          const metadata: PublicationMetadata = {
+            ...lookup.record,
+            doi: lookup.record.doi ?? normalised,
+          };
+
+          // Re-check if the registry returned a canonical DOI already in the library.
+          if (metadata.doi && metadata.doi !== normalised) {
+            const byCanonical = await store.findByDoi(userId, String(metadata.doi));
+            if (byCanonical) {
+              return respondDuplicate(res, userId, byCanonical, projectId);
+            }
+          }
+
+          const plan = await planFor(userId);
+          const created = await store.createEntryWithJob(userId, plan, {
+            origin: 'researcher',
+            contentState: 'processing',
+            metadata,
+            ...(projectId ? { projectId, inclusionOrigin: 'researcher' } : {}),
+          });
+          opts.scheduleTick?.();
+          return res.status(201).json(created);
+        }
+
+        case 'url': {
+          const rawUrl = typeof body.url === 'string' ? body.url : '';
+          if (!(await ensureProjectOwned(res, userId, projectId))) return;
+
+          let fetched: FetchedUrl;
+          try {
+            fetched = await fetchUrlForLibrary(
+              rawUrl,
+              opts.fetch ?? fetch,
+              opts.urlTimeoutMs ?? URL_FETCH_TIMEOUT_MS,
+            );
+          } catch (err) {
+            if (err instanceof UrlFetchError) {
+              return res.status(err.status).json({ error: err.message, code: err.code });
+            }
+            throw err;
+          }
+
+          // Duplicate by SHA-256 reuses the existing entry without storing a
+          // second file or starting a new job (Requirement 3.2).
+          const sha = await sha256Hex(fetched.bytes);
+          const dupBySha = await store.findBySha256(userId, sha);
+          if (dupBySha) {
+            return respondDuplicate(res, userId, dupBySha, projectId);
+          }
+
+          // Duplicate by Normalised_DOI read from HTML metadata (Requirements 3.1, 3.6).
+          const fetchedDoi = typeof fetched.metadata.doi === 'string' ? normaliseDoi(fetched.metadata.doi) : null;
+          if (fetchedDoi) {
+            const dupByDoi = await store.findByDoi(userId, fetchedDoi);
+            if (dupByDoi) {
+              // Requirement 3.6: if the existing entry is metadata-only with no
+              // Original_File, attach the fetched file (subject to Library_Limit)
+              // and start one Ingestion_Job for that existing entry.
+              if (dupByDoi.contentState === 'metadata-only' && !dupByDoi.originalSha256) {
+                const plan = await planFor(userId);
+                const limit = await store.canAddContent(userId, plan);
+                if (!limit.ok) {
+                  throw new LibraryError(
+                    409,
+                    'limit',
+                    `Your plan allows ${limit.limit} library entries with content. Remove one to add another.`,
+                    limit.limit,
+                  );
+                }
+                await store.putOriginal(userId, dupByDoi.id, fetched.bytes, fetched.mime);
+                const updated =
+                  (await store.update(userId, dupByDoi.id, { contentState: 'processing' })) ?? dupByDoi;
+                const job = await store.createJob(userId, { entryId: dupByDoi.id });
+                opts.scheduleTick?.();
+                return respondDuplicate(res, userId, updated, projectId, job);
+              }
+              return respondDuplicate(res, userId, dupByDoi, projectId);
+            }
+          }
+
+          const plan = await planFor(userId);
+          const created = await store.createEntryWithJob(userId, plan, {
+            origin: 'researcher',
+            contentState: 'processing',
+            metadata: fetched.metadata,
+            original: { bytes: fetched.bytes, mime: fetched.mime },
+            ...(projectId ? { projectId, inclusionOrigin: 'researcher' } : {}),
+          });
+          opts.scheduleTick?.();
+          return res.status(201).json(created);
+        }
+
+        case 'search-result': {
+          const metadata = sanitiseSearchMetadata(body.metadata);
+          if (!metadata) {
+            return res.status(400).json({
+              error: 'Search result metadata with a title is required.',
+              code: 'invalid',
+            });
+          }
+          if (!(await ensureProjectOwned(res, userId, projectId))) return;
+
+          const doi = typeof metadata.doi === 'string' ? normaliseDoi(metadata.doi) : null;
+          if (doi) {
+            const existing = await store.findByDoi(userId, doi);
+            if (existing) {
+              return respondDuplicate(res, userId, existing, projectId);
+            }
+          }
+
+          const plan = await planFor(userId);
+          const created = await store.createEntryWithJob(userId, plan, {
+            origin: 'researcher',
+            contentState: 'processing',
+            metadata,
+            ...(projectId ? { projectId, inclusionOrigin: 'researcher' } : {}),
+          });
+          opts.scheduleTick?.();
+          return res.status(201).json(created);
+        }
+
+        default:
+          return res.status(400).json({
+            error: 'Unsupported entry point kind. Expected "doi", "url", or "search-result".',
+            code: 'invalid',
+          });
+      }
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to create library entry');
+    }
+  });
+
   /** Resolve each inclusion's project title through the optional `projectTitles` dep. */
   async function withProjectTitles(userId: string, inclusions: ProjectInclusion[]): Promise<InclusionView[]> {
     if (inclusions.length === 0) return [];
@@ -180,4 +569,294 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
   }
 
   return router;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Entry_Point helpers                                                        */
+/* -------------------------------------------------------------------------- */
+
+function entryTitle(entry: LibraryEntry): string {
+  const title = typeof entry.metadata.title === 'string' ? entry.metadata.title.trim() : '';
+  return title || 'Untitled source';
+}
+
+function duplicateNotice(entry: LibraryEntry): DuplicateNotice {
+  const title = entryTitle(entry);
+  return {
+    id: entry.id,
+    title,
+    message: `This work is already in your library: "${title}".`,
+  };
+}
+
+/** Keep only recognised Publication_Metadata fields from a search-result payload. */
+function sanitiseSearchMetadata(raw: unknown): PublicationMetadata | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const src = raw as Record<string, unknown>;
+  const title = typeof src.title === 'string' ? src.title.trim() : '';
+  if (!title) return null;
+
+  const out: PublicationMetadata = { title };
+  if (Array.isArray(src.authors)) {
+    const authors = src.authors
+      .filter((a): a is string => typeof a === 'string' && a.trim() !== '')
+      .map((a) => a.trim());
+    if (authors.length > 0) out.authors = authors;
+  }
+  if (typeof src.year === 'number' && Number.isInteger(src.year)) out.year = src.year;
+  for (const key of ['date', 'container', 'url', 'volume', 'issue', 'pages', 'kind'] as const) {
+    if (typeof src[key] === 'string' && src[key].trim() !== '') out[key] = src[key].trim();
+  }
+  if (typeof src.doi === 'string') {
+    const norm = normaliseDoi(src.doi);
+    if (norm) out.doi = norm;
+  }
+  if (typeof src.openAccess === 'boolean') out.openAccess = src.openAccess;
+  return out;
+}
+
+class UrlFetchError extends Error {
+  constructor(
+    readonly status: 400 | 413 | 415 | 502 | 504,
+    readonly code: 'invalid' | 'too-large' | 'unsupported-media-type' | 'fetch-error' | 'timeout',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'UrlFetchError';
+  }
+}
+
+interface FetchedUrl {
+  readonly bytes: Uint8Array;
+  readonly mime: 'application/pdf' | 'text/html';
+  readonly metadata: PublicationMetadata;
+}
+
+function isAbortOrTimeout(err: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return true;
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) return true;
+  return false;
+}
+
+/** Read a Response body up to `maxBytes`, returning `null` if it exceeds the cap. */
+async function readBoundedBytes(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.byteLength > maxBytes ? null : buf;
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return all;
+}
+
+/**
+ * Fetch a URL Entry_Point through the Source_Reader's public-address checks
+ * with a 30-second timeout and 25 MB limit, accepting HTML or PDF only
+ * (Requirements 2.4, 2.5). Every rejection throws a {@link UrlFetchError}
+ * naming the specific reason.
+ */
+async function fetchUrlForLibrary(
+  rawUrl: string,
+  fetchImpl: FetchLike,
+  timeoutMs: number,
+): Promise<FetchedUrl> {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new UrlFetchError(400, 'invalid', 'Provide a web address.');
+  }
+  if (trimmed.length > URL_MAX_LENGTH) {
+    throw new UrlFetchError(
+      400,
+      'invalid',
+      `The web address is longer than ${URL_MAX_LENGTH.toLocaleString('en-US')} characters.`,
+    );
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new UrlFetchError(400, 'invalid', 'Only http and https web addresses are accepted.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new UrlFetchError(400, 'invalid', 'Only http and https web addresses are accepted.');
+  }
+
+  const start = isFetchableUrl(trimmed);
+  if (!start) {
+    throw new UrlFetchError(
+      400,
+      'invalid',
+      'That web address failed the public-address checks and cannot be fetched.',
+    );
+  }
+
+  const signal = AbortSignal.timeout(timeoutMs);
+  let url: URL = start;
+  let res: Response | null = null;
+  const cookies = new Map<string, string>();
+
+  for (let hop = 0; hop <= MAX_URL_REDIRECTS; hop++) {
+    try {
+      res = await fetchImpl(url.href, {
+        redirect: 'manual',
+        signal,
+        headers: {
+          accept: 'text/html,application/xhtml+xml;q=0.9,application/pdf;q=0.8,*/*;q=0.1',
+          'user-agent': 'Mozilla/5.0 (compatible; RootReader/1.0)',
+          ...(cookies.size > 0
+            ? { cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') }
+            : {}),
+        },
+      });
+    } catch (err) {
+      if (isAbortOrTimeout(err, signal)) {
+        throw new UrlFetchError(504, 'timeout', 'The web address did not respond within 30 seconds.');
+      }
+      throw new UrlFetchError(502, 'fetch-error', 'The web address could not be reached.');
+    }
+
+    const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    for (const line of setCookies) {
+      const pair = line.split(';')[0] ?? '';
+      const eq = pair.indexOf('=');
+      if (eq > 0) cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+    }
+
+    if (res.status < 300 || res.status >= 400) break;
+    const location = res.headers.get('location');
+    let nextHref: string | null = null;
+    if (location) {
+      try {
+        nextHref = new URL(location, url).href;
+      } catch {
+        nextHref = null;
+      }
+    }
+    const target = nextHref ? isFetchableUrl(nextHref) : null;
+    if (!target) {
+      throw new UrlFetchError(
+        400,
+        'invalid',
+        'The web address redirects to an address that failed the public-address checks.',
+      );
+    }
+    url = target;
+    res = null;
+  }
+
+  if (!res) {
+    throw new UrlFetchError(502, 'fetch-error', 'The web address redirected too many times.');
+  }
+  if (!res.ok) {
+    throw new UrlFetchError(
+      502,
+      'fetch-error',
+      `The web address returned an error response (HTTP ${res.status}).`,
+    );
+  }
+
+  const contentType = res.headers.get('content-type') ?? '';
+  const rawMime = contentType.split(';')[0]!.trim().toLowerCase();
+  const isPdfMime = rawMime === 'application/pdf';
+  const isHtmlMime = rawMime === 'text/html' || rawMime === 'application/xhtml+xml';
+  if (rawMime && !isPdfMime && !isHtmlMime) {
+    throw new UrlFetchError(
+      415,
+      'unsupported-media-type',
+      'The web address returned content that is neither HTML nor PDF.',
+    );
+  }
+
+  const contentLength = Number(res.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > PDF_MAX_BYTES) {
+    throw new UrlFetchError(413, 'too-large', 'The response exceeds the 25 MB size limit.');
+  }
+
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await readBoundedBytes(res, PDF_MAX_BYTES);
+  } catch (err) {
+    if (isAbortOrTimeout(err, signal)) {
+      throw new UrlFetchError(504, 'timeout', 'The web address did not respond within 30 seconds.');
+    }
+    throw new UrlFetchError(502, 'fetch-error', 'The web address response could not be read.');
+  }
+
+  if (bytes === null) {
+    throw new UrlFetchError(413, 'too-large', 'The response exceeds the 25 MB size limit.');
+  }
+  if (bytes.byteLength === 0) {
+    throw new UrlFetchError(
+      415,
+      'unsupported-media-type',
+      'The web address returned content that is neither HTML nor PDF.',
+    );
+  }
+
+  if (isPdfMime || (!rawMime && isPdf(bytes))) {
+    if (!isPdf(bytes)) {
+      throw new UrlFetchError(
+        415,
+        'unsupported-media-type',
+        'The web address returned content that is neither HTML nor PDF.',
+      );
+    }
+    return {
+      bytes,
+      mime: 'application/pdf',
+      metadata: { url: url.href },
+    };
+  }
+
+  if (isHtmlMime) {
+    const charset = contentType.match(/charset=([\w-]+)/i)?.[1] ?? 'utf-8';
+    let html: string;
+    try {
+      html = new TextDecoder(charset).decode(bytes);
+    } catch {
+      html = new TextDecoder('utf-8').decode(bytes);
+    }
+    const details = pageDetails(html, url);
+    const metadata: PublicationMetadata = {
+      title: details.title,
+      url: url.href,
+      kind: details.kind,
+    };
+    if (details.authors.length > 0) metadata.authors = [...details.authors];
+    if (details.published) {
+      metadata.date = details.published;
+      const yearMatch = details.published.match(/^(\d{4})\b/);
+      if (yearMatch) metadata.year = Number(yearMatch[1]);
+    }
+    if (details.siteName) metadata.container = details.siteName;
+    if (details.doi) {
+      const norm = normaliseDoi(details.doi);
+      if (norm) metadata.doi = norm;
+    }
+    return { bytes, mime: 'text/html', metadata };
+  }
+
+  throw new UrlFetchError(
+    415,
+    'unsupported-media-type',
+    'The web address returned content that is neither HTML nor PDF.',
+  );
 }

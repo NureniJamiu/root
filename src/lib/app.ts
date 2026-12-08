@@ -21,6 +21,7 @@ import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
 import { createLibraryRouter } from './library-api';
 import { createLibraryStore } from './library-store';
+import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
 import { devMailboxEnabled, lastMailTo } from './mailer';
 import { createProjectStore, ProjectError } from './project-store';
 import type { Sql } from './sql';
@@ -352,6 +353,8 @@ export async function createApp({
       ai: aiStore,
       defaultPlan: aiDefaultPlan,
       index: searchIndex,
+      registry: createScholarlyRegistry(readRegistryEnv(env)),
+      ownsProject: (userId, projectId) => projects.owns(userId, projectId),
       // Entry_Point routes (task 8.3) kick the runner so a job starts promptly;
       // on Node the interval loop would pick it up anyway.
       ...(scheduleTick ? { scheduleTick } : {}),
