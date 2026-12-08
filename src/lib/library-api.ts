@@ -39,10 +39,13 @@ import type {
   LibraryStore,
   ProjectInclusion,
   PublicationMetadata,
+  SourceQuality,
 } from './library-store';
+import { decideStatus, fillFromRegistry } from './metadata-verifier';
+import type { VerificationDecision } from './metadata-verifier';
 import { isFetchableUrl, isPdf, pageDetails } from './reader';
-import { LOOKUP_TIMEOUT_MS } from './scholarly-registry';
-import type { ScholarlyRegistry } from './scholarly-registry';
+import { LOOKUP_TIMEOUT_MS, VERIFY_ATTEMPTS, VERIFY_TIMEOUT_MS } from './scholarly-registry';
+import type { RegistryRecord, ScholarlyRegistry } from './scholarly-registry';
 
 /** Maximum accepted PDF / URL response size: 25 MB (Requirements 2.1, 2.2, 2.4). */
 export const PDF_MAX_BYTES = 26_214_400;
@@ -222,26 +225,31 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
   const entryJson = express.json({ limit: '1mb' });
   const entryRaw = express.raw({ type: () => true, limit: PDF_MAX_BYTES });
 
-  /**
-   * Choose JSON vs raw-binary body parsing by Content-Type. A raw upload over
-   * 25 MB is caught here and turned into the PDF-gate JSON error naming PDF and
-   * 25 MB (Requirement 2.2) instead of Express's default HTML 413 page.
-   */
-  function parseEntryBody(
+  /** Parse a JSON body, returning a structured 400 on malformed JSON. */
+  function parseJsonBody(
     req: express.Request,
     res: express.Response,
     next: express.NextFunction,
   ): void {
-    if (req.is('application/json')) {
-      entryJson(req, res, (err) => {
-        if (err) {
-          res.status(400).json({ error: 'Invalid JSON request body.', code: 'invalid' });
-          return;
-        }
-        next();
-      });
-      return;
-    }
+    entryJson(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ error: 'Invalid JSON request body.', code: 'invalid' });
+        return;
+      }
+      next();
+    });
+  }
+
+  /**
+   * Parse a raw binary PDF upload/attach body. A payload over 25 MB is caught
+   * here and turned into the PDF-gate JSON error naming PDF and 25 MB
+   * (Requirement 2.2) instead of Express's default HTML 413 page.
+   */
+  function parseRawPdfBody(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ): void {
     entryRaw(req, res, (err) => {
       if (err) {
         const status =
@@ -254,6 +262,19 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
       }
       next();
     });
+  }
+
+  /** Choose JSON vs raw-binary body parsing by Content-Type for `POST /entries`. */
+  function parseEntryBody(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ): void {
+    if (req.is('application/json')) {
+      parseJsonBody(req, res, next);
+      return;
+    }
+    parseRawPdfBody(req, res, next);
   }
 
   /**
@@ -550,6 +571,222 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
       }
     } catch (error) {
       return sendLibraryError(res, error, 'Failed to create library entry');
+    }
+  });
+
+  /* ------------------------------------------------------------------------ */
+  /* Attach, verification, metadata, quality and job routes (task 8.6)        */
+  /* ------------------------------------------------------------------------ */
+
+  // Attach a PDF to an existing `metadata-only` Library_Entry (Requirements
+  // 1.9, 2.2, 2.10, 3.2, 6.7). Keeps the same id, metadata, Source_Quality and
+  // Project_Inclusions, transitions Content_State to `processing`, and starts a
+  // new `queued` Ingestion_Job.
+  router.post('/entries/:id/attach', parseRawPdfBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entry = await store.get(userId, String(req.params.id));
+      if (!entry) return notFound(res);
+
+      if (entry.contentState !== 'metadata-only') {
+        return res.status(409).json({
+          error: 'A PDF can only be attached to a metadata-only library entry.',
+          code: 'invalid',
+        });
+      }
+
+      const bytes =
+        req.body instanceof Uint8Array
+          ? new Uint8Array(req.body.buffer, req.body.byteOffset, req.body.byteLength)
+          : new Uint8Array(0);
+      if (!isValidPdfUpload(bytes)) {
+        const status = bytes.byteLength > PDF_MAX_BYTES ? 413 : 400;
+        return res.status(status).json({ error: PDF_GATE_ERROR, code: 'invalid' });
+      }
+
+      // Duplicate by SHA-256 reuses the existing entry without storing a second
+      // copy or starting a new job (Requirement 3.2).
+      const sha = await sha256Hex(bytes);
+      const existingBySha = await store.findBySha256(userId, sha);
+      if (existingBySha && existingBySha.id !== entry.id) {
+        return respondDuplicate(res, userId, existingBySha, undefined);
+      }
+
+      const plan = await planFor(userId);
+      const attached = await store.attachOriginal(userId, entry.id, plan, bytes, 'application/pdf');
+      if (!attached) return notFound(res);
+
+      opts.scheduleTick?.();
+      return res.status(200).json(attached);
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to attach PDF to library entry');
+    }
+  });
+
+  // Re-verify an entry against the Scholarly_Registry (Requirements 7.1–7.5,
+  // 7.8–7.11, 16.6). Sends a new registry request (DOI, else single title
+  // match), replaces the stored registry record and Verification_Status, and
+  // keeps every Researcher_Set_Value and Source_Quality unchanged.
+  router.post('/entries/:id/verify', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entry = await store.get(userId, req.params.id);
+      if (!entry) return notFound(res);
+
+      const doi = readTrimmedString(entry.metadata.doi);
+      const title = readTrimmedString(entry.metadata.title);
+      let record: RegistryRecord | null = null;
+      let unreachableReason: string | undefined;
+
+      if (!opts.registry) {
+        unreachableReason = 'The scholarly registry is unavailable right now.';
+      } else {
+        const verifyOpts = { timeoutMs: VERIFY_TIMEOUT_MS, attempts: VERIFY_ATTEMPTS };
+        const lookup = doi
+          ? await opts.registry.lookupByDoi(doi, verifyOpts)
+          : title
+            ? await opts.registry.lookupByTitle(title, verifyOpts)
+            : null;
+        if (lookup) {
+          if (lookup.outcome === 'found') record = lookup.record;
+          else if (lookup.outcome === 'unreachable') unreachableReason = lookup.reason;
+          // `not-found` / `ambiguous` -> no record -> `unverified` (or `incomplete`).
+        }
+      }
+
+      const filled = record ? fillFromRegistry(entry.metadata, record) : { ...entry.metadata };
+      const decision = decideStatus(filled, record, unreachableReason);
+      const nextMeta = withVerificationFields(filled, decision);
+
+      const updated = await store.update(userId, entry.id, {
+        metadata: nextMeta,
+        registryRecord: record ? { ...record } : null,
+        verificationStatus: decision.status,
+      });
+      if (!updated) return notFound(res);
+
+      return res.json({ entry: updated, verification: decision });
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to verify library entry metadata');
+    }
+  });
+
+  // Edit Publication_Metadata fields or choose a value for a mismatch
+  // (Requirements 7.6, 7.7, 16.6). Stores each updated field as a
+  // Researcher_Set_Value and re-compares against the stored registry record
+  // WITHOUT sending a new request to the Scholarly_Registry.
+  router.put('/entries/:id/metadata', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entry = await store.get(userId, String(req.params.id));
+      if (!entry) return notFound(res);
+
+      const patchResult = parseMetadataPatch(req.body);
+      if (!patchResult.ok) {
+        return res.status(400).json({ error: patchResult.error, code: 'invalid' });
+      }
+
+      const merged = applyMetadataPatch(entry.metadata, patchResult.patch);
+      const storedRecord = storedRegistryRecord(entry);
+      const priorNote =
+        typeof entry.metadata.verificationNote === 'string' ? entry.metadata.verificationNote : undefined;
+      const decision = decideStatus(merged, storedRecord, storedRecord === null ? priorNote : undefined);
+      const nextMeta = withVerificationFields(merged, decision);
+
+      const updated = await store.update(userId, entry.id, {
+        metadata: nextMeta,
+        verificationStatus: decision.status,
+      });
+      if (!updated) return notFound(res);
+
+      return res.json({ entry: updated, verification: decision });
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to update library entry metadata');
+    }
+  });
+
+  // Set a Library_Entry's Source_Quality (Requirements 16.3, 16.6, 16.8).
+  // Accepts only `high | moderate | low | not-assessed`; rejects anything else
+  // leaving the prior value unchanged.
+  router.put('/entries/:id/quality', parseJsonBody, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const entry = await store.get(userId, String(req.params.id));
+      if (!entry) return notFound(res);
+
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      const rawQuality = body
+        ? 'quality' in body
+          ? body.quality
+          : body.sourceQuality
+        : undefined;
+      if (typeof rawQuality !== 'string' || !VALID_SOURCE_QUALITIES.has(rawQuality)) {
+        return res.status(400).json({
+          error:
+            'Invalid source quality. Expected high, moderate, low, or not-assessed. The rating was not saved.',
+          code: 'invalid',
+        });
+      }
+
+      const updated = await store.setQuality(userId, entry.id, rawQuality as SourceQuality);
+      if (!updated) return notFound(res);
+      return res.json(updated);
+    } catch (error) {
+      return sendLibraryError(res, error, 'The source quality rating was not saved.');
+    }
+  });
+
+  // Poll Ingestion_Jobs for the signed-in Researcher (Requirement 4.3).
+  // Accepts `?ids=id1,id2,...` (dropping unknown/foreign ids silently) or
+  // returns all of the Researcher's jobs when `ids` is omitted.
+  router.get('/jobs', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      if (req.query.ids === undefined) {
+        return res.json(await store.listJobs(userId));
+      }
+      const rawIds = req.query.ids;
+      const parts = Array.isArray(rawIds) ? rawIds : [rawIds];
+      const ids = parts
+        .flatMap((part) => (typeof part === 'string' ? part.split(',') : []))
+        .map((id) => id.trim())
+        .filter((id) => id !== '');
+      return res.json(await store.jobsByIds(userId, ids));
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to list ingestion jobs');
+    }
+  });
+
+  // Retry a `failed` Ingestion_Job (Requirements 4.6, 4.11). Missing and
+  // foreign jobs receive the identical 404; a job in any status other than
+  // `failed` is refused with 409 stating it is already in progress or finished.
+  router.post('/jobs/:id/retry', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const existing = await store.getJob(userId, req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Ingestion job not found' });
+      }
+      if (existing.status !== 'failed') {
+        return res.status(409).json({
+          error: 'This ingestion job is already in progress or finished.',
+          code: 'invalid',
+        });
+      }
+      const retried = await store.retryJob(userId, existing.id, new Date().toISOString());
+      if (!retried) {
+        return res.status(409).json({
+          error: 'This ingestion job is already in progress or finished.',
+          code: 'invalid',
+        });
+      }
+      opts.scheduleTick?.();
+      return res.json(retried);
+    } catch (error) {
+      return sendLibraryError(res, error, 'Failed to retry ingestion job');
     }
   });
 
@@ -859,4 +1096,204 @@ async function fetchUrlForLibrary(
     'unsupported-media-type',
     'The web address returned content that is neither HTML nor PDF.',
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Verification, metadata edit and quality helpers                            */
+/* -------------------------------------------------------------------------- */
+
+const VALID_SOURCE_QUALITIES: ReadonlySet<string> = new Set<SourceQuality>([
+  'high',
+  'moderate',
+  'low',
+  'not-assessed',
+]);
+
+const EDITABLE_STRING_FIELDS = [
+  'title',
+  'date',
+  'container',
+  'url',
+  'volume',
+  'issue',
+  'pages',
+] as const;
+
+const EDITABLE_METADATA_FIELDS = [
+  ...EDITABLE_STRING_FIELDS,
+  'authors',
+  'year',
+  'doi',
+] as const;
+
+type EditableMetadataField = (typeof EDITABLE_METADATA_FIELDS)[number];
+
+/** A trimmed non-empty string, or `undefined`. */
+function readTrimmedString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+/**
+ * Read the stored Scholarly_Registry record for an entry: prefers the dedicated
+ * `registryRecord` column, falling back to any legacy `metadata.registryRecord`
+ * object written by earlier stages.
+ */
+function storedRegistryRecord(entry: LibraryEntry): PublicationMetadata | null {
+  if (entry.registryRecord) return entry.registryRecord;
+  const legacy = entry.metadata.registryRecord;
+  if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+    return legacy as PublicationMetadata;
+  }
+  return null;
+}
+
+/**
+ * Attach the latest verification decision (`diffs`, `missing`, `note`) onto
+ * the entry's metadata object and remove any stale `metadata.registryRecord`
+ * copy so the `registryRecord` column is the single source of truth.
+ */
+function withVerificationFields(
+  meta: PublicationMetadata,
+  decision: VerificationDecision,
+): PublicationMetadata {
+  const next: PublicationMetadata = { ...meta };
+  delete next.registryRecord;
+  next.verificationDiffs = decision.diffs;
+  next.verificationMissing = decision.missing;
+  if (decision.reason !== undefined) {
+    next.verificationNote = decision.reason;
+  } else {
+    delete next.verificationNote;
+  }
+  return next;
+}
+
+type MetadataPatchResult =
+  | { readonly ok: true; readonly patch: Partial<Record<EditableMetadataField, unknown>> }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * Parse and validate a `PUT /entries/:id/metadata` body. Accepts either
+ * top-level Publication_Metadata fields (`{ title, authors, year, ... }`) or a
+ * `{ metadata: { ... } }` envelope. Clearing a field (`null`, `""`, or `[]`)
+ * is allowed and recorded as `undefined` in the patch so it can be cleared and
+ * marked as a Researcher_Set_Value.
+ */
+function parseMetadataPatch(raw: unknown): MetadataPatchResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Request body must be a JSON object.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const hasTopLevel = EDITABLE_METADATA_FIELDS.some((f) => f in obj);
+  const source =
+    !hasTopLevel && obj.metadata && typeof obj.metadata === 'object' && !Array.isArray(obj.metadata)
+      ? (obj.metadata as Record<string, unknown>)
+      : obj;
+
+  const patch: Partial<Record<EditableMetadataField, unknown>> = {};
+  let touched = 0;
+
+  for (const field of EDITABLE_STRING_FIELDS) {
+    if (!(field in source)) continue;
+    touched++;
+    const val = source[field];
+    if (val === null) {
+      patch[field] = undefined;
+    } else if (typeof val === 'string') {
+      const trimmed = val.trim();
+      patch[field] = trimmed === '' ? undefined : trimmed;
+    } else {
+      return { ok: false, error: `Field "${field}" must be a string or null.` };
+    }
+  }
+
+  if ('doi' in source) {
+    touched++;
+    const val = source.doi;
+    if (val === null) {
+      patch.doi = undefined;
+    } else if (typeof val === 'string') {
+      const trimmed = val.trim();
+      patch.doi = trimmed === '' ? undefined : (normaliseDoi(trimmed) ?? trimmed);
+    } else {
+      return { ok: false, error: 'Field "doi" must be a string or null.' };
+    }
+  }
+
+  if ('authors' in source) {
+    touched++;
+    const val = source.authors;
+    if (val === null) {
+      patch.authors = undefined;
+    } else if (Array.isArray(val)) {
+      const cleaned: string[] = [];
+      for (const item of val) {
+        if (typeof item !== 'string') {
+          return { ok: false, error: 'Field "authors" must be an array of strings.' };
+        }
+        const trimmed = item.trim();
+        if (trimmed !== '') cleaned.push(trimmed);
+      }
+      patch.authors = cleaned.length > 0 ? cleaned : undefined;
+    } else {
+      return { ok: false, error: 'Field "authors" must be an array of strings or null.' };
+    }
+  }
+
+  if ('year' in source) {
+    touched++;
+    const val = source.year;
+    if (val === null || val === '') {
+      patch.year = undefined;
+    } else if (typeof val === 'number' && Number.isInteger(val)) {
+      patch.year = val;
+    } else if (typeof val === 'string' && /^\d{4}$/.test(val.trim())) {
+      patch.year = Number(val.trim());
+    } else {
+      return { ok: false, error: 'Field "year" must be a four-digit year or null.' };
+    }
+  }
+
+  if (touched === 0) {
+    return { ok: false, error: 'Provide at least one publication metadata field to update.' };
+  }
+  return { ok: true, patch };
+}
+
+/**
+ * Apply a validated metadata patch onto `current`, recording every edited field
+ * in `researcherSet` and removing it from `fromRegistry` (Requirement 7.7).
+ */
+function applyMetadataPatch(
+  current: PublicationMetadata,
+  patch: Partial<Record<EditableMetadataField, unknown>>,
+): PublicationMetadata {
+  const next: PublicationMetadata = { ...current };
+  const researcherSet = new Set<string>(
+    Array.isArray(current.researcherSet)
+      ? current.researcherSet.filter((f): f is string => typeof f === 'string')
+      : [],
+  );
+  const fromRegistry = new Set<string>(
+    Array.isArray(current.fromRegistry)
+      ? current.fromRegistry.filter((f): f is string => typeof f === 'string')
+      : [],
+  );
+
+  for (const field of EDITABLE_METADATA_FIELDS) {
+    if (!(field in patch)) continue;
+    const value = patch[field];
+    if (value === undefined) delete next[field];
+    else next[field] = value;
+    researcherSet.add(field);
+    fromRegistry.delete(field);
+  }
+
+  if (researcherSet.size > 0) next.researcherSet = [...researcherSet];
+  if (fromRegistry.size > 0) next.fromRegistry = [...fromRegistry];
+  else delete next.fromRegistry;
+
+  return next;
 }

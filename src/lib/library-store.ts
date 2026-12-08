@@ -139,6 +139,7 @@ export interface LibraryEntry {
   origin: Origin;
   sourceQuality: SourceQuality;
   metadata: PublicationMetadata;
+  registryRecord: PublicationMetadata | null;
   originalMime: string | null;
   originalSha256: string | null;
   pageNotes: string | null;
@@ -181,6 +182,7 @@ export interface UpdateEntryInput {
   verificationStatus?: VerificationStatus;
   sourceQuality?: SourceQuality;
   metadata?: PublicationMetadata;
+  registryRecord?: PublicationMetadata | null;
   pageNotes?: string | null;
 }
 
@@ -369,6 +371,7 @@ interface EntryRow {
   origin: Origin;
   sourceQuality: SourceQuality;
   metadata: string;
+  registryRecord: string | null;
   normalisedDoi: string | null;
   normalisedTitle: string | null;
   pubYear: number | null;
@@ -381,7 +384,7 @@ interface EntryRow {
 }
 
 const SELECT_COLUMNS =
-  'id, contentState, verificationStatus, origin, sourceQuality, metadata, ' +
+  'id, contentState, verificationStatus, origin, sourceQuality, metadata, registryRecord, ' +
   'normalisedDoi, normalisedTitle, pubYear, ' +
   'originalKey, originalMime, originalSha256, pageNotes, createdAt, updatedAt';
 
@@ -393,6 +396,17 @@ function toEntry(row: EntryRow): LibraryEntry {
   } catch {
     // a stored row with unreadable metadata degrades to an empty object
   }
+  let registryRecord: PublicationMetadata | null = null;
+  if (row.registryRecord !== null) {
+    try {
+      const parsed: unknown = JSON.parse(row.registryRecord);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        registryRecord = parsed as PublicationMetadata;
+      }
+    } catch {
+      // a stored row with unreadable registryRecord degrades to null
+    }
+  }
   return {
     id: row.id,
     contentState: row.contentState,
@@ -400,6 +414,7 @@ function toEntry(row: EntryRow): LibraryEntry {
     origin: row.origin,
     sourceQuality: row.sourceQuality,
     metadata,
+    registryRecord,
     originalMime: row.originalMime,
     originalSha256: row.originalSha256,
     pageNotes: row.pageNotes,
@@ -992,17 +1007,24 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
         verificationStatus: input.verificationStatus ?? existing.verificationStatus,
         sourceQuality: input.sourceQuality ?? existing.sourceQuality,
         metadata: input.metadata !== undefined ? JSON.stringify(input.metadata) : existing.metadata,
+        registryRecord:
+          input.registryRecord !== undefined
+            ? input.registryRecord === null
+              ? null
+              : JSON.stringify(input.registryRecord)
+            : existing.registryRecord,
         pageNotes: input.pageNotes !== undefined ? input.pageNotes : existing.pageNotes,
       };
       await sql.run(
         `UPDATE library_entry
-           SET contentState = ?, verificationStatus = ?, sourceQuality = ?, metadata = ?, pageNotes = ?,
+           SET contentState = ?, verificationStatus = ?, sourceQuality = ?, metadata = ?, registryRecord = ?, pageNotes = ?,
                normalisedDoi = ?, normalisedTitle = ?, pubYear = ?, updatedAt = ?
          WHERE id = ? AND userId = ?`,
         next.contentState,
         next.verificationStatus,
         next.sourceQuality,
         next.metadata,
+        next.registryRecord,
         next.pageNotes,
         keys.normalisedDoi,
         keys.normalisedTitle,
@@ -1060,6 +1082,70 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
         ),
       ]);
       return sha256;
+    },
+
+    /**
+     * Attach an Original_File to an existing `metadata-only` Library_Entry,
+     * transitioning its Content_State to `processing` and enqueuing a new
+     * `queued` Ingestion_Job in one `sql.batch` while keeping the same id,
+     * Publication_Metadata, Source_Quality and Project_Inclusions
+     * (Requirements 1.9, 2.10, 6.7). Refuses non-`metadata-only` entries and
+     * enforces the per-plan Library_Limit. Returns `null` for a missing or
+     * foreign entry.
+     */
+    async attachOriginal(
+      userId: string,
+      entryId: string,
+      plan: Plan,
+      bytes: Uint8Array,
+      mime: string,
+    ): Promise<{ entry: LibraryEntry; job: IngestionJob } | null> {
+      const existing = await getRow(userId, entryId);
+      if (!existing) return null;
+      if (existing.contentState !== 'metadata-only') {
+        throw new LibraryError(
+          409,
+          'invalid',
+          'A PDF can only be attached to a metadata-only library entry.',
+        );
+      }
+      const check = await this.canAddContent(userId, plan);
+      if (!check.ok) {
+        throw new LibraryError(
+          409,
+          'limit',
+          `Your plan allows ${check.limit} library entries with content. Remove one to add another.`,
+          check.limit,
+        );
+      }
+      const sha256 = await sha256Hex(bytes);
+      const key = blobKeys.libraryOriginal(userId, entryId);
+      const now = new Date().toISOString();
+      const jobId = crypto.randomUUID();
+      // Blob first: if it throws, nothing on the row changed.
+      await blobs.put(key, bytes, mime);
+      try {
+        await sql.batch([
+          stmt(
+            `UPDATE library_entry
+                SET originalKey = ?, originalMime = ?, originalSha256 = ?, contentState = 'processing', updatedAt = ?
+              WHERE id = ? AND userId = ?`,
+            key,
+            mime,
+            sha256,
+            now,
+            entryId,
+            userId,
+          ),
+          this.jobInsertStatement(userId, { id: jobId, entryId }, now),
+        ]);
+      } catch (err) {
+        await blobs.delete([key]).catch(() => {});
+        throw err;
+      }
+      const entry = (await get(userId, entryId))!;
+      const job = (await this.getJob(userId, jobId))!;
+      return { entry, job };
     },
 
     /**

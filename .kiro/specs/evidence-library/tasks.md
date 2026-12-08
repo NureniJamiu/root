@@ -332,16 +332,16 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Write entry and `queued` job in one batch, call `scheduleTick`, and return without running a stage
     - _Requirements: 1.9, 1.10, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.9, 2.12, 3.1, 3.2, 3.3, 3.6, 3.8, 4.1, 16.2_
 
-  - [ ] 8.4 Write property test for the PDF upload gate
+  - [x] 8.4 Write property test for the PDF upload gate
     - **Property 35: PDF upload gating predicate**
     - Generate byte arrays around the size limits with and without the `%PDF-` signature; assert acceptance if and only if both hold, and that a rejection leaves entries, inclusions and jobs unchanged
     - **Validates: Requirements 2.1, 2.2**
 
-  - [ ] 8.5 Write unit tests for Entry_Point rejections and notices
+  - [x] 8.5 Write unit tests for Entry_Point rejections and notices
     - Each DOI/URL rejection reason, registry-unavailable message, duplicate notice content, response returned before any stage runs
     - _Requirements: 2.5, 2.12, 3.3, 4.1_
 
-  - [ ] 8.6 Add attach, verification, metadata, quality and job routes
+  - [x] 8.6 Add attach, verification, metadata, quality and job routes
     - `POST …/:id/attach` (metadata-only entries only; PDF gate and Library_Limit; same id, metadata and inclusions; Content_State `processing`; new job)
     - `POST …/:id/verify` (new registry request, replaces record and status, keeps Researcher_Set_Values); `PUT …/:id/metadata` (stores a Researcher_Set_Value and re-compares against the stored record without a registry request)
     - `PUT …/:id/quality` (values `high|moderate|low|not-assessed`, otherwise rejected with prior value kept)
