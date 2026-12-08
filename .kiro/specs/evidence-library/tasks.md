@@ -535,11 +535,11 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - When a Source_Card connector is given or changed to `supports`, `contradicts` or `notes-limitation` without an anchor, offer "select a passage" (opens the Source_Reader and stores the selection as an anchor against the shown version) or "pick an Evidence_Item" (copies that item's anchor); closing keeps the connector unanchored
     - _Requirements: 10.10, 10.11, 10.12, 10.13_
 
-  - [ ] 14.11 Write unit tests for the Passage_Prompt flows
+  - [x] 14.11 Write unit tests for the Passage_Prompt flows
     - Selection stores a resolving anchor; picking an item copies its anchor; closing leaves the connector unchanged and flagged by `evidence-edge-unanchored`
     - _Requirements: 10.10, 10.11, 10.12, 10.13_
 
-  - [ ] 14.12 Create the Observations_Panel in `src/observations/`
+  - [x] 14.12 Create the Observations_Panel in `src/observations/`
     - Opens only from its control; closed control shows the Current_Observation count (hidden at zero); lists deterministic Observations including the two Observation-only rules, contradiction entries with both titles, the incomplete-citation list, and AI Observations (Pro control or Pro-required label; error message on failure or 60 s timeout); dismissals persist per project and return when the fingerprint changes
     - _Requirements: 14.9, 14.14, 17.1, 17.2, 17.3, 17.4, 17.5, 17.8, 17.10, 17.11, 17.12_
 
@@ -547,7 +547,7 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Ghost Theme_Cards and connectors carrying Passage_Anchors; accepting stamps `ai` provenance with `ai.observe`; proposals whose endpoint card or item no longer exists are not added and the panel says so
     - _Requirements: 17.7, 17.13, 18.7_
 
-  - [ ] 14.14 Write unit tests for the ghost proposal extension
+  - [x] 14.14 Write unit tests for the ghost proposal extension
     - Accept adds cards and connectors with anchors in one step; a stale endpoint is skipped
     - _Requirements: 17.7, 17.13_
 

@@ -35,6 +35,8 @@ export interface AppHeaderProps {
   readonly aiSlot?: ReactNode;
   /** The source reader's toggle, before the AI menu. */
   readonly readerSlot?: ReactNode;
+  /** The Observations panel toggle, before the AI menu. */
+  readonly observationsSlot?: ReactNode;
 }
 
 export type ViewMode = 'canvas' | 'split' | 'write' | 'library';
@@ -79,6 +81,7 @@ export function AppHeader({
   onViewModeChange,
   aiSlot,
   readerSlot,
+  observationsSlot,
 }: AppHeaderProps): JSX.Element {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(title);
@@ -265,6 +268,8 @@ export function AppHeader({
         <div className="h-4 w-px bg-rule" />
 
         {readerSlot}
+
+        {observationsSlot}
 
         {aiSlot}
 

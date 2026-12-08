@@ -86,6 +86,12 @@ import type { PaperTextTarget } from '../layout/SourceReader';
 import { LibraryView, useLibraryStore } from '../library';
 import type { LibraryEntryDetail } from '../library/api';
 import type { EvidenceItem } from '../lib/evidence-record';
+import {
+  ObservationsPanel,
+  ObservationsToggle,
+  observationsActions,
+  useProjectObservations,
+} from '../observations';
 import { Button } from '../ui/Button';
 
 import { DocumentPane } from './DocumentPane';
@@ -488,6 +494,8 @@ export function AppShell(): JSX.Element {
   const aiBusy = useAiProposalStore((s) => s.pending !== null || s.proposal !== null);
   const [isAiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiPanel, setAiPanel] = useState<{ open: boolean; tab: AiPanelTab }>({ open: false, tab: 'ask' });
+  const [isObservationsOpen, setIsObservationsOpen] = useState(false);
+  const [selectedLibraryEntryId, setSelectedLibraryEntryId] = useState<string | null>(null);
   const [reader, setReader] = useState<{
     open: boolean;
     url: string | null;
@@ -496,11 +504,42 @@ export function AppShell(): JSX.Element {
   }>({ open: false, url: null, paperTextTarget: null, passageEdgeId: null });
   const [passagePromptEdgeId, setPassagePromptEdgeId] = useState<UUID | null>(null);
 
+  const { currentCount: observationCount } = useProjectObservations(activeProjectId || null);
+
+  // Load persisted observation dismissals for the active project without opening the panel (Reqs 17.1, 17.10).
+  useEffect(() => {
+    if (!activeProjectId) return;
+    const controller = new AbortController();
+    void observationsActions.loadDismissed(activeProjectId, controller.signal);
+    return () => controller.abort();
+  }, [activeProjectId]);
+
+  const handleToggleObservations = useCallback(() => {
+    setIsObservationsOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setAiPanel((p) => ({ ...p, open: false }));
+        setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
+      }
+      return next;
+    });
+  }, []);
+
+  const handleOpenLibraryEntry = useCallback(
+    (entryId: string) => {
+      setSelectedLibraryEntryId(entryId);
+      setViewMode('library');
+    },
+    [setViewMode],
+  );
+
   const openAiPanel = useCallback((tab: AiPanelTab) => {
+    setIsObservationsOpen(false);
     setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setAiPanel({ open: true, tab });
   }, []);
   const openReader = useCallback((url: string | null = null) => {
+    setIsObservationsOpen(false);
     setAiPanel((p) => ({ ...p, open: false }));
     setReader((r) => ({ open: true, url: url ?? r.url, paperTextTarget: null, passageEdgeId: null }));
   }, []);
@@ -936,6 +975,14 @@ export function AppShell(): JSX.Element {
                 Read
               </Button>
             }
+            observationsSlot={
+              <ObservationsToggle
+                open={isObservationsOpen}
+                count={observationCount}
+                onClick={handleToggleObservations}
+                disabled={!isReady}
+              />
+            }
             aiSlot={
               <AiMenu
                 onMapTopic={handleMapTopic}
@@ -952,6 +999,9 @@ export function AppShell(): JSX.Element {
               <LibraryView
                 projects={projects}
                 activeProjectId={activeProjectId || null}
+                selectedEntryId={selectedLibraryEntryId}
+                onSelectEntry={setSelectedLibraryEntryId}
+                onOpenAnchor={handleOpenPassageAnchor}
                 onClose={() => setViewMode('canvas')}
               />
             )}
@@ -1086,6 +1136,18 @@ export function AppShell(): JSX.Element {
                 projectId={activeProjectId}
                 onExtractFinding={handleExtractFinding}
                 {...(reader.passageEdgeId ? { onSelectPassage: handlePassageSelected } : {})}
+              />
+            )}
+
+            {isReady && (
+              <ObservationsPanel
+                key={`obs:${activeProjectId}`}
+                projectId={activeProjectId}
+                open={isObservationsOpen}
+                onClose={() => setIsObservationsOpen(false)}
+                onFocusNode={focusIdea}
+                onOpenEntry={handleOpenLibraryEntry}
+                onOpenAnchor={handleOpenPassageAnchor}
               />
             )}
 
