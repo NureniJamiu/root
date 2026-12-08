@@ -20,7 +20,11 @@ import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
 import type { DocumentStore } from './document-store';
-import { createLibraryRouter, createProjectInclusionsRouter } from './library-api';
+import {
+  createLibraryRouter,
+  createProjectInclusionsRouter,
+  createProjectObservationsRouter,
+} from './library-api';
 import { createLibraryStore } from './library-store';
 import type { LibraryStore } from './library-store';
 import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
@@ -397,6 +401,7 @@ export async function createApp({
   app.use('/api/library', requireUser, createLibraryRouter(libraryRouterOpts));
   // `/api/projects` is already behind `requireUser` above.
   app.use('/api/projects/:pid/inclusions', createProjectInclusionsRouter(libraryRouterOpts));
+  app.use('/api/projects/:pid/observations', createProjectObservationsRouter(libraryRouterOpts));
 
   /* ------------------------------------------------------------------------ */
   /* Source reader                                                            */

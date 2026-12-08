@@ -14,6 +14,7 @@ import {
   ANCHOR_MISMATCH_ERROR,
   createLibraryRouter,
   createProjectInclusionsRouter,
+  createProjectObservationsRouter,
   ITEM_NO_BACKING_PASSAGE_ERROR,
   SEARCH_EMPTY_MESSAGE,
   SEARCH_QUERY_MAX_LENGTH,
@@ -67,6 +68,7 @@ async function start(overrides: Partial<LibraryRouterOptions> = {}) {
   };
   app.use('/api/library', authMiddleware, createLibraryRouter(routerOpts));
   app.use('/api/projects/:pid/inclusions', authMiddleware, createProjectInclusionsRouter(routerOpts));
+  app.use('/api/projects/:pid/observations', authMiddleware, createProjectObservationsRouter(routerOpts));
   const server = app.listen(0);
   servers.push(server);
   await new Promise((r) => server.once('listening', r));
@@ -104,7 +106,12 @@ async function start(overrides: Partial<LibraryRouterOptions> = {}) {
     subpath = '',
     init: Parameters<typeof call>[1] = {},
   ) => makeCall(`${origin}/api/projects/${pid}/inclusions`)(subpath, init);
-  return { store, index, call, callProject, scheduleTick };
+  const callObservations = (
+    pid: string,
+    subpath = '/dismiss',
+    init: Parameters<typeof call>[1] = {},
+  ) => makeCall(`${origin}/api/projects/${pid}/observations`)(subpath, init);
+  return { sql, store, index, call, callProject, callObservations, scheduleTick };
 }
 
 describe('/api/library read routes', () => {
@@ -2058,6 +2065,94 @@ describe('/api/library/entries/:id/items and dimensions routes', () => {
     expect(await realStore.getRecord('user-1', entry.id)).toEqual(before);
     // Keep ANCHOR_MISMATCH_ERROR referenced and verified.
     expect(ANCHOR_MISMATCH_ERROR.toLowerCase()).toContain('passage does not match the paper text');
+  });
+});
+
+describe('/api/projects/:pid/observations/dismiss (Req 17.10)', () => {
+  it('lists empty initially, persists dismissed key + fingerprint, and updates fingerprint on re-dismiss', async () => {
+    const owned = new Map<string, string>([['proj-1', 'user-1']]);
+    const { callObservations, sql, store } = await start({
+      ownsProject: async (userId, pid) => owned.get(pid) === userId,
+    });
+
+    const empty = await callObservations('proj-1', '/dismiss');
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual([]);
+
+    const first = await callObservations('proj-1', '/dismiss', {
+      body: { key: 'rule:finding-unsourced:node-1', fingerprint: 'fp-v1' },
+    });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ key: 'rule:finding-unsourced:node-1', fingerprint: 'fp-v1' });
+
+    const second = await callObservations('proj-1', '/dismiss', {
+      body: { key: 'ai:obs-1', fingerprint: 'fp-a1' },
+    });
+    expect(second.status).toBe(200);
+
+    const listed = await callObservations('proj-1', '/dismiss');
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual([
+      { key: 'ai:obs-1', fingerprint: 'fp-a1' },
+      { key: 'rule:finding-unsourced:node-1', fingerprint: 'fp-v1' },
+    ]);
+
+    // Re-dismissing the same key updates its fingerprint (after item change).
+    const updated = await callObservations('proj-1', '/dismiss', {
+      body: { key: 'rule:finding-unsourced:node-1', fingerprint: 'fp-v2' },
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toEqual({ key: 'rule:finding-unsourced:node-1', fingerprint: 'fp-v2' });
+
+    const afterUpdate = await callObservations('proj-1', '/dismiss');
+    expect(await afterUpdate.json()).toEqual([
+      { key: 'ai:obs-1', fingerprint: 'fp-a1' },
+      { key: 'rule:finding-unsourced:node-1', fingerprint: 'fp-v2' },
+    ]);
+
+    // Deleting the project clears its dismissed observations via inclusionRemovalStatements.
+    await sql.batch(store.inclusionRemovalStatements('user-1', 'proj-1'));
+    expect(await store.listDismissedObservations('user-1', 'proj-1')).toEqual([]);
+  });
+
+  it('validates key and fingerprint on POST', async () => {
+    const { callObservations } = await start({
+      ownsProject: async (userId, pid) => userId === 'user-1' && pid === 'proj-1',
+    });
+
+    const missingKey = await callObservations('proj-1', '/dismiss', { body: { fingerprint: 'fp-1' } });
+    expect(missingKey.status).toBe(400);
+
+    const blankKey = await callObservations('proj-1', '/dismiss', { body: { key: '   ', fingerprint: 'fp-1' } });
+    expect(blankKey.status).toBe(400);
+
+    const missingFp = await callObservations('proj-1', '/dismiss', { body: { key: 'k1' } });
+    expect(missingFp.status).toBe(400);
+  });
+
+  it('returns identical 404 responses for missing and foreign projects', async () => {
+    const owned = new Map<string, string>([['foreign-proj', 'user-2']]);
+    const { callObservations } = await start({
+      ownsProject: async (userId, pid) => owned.get(pid) === userId,
+    });
+
+    const getMissing = await callObservations('no-such-proj', '/dismiss', { user: 'user-1' });
+    const getForeign = await callObservations('foreign-proj', '/dismiss', { user: 'user-1' });
+    expect(getMissing.status).toBe(404);
+    expect(getForeign.status).toBe(404);
+    expect(await getMissing.json()).toEqual(await getForeign.json());
+
+    const postMissing = await callObservations('no-such-proj', '/dismiss', {
+      user: 'user-1',
+      body: { key: 'k1', fingerprint: 'fp1' },
+    });
+    const postForeign = await callObservations('foreign-proj', '/dismiss', {
+      user: 'user-1',
+      body: { key: 'k1', fingerprint: 'fp1' },
+    });
+    expect(postMissing.status).toBe(404);
+    expect(postForeign.status).toBe(404);
+    expect(await postMissing.json()).toEqual(await postForeign.json());
   });
 });
 

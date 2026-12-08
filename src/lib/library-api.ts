@@ -2738,3 +2738,114 @@ function parseAcceptAllToken(raw: unknown, entryId: string): AcceptAllTokenResul
     },
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Observation dismissal router: /api/projects/:pid/observations (task 12.9)  */
+/* -------------------------------------------------------------------------- */
+
+const DISMISS_KEY_MAX = 500;
+const DISMISS_FINGERPRINT_MAX = 1_000;
+
+/**
+ * `/api/projects/:pid/observations`: list and record dismissed Observations
+ * for one project (Requirement 17.10, design D9).
+ *
+ * Mounted behind `requireUser` in `app.ts` with `mergeParams: true` so `:pid`
+ * is read from `req.params.pid`. Every route verifies that the signed-in user
+ * owns `:pid` (when `ownsProject` is wired), returning identical 404 bodies
+ * for missing and foreign projects.
+ */
+export function createProjectObservationsRouter(opts: LibraryRouterOptions): express.Router {
+  const router = express.Router({ mergeParams: true });
+  const { store } = opts;
+  const jsonBody = express.json({ limit: '64kb' });
+
+  function parseJson(req: express.Request, res: express.Response, next: express.NextFunction): void {
+    jsonBody(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ error: 'Invalid JSON request body.', code: 'invalid' });
+        return;
+      }
+      next();
+    });
+  }
+
+  function projectIdParam(req: express.Request): string {
+    return String((req.params as Record<string, string | undefined>).pid ?? '');
+  }
+
+  function sendError(res: express.Response, error: unknown, fallback: string): express.Response {
+    if (error instanceof LibraryError) {
+      return res.status(error.status).json({
+        error: error.message,
+        code: error.code,
+        ...(error.limit !== undefined ? { limit: error.limit } : {}),
+      });
+    }
+    console.error(fallback, error);
+    return res.status(500).json({ error: fallback });
+  }
+
+  async function ensureProjectOwned(
+    res: express.Response,
+    userId: string,
+    projectId: string,
+  ): Promise<boolean> {
+    if (!opts.ownsProject) return true;
+    if (await opts.ownsProject(userId, projectId)) return true;
+    res.status(404).json({ error: 'Project not found' });
+    return false;
+  }
+
+  // List dismissed observations (key + fingerprint) for project `:pid`.
+  router.get('/dismiss', async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const pid = projectIdParam(req);
+      if (!(await ensureProjectOwned(res, userId, pid))) return;
+      return res.status(200).json(await store.listDismissedObservations(userId, pid));
+    } catch (error) {
+      return sendError(res, error, 'Failed to list dismissed observations');
+    }
+  });
+
+  // Dismiss an observation for project `:pid`, persisting its key and fingerprint.
+  router.post('/dismiss', parseJson, async (req, res) => {
+    try {
+      const userId = res.locals.userId as string;
+      const pid = projectIdParam(req);
+      if (!(await ensureProjectOwned(res, userId, pid))) return;
+
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as Record<string, unknown>)
+          : null;
+      if (!body) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.', code: 'invalid' });
+      }
+
+      const key = readTrimmedString(body.key);
+      if (!key || key.length > DISMISS_KEY_MAX) {
+        return res.status(400).json({
+          error: `Observation key must be a non-empty string of at most ${DISMISS_KEY_MAX} characters.`,
+          code: 'invalid',
+        });
+      }
+
+      const fingerprint = readTrimmedString(body.fingerprint);
+      if (!fingerprint || fingerprint.length > DISMISS_FINGERPRINT_MAX) {
+        return res.status(400).json({
+          error: `Observation fingerprint must be a non-empty string of at most ${DISMISS_FINGERPRINT_MAX} characters.`,
+          code: 'invalid',
+        });
+      }
+
+      const saved = await store.dismissObservation(userId, pid, key, fingerprint);
+      return res.status(200).json(saved);
+    } catch (error) {
+      return sendError(res, error, 'Failed to dismiss observation');
+    }
+  });
+
+  return router;
+}

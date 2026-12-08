@@ -573,6 +573,11 @@ export interface DiscoverResponse extends AiResultMeta {
   readonly discardedCount: number;
 }
 
+export interface ObserveResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly observations: readonly ObserveItem[];
+}
+
 /** How often suggestions were kept this month, per feature. */
 export interface AcceptRate {
   readonly feature: FeedbackFeature;

@@ -254,6 +254,12 @@ export interface ProjectInclusion {
   updatedAt: string;
 }
 
+/** A dismissed Observation persisted per project (Requirement 17.10). */
+export interface DismissedObservation {
+  key: string;
+  fingerprint: string;
+}
+
 /** What `include` records when it first creates a Project_Inclusion. */
 export interface IncludeInput {
   status: InclusionStatus;
@@ -1460,7 +1466,47 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
      * `userId` so a non-owner's call removes nothing.
      */
     inclusionRemovalStatements(userId: string, projectId: string): SqlStatement[] {
-      return [stmt('DELETE FROM project_inclusion WHERE projectId = ? AND userId = ?', projectId, userId)];
+      return [
+        stmt('DELETE FROM project_inclusion WHERE projectId = ? AND userId = ?', projectId, userId),
+        stmt('DELETE FROM dismissed_observation WHERE projectId = ? AND userId = ?', projectId, userId),
+      ];
+    },
+
+    /* -- Dismissed observations (Requirement 17.10) ------------------------- */
+
+    /** List every dismissed observation (key + fingerprint) for one project, user-scoped. */
+    async listDismissedObservations(userId: string, projectId: string): Promise<DismissedObservation[]> {
+      const rows = await sql.all<{ key: string; fingerprint: string }>(
+        'SELECT key, fingerprint FROM dismissed_observation WHERE userId = ? AND projectId = ? ORDER BY key ASC',
+        userId,
+        projectId,
+      );
+      return rows.map((r) => ({ key: r.key, fingerprint: r.fingerprint }));
+    },
+
+    /**
+     * Record (or update the fingerprint of) a dismissed observation for one
+     * project (Requirement 17.10). Upserts by `(projectId, key)` scoped to the
+     * owning `userId` so re-dismissing an observation after its concerned items
+     * changed stores the new fingerprint without affecting any other user.
+     */
+    async dismissObservation(
+      userId: string,
+      projectId: string,
+      key: string,
+      fingerprint: string,
+    ): Promise<DismissedObservation> {
+      await sql.run(
+        `INSERT INTO dismissed_observation (userId, projectId, key, fingerprint)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (projectId, key) DO UPDATE SET fingerprint = excluded.fingerprint
+         WHERE dismissed_observation.userId = excluded.userId`,
+        userId,
+        projectId,
+        key,
+        fingerprint,
+      );
+      return { key, fingerprint };
     },
 
     /**

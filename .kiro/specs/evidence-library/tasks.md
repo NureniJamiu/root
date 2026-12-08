@@ -454,11 +454,11 @@ TypeScript implementation on branch `feat/m0-intake-stages` (`main` + S8, PR #11
     - Pro-gated; requires a topic, problem, objective or research-question card; queries the registry (30 s); proposes ≤10 works only from that response with metadata copied unchanged; skips works already included in the project; links to an existing entry by Normalised_DOI or creates a `metadata-only`, `ai`-origin entry; inclusions `candidate`, Origin `ai`, relevance `not-assessed`, plain-text reason
     - _Requirements: 3.8, 15.1, 15.2, 15.3, 15.7, 15.10, 15.11, 16.2, 16.7_
 
-  - [ ] 12.8 Write integration tests for `ai.discover` with a mocked model and registry
+  - [x] 12.8 Write integration tests for `ai.discover` with a mocked model and registry
     - Works the response does not contain are dropped; already-included works are skipped; plan refusal and registry failure create nothing
     - _Requirements: 15.3, 15.7, 15.10, 15.11_
 
-  - [ ] 12.9 Implement `observeProject`, `POST /api/ai/observe` and observation dismissal
+  - [x] 12.9 Implement `observeProject`, `POST /api/ai/observe` and observation dismissal
     - Pro-gated; sends at most 20 passages from accepted/verified items of accepted inclusions; returns proposals only (nothing stored as computed agreement)
     - Pure `dropUncitedObservations(observations, evidenceState)` removes citations that are not anchors of accepted/verified items of accepted inclusions and drops observations left with none
     - `GET/POST /api/projects/:pid/observations/dismiss` storing key + fingerprint in `dismissed_observation`
