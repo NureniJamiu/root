@@ -323,4 +323,54 @@ describe('NodeEditor — component', () => {
     await user.click(screen.getByTestId('node-editor-save'));
     expect(useCanvasStore.getState().canvas.nodes[0]!.fields).toEqual({});
   });
+
+  it('edits string, boolean and string-list fields on methodology types and renders AI rationale', async () => {
+    const user = userEvent.setup();
+    act(() => {
+      canvasActions.loadCanvas({
+        ...useCanvasStore.getState().canvas,
+        nodes: useCanvasStore.getState().canvas.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                type: 'instrument-item',
+                provenance: {
+                  origin: 'ai',
+                  ai: {
+                    feature: 'ai.methodology',
+                    model: 'Claude Sonnet',
+                    acceptedAt: '2026-12-09T12:00:00.000Z',
+                    rationale: {
+                      justification: 'Likert item captures perceived usefulness on an ordinal scale.',
+                      ruledOut: [{ option: 'Binary yes/no', reason: 'Loses variance needed for rank correlation.' }],
+                    },
+                  },
+                  edited: false,
+                },
+              }
+            : n,
+        ),
+      });
+      canvasActions.openEditor(nodeId);
+    });
+    await act(async () => {
+      render(<NodeEditor nodeId={nodeId} onClose={vi.fn()} />);
+    });
+
+    expect(screen.getByTestId('node-editor-rationale')).toHaveTextContent('Likert item captures perceived usefulness');
+    expect(screen.getByTestId('node-editor-rationale')).toHaveTextContent('Binary yes/no');
+
+    await user.selectOptions(screen.getByTestId('node-editor-field-responseFormat'), 'likert');
+    await user.selectOptions(screen.getByTestId('node-editor-field-required'), 'true');
+    await user.type(screen.getByTestId('node-editor-field-options'), 'Strongly disagree\nAgree');
+    await user.click(screen.getByTestId('node-editor-save'));
+
+    const saved = useCanvasStore.getState().canvas.nodes[0]!;
+    expect(saved.fields).toEqual({
+      responseFormat: 'likert',
+      required: true,
+      options: ['Strongly disagree', 'Agree'],
+    });
+    expect(saved.provenance.edited).toBe(true);
+  });
 });

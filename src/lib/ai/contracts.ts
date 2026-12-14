@@ -13,6 +13,7 @@ import type { PassageAnchor } from '../../data/anchor';
 import { nodeTypeSchema } from '../../data/schema';
 import { NODE_TITLE_MAX } from '../../data/limits';
 import type { EnabledNodeTypeId } from '../../data/model/enabled';
+import { aiRationaleSchema } from '../../data/model/provenance';
 import { relationIdSchema } from '../../data/model/relations';
 import type { RelationId } from '../../data/model/relations';
 import type { RuleId } from '../../data/model/rules';
@@ -56,6 +57,7 @@ export const promptCanvasSchema = z.object({
         title: z.string().max(NODE_TITLE_MAX),
         body: z.string().max(PROMPT_BODY_MAX),
         type: nodeTypeSchema,
+        fields: z.record(z.string(), z.unknown()).optional(),
       }),
     )
     .max(PROMPT_NODES_MAX),
@@ -584,6 +586,89 @@ export interface DiscoverResponse extends AiResultMeta {
 export interface ObserveResponse extends AiResultMeta {
   readonly projectId: string;
   readonly observations: readonly ObserveItem[];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Methodology intake, candidate subgraph & issue explanation (`ai.methodology`) */
+/* -------------------------------------------------------------------------- */
+
+export const METHODOLOGY_GOALS = [
+  'explore-experiences',
+  'measure-relationships',
+  'evaluate-intervention',
+  'mixed-inquiry',
+] as const;
+export type MethodologyGoal = (typeof METHODOLOGY_GOALS)[number];
+
+export const METHODOLOGY_DATA_KINDS = ['numbers', 'words-observations', 'both'] as const;
+export type MethodologyDataKind = (typeof METHODOLOGY_DATA_KINDS)[number];
+
+export const methodologyIntakeSchema = z.object({
+  goal: z.enum(METHODOLOGY_GOALS),
+  dataKind: z.enum(METHODOLOGY_DATA_KINDS),
+  constraints: z.string().max(500).optional(),
+});
+export type MethodologyIntake = z.infer<typeof methodologyIntakeSchema>;
+
+export const methodologyRequestSchema = z.object({
+  intake: methodologyIntakeSchema,
+  canvas: promptCanvasSchema,
+});
+export type MethodologyRequest = z.infer<typeof methodologyRequestSchema>;
+
+export const methodologyNodeTypeSchema = z.enum(typesFor('ai.methodology'));
+export type MethodologyNodeTypeId = z.infer<typeof methodologyNodeTypeSchema>;
+
+export const methodologyCandidateNodeSchema = z.object({
+  key: z.string().trim().min(1).max(40),
+  type: methodologyNodeTypeSchema,
+  title: z.string().trim().min(1).max(NODE_TITLE_MAX),
+  body: z.string().max(1_500),
+  fields: z.record(z.string(), z.unknown()),
+  rationale: aiRationaleSchema,
+});
+export type MethodologyCandidateNode = z.infer<typeof methodologyCandidateNodeSchema>;
+
+export const methodologyCandidateEdgeSchema = z.object({
+  /** Candidate node `key` or existing canvas node UUID. */
+  from: z.string().trim().min(1).max(64),
+  /** Candidate node `key` or existing canvas node UUID. */
+  to: z.string().trim().min(1).max(64),
+  relationType: relationIdSchema,
+});
+export type MethodologyCandidateEdge = z.infer<typeof methodologyCandidateEdgeSchema>;
+
+export interface MethodologyResponse extends AiResultMeta {
+  readonly summary: string;
+  readonly nodes: readonly MethodologyCandidateNode[];
+  readonly edges: readonly MethodologyCandidateEdge[];
+  /** True when the candidate subgraph passed the deterministic rule engine with zero methodology violations. */
+  readonly selfChecked: boolean;
+  /** Number of repair/sanitization steps applied before returning. */
+  readonly repairedCount: number;
+}
+
+export const methodologyExplainRequestSchema = z.object({
+  nodeId: z.string().uuid(),
+  ruleId: z.string().trim().min(1).max(80),
+  hint: z.string().max(600),
+  canvas: promptCanvasSchema,
+});
+export type MethodologyExplainRequest = z.infer<typeof methodologyExplainRequestSchema>;
+
+export interface MethodologyAlternative {
+  readonly label: string;
+  readonly reason: string;
+  readonly patch?: {
+    readonly nodeId: string;
+    readonly type?: EnabledNodeTypeId;
+    readonly fields?: Readonly<Record<string, unknown>>;
+  };
+}
+
+export interface MethodologyExplainResponse extends AiResultMeta {
+  readonly explanation: string;
+  readonly alternatives: readonly MethodologyAlternative[];
 }
 
 /** How often suggestions were kept this month, per feature. */

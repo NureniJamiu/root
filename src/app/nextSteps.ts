@@ -11,7 +11,8 @@ import type { Canvas, LibraryGraphView, NodeType, RuleId, StageId, UUID } from '
 export type NextStepAction =
   | { readonly kind: 'add'; readonly type: NodeType; readonly label: string }
   | { readonly kind: 'show'; readonly nodeId: UUID; readonly label: string }
-  | { readonly kind: 'write'; readonly label: string };
+  | { readonly kind: 'write'; readonly label: string }
+  | { readonly kind: 'methodology-intake'; readonly label: string };
 
 export interface NextStep {
   /** Stable within a list, for keys and test ids. */
@@ -64,6 +65,34 @@ const ISSUE_TEXT: Record<RuleId, readonly [string, (n: number) => string]> = {
     'An objective or research question has no evidence addressing it.',
     (n) => `${n} objectives or research questions have no evidence addressing them.`,
   ],
+  'methodology-approach-design-mismatch': [
+    'A research design does not match the selected approach.',
+    (n) => `${n} research designs do not match the selected approach.`,
+  ],
+  'methodology-design-instrument-mismatch': [
+    'An instrument does not fit the selected research design.',
+    (n) => `${n} instruments do not fit the selected research design.`,
+  ],
+  'methodology-analysis-mismatch': [
+    'An analysis technique conflicts with the approach or variable measurement level.',
+    (n) => `${n} analysis techniques conflict with the approach or variable measurement levels.`,
+  ],
+  'instrument-item-unlinked': [
+    'An instrument item is not linked to an objective, question or variable.',
+    (n) => `${n} instrument items are not linked to an objective, question or variable.`,
+  ],
+  'objective-without-instrument-item': [
+    'An objective has no instrument item addressing it.',
+    (n) => `${n} objectives have no instrument item addressing them.`,
+  ],
+  'instrument-without-items': [
+    'An instrument contains no items yet.',
+    (n) => `${n} instruments contain no items yet.`,
+  ],
+  'experimental-missing-control': [
+    'An experimental design is missing a control condition or randomization scheme.',
+    (n) => `${n} experimental designs are missing a control condition or randomization scheme.`,
+  ],
 };
 
 /** The cards a stage usually starts with, and how to ask for each. */
@@ -75,6 +104,11 @@ const STARTERS: Partial<Record<StageId, ReadonlyArray<{ type: NodeType; text: st
     { type: 'research-question', text: 'Ask the questions the study will answer.', label: 'Add research question' },
   ],
   literature: [{ type: 'finding', text: 'Record what your reading shows, one finding per card.', label: 'Add finding' }],
+  methodology: [
+    { type: 'approach', text: 'Choose your inquiry approach (quantitative, qualitative or mixed).', label: 'Add approach' },
+    { type: 'design', text: 'Specify the research design that structures your study.', label: 'Add research design' },
+    { type: 'instrument', text: 'Define the instrument used to collect your data.', label: 'Add instrument' },
+  ],
   data: [{ type: 'finding', text: 'Record what your data shows as findings.', label: 'Add finding' }],
   interpretation: [{ type: 'conclusion', text: 'Draw a conclusion from your findings.', label: 'Add conclusion' }],
 };
@@ -82,7 +116,6 @@ const STARTERS: Partial<Record<StageId, ReadonlyArray<{ type: NodeType; text: st
 /** Stages with no workspace of their own yet, and what to do meanwhile. */
 const LATER: Partial<Record<StageId, NextStep>> = {
   framework: { id: 'later-framework', text: 'A theoretical framework workspace comes in a later release.' },
-  methodology: { id: 'later-methodology', text: 'A methodology workspace comes in a later release.' },
   data: { id: 'later-data', text: 'A data collection and analysis workspace comes in a later release.' },
   documentation: {
     id: 'later-documentation',
@@ -120,6 +153,13 @@ export function nextSteps(c: Canvas, focus: StageId | null, library?: LibraryGra
 
   if (focus !== null) {
     const present = new Set(c.nodes.map((n) => n.type));
+    if (focus === 'methodology' && !present.has('approach') && !present.has('design')) {
+      steps.push({
+        id: 'run-methodology-intake',
+        text: 'Answer three quick questions to propose a consistency-checked methodology.',
+        action: { kind: 'methodology-intake', label: 'Propose methodology' },
+      });
+    }
     for (const s of STARTERS[focus] ?? []) {
       if (present.has(s.type)) continue;
       steps.push({ id: `add-${s.type}`, text: s.text, action: { kind: 'add', type: s.type, label: s.label } });

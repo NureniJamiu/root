@@ -190,6 +190,15 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
           <span className="inline-flex items-center gap-2">
             {shortId}
             {node.source && <SourceBadge source={node.source} />}
+            {node.provenance.origin === 'ai' && node.provenance.ai.rationale && (
+              <span
+                className="inline-flex items-center px-1 rounded-[2px] bg-sunken text-ink-3"
+                title={node.provenance.ai.rationale.justification}
+                data-testid="node-rationale-badge"
+              >
+                Rationale
+              </span>
+            )}
             <DocCountBadge nodeId={node.id} />
           </span>
           {node.collapsed || showsHiddenBadge ? (

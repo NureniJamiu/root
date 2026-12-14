@@ -35,11 +35,21 @@ export interface StagePanelProps {
   readonly onWrite: () => void;
   /** Run the intake again. */
   readonly onRerunIntake: () => void;
+  /** Open the context-aware methodology diagnostic & candidate proposal drawer. */
+  readonly onMethodologyIntake?: () => void;
 }
 
 const MONO = 'font-mono text-[10px] uppercase tracking-[0.08em]';
 
-export function StagePanel({ focus, onFocus, onAdd, onShow, onWrite, onRerunIntake }: StagePanelProps): JSX.Element {
+export function StagePanel({
+  focus,
+  onFocus,
+  onAdd,
+  onShow,
+  onWrite,
+  onRerunIntake,
+  onMethodologyIntake,
+}: StagePanelProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
   const library = useLibraryStore((s) => s.libraryGraphView);
   const [open, setOpen] = useState(true);
@@ -49,6 +59,7 @@ export function StagePanel({ focus, onFocus, onAdd, onShow, onWrite, onRerunInta
   const run = (action: NextStepAction): void => {
     if (action.kind === 'add') onAdd(action.type);
     else if (action.kind === 'show') onShow(action.nodeId);
+    else if (action.kind === 'methodology-intake') onMethodologyIntake?.();
     else onWrite();
   };
 
@@ -145,9 +156,21 @@ export function StagePanel({ focus, onFocus, onAdd, onShow, onWrite, onRerunInta
       </div>
 
       <section className="border-t border-rule px-3 py-2.5 flex flex-col gap-2" data-testid="next-steps">
-        <span className={`${MONO} text-ink-3`}>
-          Next steps{focus ? ` · ${SHORT[focus]}` : ''}
-        </span>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`${MONO} text-ink-3`}>
+            Next steps{focus ? ` · ${SHORT[focus]}` : ''}
+          </span>
+          {focus === 'methodology' && onMethodologyIntake && (
+            <button
+              type="button"
+              onClick={onMethodologyIntake}
+              className={`bg-transparent border-0 p-0 text-methodology hover:text-ink-strong cursor-pointer ${MONO}`}
+              data-testid="stage-methodology-intake"
+            >
+              Propose
+            </button>
+          )}
+        </div>
         {steps.length === 0 ? (
           <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink-3" data-testid="next-steps-empty">
             {focus ? 'Nothing to do in this stage for now.' : 'No checks need attention.'}

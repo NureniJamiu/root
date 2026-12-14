@@ -21,11 +21,14 @@ import { extractedProvenance } from '../model/provenance';
 const ends = (e: RelationEndpoint): readonly NodeTypeId[] => (e === 'any' ? NODE_TYPE_IDS : [e]);
 
 describe('node-type registry', () => {
-  test('keeps the four pre-M0 type ids and adds the problem-framing and evidence families', () => {
+  test('keeps the four pre-M0 type ids and adds the problem-framing, evidence and methodology families', () => {
     expect(NODE_TYPE_IDS).toEqual([
       'topic', 'question', 'finding', 'conclusion',
       'problem', 'objective', 'research-question', 'hypothesis', 'variable',
       'source', 'theme', 'interpretation',
+      'approach', 'design', 'population', 'sample', 'instrument', 'instrument-item',
+      'procedure', 'analysis-technique', 'validity-check', 'ethics',
+      'treatment', 'randomization', 'protocol-step',
     ]);
     for (const id of NODE_TYPE_IDS) expect(NODE_TYPES[id].id).toBe(id);
   });

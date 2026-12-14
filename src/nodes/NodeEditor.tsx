@@ -59,7 +59,7 @@ import {
   NODE_BODY_MAX,
   NODE_TITLE_MAX,
   canvasActions,
-  fieldChoices,
+  fieldDescriptors,
   fieldsForType,
   nodeTypeLabel,
   sameFields,
@@ -199,6 +199,15 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
       draft.images.some((img, i) => img.id !== node.images[i]?.id));
 
   const [imageError, setImageError] = useState<string | null>(null);
+  const [listTexts, setListTexts] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    if (node) {
+      for (const [k, v] of Object.entries(node.fields)) {
+        if (Array.isArray(v)) init[k] = (v as string[]).join('\n');
+      }
+    }
+    return init;
+  });
   const [dropFlash, setDropFlash] = useState(false);
   const flashTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filePickerRef = useRef<HTMLInputElement>(null);
@@ -429,11 +438,16 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
     setDraft((d) => (d === null ? d : { ...d, type: t }));
   }, []);
 
-  const onPickField = useCallback((key: string, value: string): void => {
+  const onPickField = useCallback((key: string, value: unknown): void => {
     setDraft((d) => {
       if (d === null) return d;
       const { [key]: _old, ...rest } = d.fields ?? {};
-      return { ...d, fields: value === '' ? rest : { ...rest, [key]: value } };
+      const isEmpty =
+        value === undefined ||
+        value === '' ||
+        (typeof value === 'string' && value.trim() === '') ||
+        (Array.isArray(value) && value.length === 0);
+      return { ...d, fields: isEmpty ? rest : { ...rest, [key]: value } };
     });
   }, []);
 
@@ -480,8 +494,9 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
   if (node === undefined || draft === null) return null;
 
   const typeLabel = nodeTypeLabel(draft.type);
-  const choices = fieldChoices(draft.type);
+  const descriptors = fieldDescriptors(draft.type);
   const accent = typeStyles[draft.type].border;
+  const rationale = node.provenance.origin === 'ai' ? node.provenance.ai.rationale : undefined;
 
   return (
     <div
@@ -604,26 +619,129 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
           </div>
 
           {/* The picked type's own fields, from the registry */}
-          {choices.length > 0 ? (
+          {descriptors.length > 0 ? (
             <div className="grid grid-cols-2 gap-3" data-testid="node-editor-fields">
-              {choices.map((field) => (
-                <label key={field.key} className="flex flex-col gap-1.5">
-                  <span className={FIELD_LABEL}>{humanize(field.key)}</span>
-                  <select
-                    value={String(draft.fields?.[field.key] ?? '')}
-                    onChange={(e) => onPickField(field.key, e.target.value)}
-                    className={`${FIELD_INPUT} h-9 px-2 font-mono text-[12px] cursor-pointer`}
-                    data-testid={`node-editor-field-${field.key}`}
-                  >
-                    <option value="">Not specified</option>
-                    {field.options.map((option) => (
-                      <option key={option} value={option}>
-                        {humanize(option)}
-                      </option>
+              {descriptors.map((field) => {
+                if (field.kind === 'enum') {
+                  return (
+                    <label key={field.key} className="flex flex-col gap-1.5">
+                      <span className={FIELD_LABEL}>{humanize(field.key)}</span>
+                      <select
+                        value={String(draft.fields?.[field.key] ?? '')}
+                        onChange={(e) => onPickField(field.key, e.target.value)}
+                        className={`${FIELD_INPUT} h-9 px-2 font-mono text-[12px] cursor-pointer`}
+                        data-testid={`node-editor-field-${field.key}`}
+                      >
+                        <option value="">Not specified</option>
+                        {field.options.map((option) => (
+                          <option key={option} value={option}>
+                            {humanize(option)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                }
+                if (field.kind === 'boolean') {
+                  const raw = draft.fields?.[field.key];
+                  const val = raw === true ? 'true' : raw === false ? 'false' : '';
+                  return (
+                    <label key={field.key} className="flex flex-col gap-1.5">
+                      <span className={FIELD_LABEL}>{humanize(field.key)}</span>
+                      <select
+                        value={val}
+                        onChange={(e) =>
+                          onPickField(
+                            field.key,
+                            e.target.value === 'true' ? true : e.target.value === 'false' ? false : undefined,
+                          )
+                        }
+                        className={`${FIELD_INPUT} h-9 px-2 font-mono text-[12px] cursor-pointer`}
+                        data-testid={`node-editor-field-${field.key}`}
+                      >
+                        <option value="">Not specified</option>
+                        <option value="true">Yes</option>
+                        <option value="false">No</option>
+                      </select>
+                    </label>
+                  );
+                }
+                if (field.kind === 'string') {
+                  return (
+                    <label key={field.key} className="flex flex-col gap-1.5">
+                      <span className={FIELD_LABEL}>{humanize(field.key)}</span>
+                      <input
+                        type="text"
+                        value={typeof draft.fields?.[field.key] === 'string' ? (draft.fields[field.key] as string) : ''}
+                        maxLength={field.maxLength ?? undefined}
+                        placeholder="Not specified"
+                        onChange={(e) => onPickField(field.key, e.target.value)}
+                        className={`${FIELD_INPUT} h-9 px-2.5 font-mono text-[12px]`}
+                        data-testid={`node-editor-field-${field.key}`}
+                      />
+                    </label>
+                  );
+                }
+                // string-list (e.g. response options on instrument-item)
+                const listVal =
+                  listTexts[field.key] ??
+                  (Array.isArray(draft.fields?.[field.key])
+                    ? (draft.fields?.[field.key] as string[]).join('\n')
+                    : '');
+                return (
+                  <label key={field.key} className="col-span-2 flex flex-col gap-1.5">
+                    <span className={FIELD_LABEL}>{humanize(field.key)} (one per line)</span>
+                    <textarea
+                      rows={3}
+                      value={listVal}
+                      placeholder="One option per line…"
+                      onChange={(e) => {
+                        const rawText = e.target.value;
+                        setListTexts((prev) => ({ ...prev, [field.key]: rawText }));
+                        const items = rawText
+                          .split('\n')
+                          .map((s) => s.trim())
+                          .filter((s) => s.length > 0);
+                        onPickField(field.key, field.maxItems ? items.slice(0, field.maxItems) : items);
+                      }}
+                      className={`${FIELD_INPUT} px-2.5 py-1.5 font-mono text-[12px] resize-y`}
+                      data-testid={`node-editor-field-${field.key}`}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* AI Methodology Rationale (preserved from accepted proposal, §7b) */}
+          {rationale ? (
+            <div
+              className="flex flex-col gap-2 p-3 rounded-[3px] border border-rule bg-sunken/70"
+              data-testid="node-editor-rationale"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className={FIELD_LABEL}>Proposed rationale</span>
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-muted">
+                  {node.provenance.edited ? 'AI-proposed · researcher-edited' : 'AI-proposed'}
+                </span>
+              </div>
+              <p className="m-0 font-serif text-[13px] leading-[19px] text-ink">
+                {rationale.justification}
+              </p>
+              {rationale.ruledOut.length > 0 ? (
+                <div className="flex flex-col gap-1 pt-1 border-t border-rule">
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-ink-3">
+                    Ruled-out alternatives
+                  </span>
+                  <ul className="m-0 pl-4 font-serif text-[12.5px] leading-[18px] text-ink-read">
+                    {rationale.ruledOut.map((alt, idx) => (
+                      <li key={`${alt.option}-${idx}`}>
+                        <strong className="font-medium text-ink">{alt.option}:</strong> {alt.reason}
+                      </li>
                     ))}
-                  </select>
-                </label>
-              ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

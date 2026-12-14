@@ -41,6 +41,8 @@ describe('vocabulary', () => {
     expect(typesFor('ai.tidy')).toEqual(GENERAL);
     expect(typesFor('ai.capture')).toEqual([...GENERAL, ...FRAMING]);
     expect(typesFor('ai.research')).toEqual(['finding', 'question']);
+    expect(typesFor('ai.methodology')).toContain('approach');
+    expect(typesFor('ai.methodology')).toContain('instrument-item');
   });
 
   it('explains exactly the types it is given, from the registry', () => {

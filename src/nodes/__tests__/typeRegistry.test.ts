@@ -63,7 +63,12 @@ describe('node-type registry: every enabled type is complete', () => {
     expect([...grouped].sort()).toEqual([...ENABLED_NODE_TYPE_IDS].sort());
     expect(new Set(grouped).size).toBe(grouped.length);
     expect(ENABLED_TYPES_BY_FAMILY[0]?.family).toBe('general');
-    expect(ENABLED_TYPES_BY_FAMILY.map((g) => g.label)).toEqual(['General', 'Problem framing', 'Evidence']);
+    expect(ENABLED_TYPES_BY_FAMILY.map((g) => g.label)).toEqual([
+      'General',
+      'Problem framing',
+      'Evidence',
+      'Methodology',
+    ]);
   });
 
   it('familyTypes lists the types of the same family, in picker order', () => {

@@ -69,6 +69,11 @@ import {
   placeEvidenceItem as mutPlaceEvidenceItem,
   placeSourceEntry as mutPlaceSourceEntry,
 } from './placement';
+import { placeMethodologyCandidate as mutPlaceMethodologyCandidate } from './methodologyProposals';
+import type {
+  PlaceMethodologyCandidateOptions,
+  PlaceMethodologyCandidateResult,
+} from './methodologyProposals';
 import type {
   PlaceEvidenceItemOptions,
   PlaceSourceEntryOptions,
@@ -1020,6 +1025,26 @@ export const canvasActions = {
       addedNodeIds: result.addedNodeIds,
       addedEdgeIds: result.addedEdgeIds,
     };
+  },
+
+  /**
+   * Accept a single candidate node from an `ai.methodology` proposal onto the
+   * canvas (plus any proposed edges whose other endpoint is already placed) as
+   * one atomic undo step (§7b).
+   */
+  acceptMethodologyNode(opts: PlaceMethodologyCandidateOptions): PlaceMethodologyCandidateResult | null {
+    const state = useCanvasStore.getState();
+    const result = mutPlaceMethodologyCandidate(state.canvas, opts);
+    let committed = false;
+    commitCanvasWrite(
+      'acceptMethodologyNode',
+      () => result.canvas,
+      () => {
+        committed = true;
+        return { selection: { nodeId: result.nodeId, edgeId: null } };
+      },
+    );
+    return committed ? result : null;
   },
 
   /* ---------------------------------------------------------------------- */

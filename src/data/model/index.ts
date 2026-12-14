@@ -7,13 +7,21 @@ export {
   NODE_TYPE_IDS,
   NODE_TYPES,
   fieldChoices,
+  fieldDescriptors,
   fieldsForType,
   fieldsSchemaFor,
   nodeTypeIdSchema,
   nodeTypeLabel,
   sameFields,
 } from './nodeTypes';
-export type { NodeFamilyId, NodeFieldChoice, NodeFields, NodeTypeDefinition, NodeTypeId } from './nodeTypes';
+export type {
+  NodeFamilyId,
+  NodeFieldChoice,
+  NodeFieldDescriptor,
+  NodeFields,
+  NodeTypeDefinition,
+  NodeTypeId,
+} from './nodeTypes';
 export {
   FALLBACK_RELATION,
   RELATION_IDS,
@@ -38,6 +46,8 @@ export {
   aiFeatureSchema,
   aiOriginSchema,
   aiProvenance,
+  aiRationaleAlternativeSchema,
+  aiRationaleSchema,
   extractedProvenance,
   extractorSchema,
   markEdited,
@@ -45,7 +55,33 @@ export {
   researcherProvenance,
   unrecordedProvenance,
 } from './provenance';
-export type { AiOrigin, Extractor, Provenance, ProvenanceOrigin } from './provenance';
+export type {
+  AiOrigin,
+  AiRationale,
+  AiRationaleAlternative,
+  Extractor,
+  Provenance,
+  ProvenanceOrigin,
+} from './provenance';
+export {
+  ANALYSIS_COMPATIBILITY,
+  APPROACH_DESIGN_COMPATIBILITY,
+  DESIGN_INSTRUMENT_COMPATIBILITY,
+  checkAnalysisVariablesCompatibility,
+  isAnalysisParadigmCompatible,
+  isApproachDesignCompatible,
+  isDesignInstrumentCompatible,
+} from './compatibility';
+export type {
+  AnalysisCompatibilitySpec,
+  AnalysisFamily,
+  ApproachParadigm,
+  DesignCategory,
+  InstrumentKind,
+  LinkedVariableSpec,
+  MeasurementLevel,
+  VariableRole,
+} from './compatibility';
 export { STAGE_IDS, STAGES, stageIdSchema } from './stages';
 export type { StageId } from './stages';
 export { OBSERVATION_ONLY_RULES, RULE_IDS } from './rules';

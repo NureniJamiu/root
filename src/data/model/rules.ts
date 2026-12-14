@@ -68,6 +68,14 @@ export const RULE_IDS = [
   'theme-without-evidence',
   'finding-unsourced',
   'objective-without-evidence',
+  // New in M2 (methodology consistency & instrument traceability).
+  'methodology-approach-design-mismatch',
+  'methodology-design-instrument-mismatch',
+  'methodology-analysis-mismatch',
+  'instrument-item-unlinked',
+  'objective-without-instrument-item',
+  'instrument-without-items',
+  'experimental-missing-control',
 ] as const;
 
 export type RuleId = (typeof RULE_IDS)[number];

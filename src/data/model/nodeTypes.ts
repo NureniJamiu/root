@@ -22,6 +22,7 @@ export const NODE_FAMILIES = {
   general: { label: 'General' },
   framing: { label: 'Problem framing' },
   evidence: { label: 'Evidence' },
+  methodology: { label: 'Methodology' },
 } as const satisfies Record<string, { readonly label: string }>;
 
 export type NodeFamilyId = keyof typeof NODE_FAMILIES;
@@ -46,6 +47,9 @@ const GENERAL_AI: readonly AiFeature[] = ['ai.map', 'ai.expand', 'ai.capture', '
 
 /** Problem-framing types come only from captured text, as ghost cards (D9). */
 const FRAMING_AI: readonly AiFeature[] = ['ai.capture'];
+
+/** Methodology types are proposed by `ai.methodology` (M2 §7b). */
+const METHODOLOGY_AI: readonly AiFeature[] = ['ai.methodology'];
 
 const noFields = z.object({});
 
@@ -140,6 +144,8 @@ export const NODE_TYPES = {
       role: z.enum(['independent', 'dependent', 'control', 'moderator', 'mediator', 'other']).optional(),
       // Included now because M2's analysis-compatibility rules depend on it.
       measurementLevel: z.enum(['nominal', 'ordinal', 'interval', 'ratio']).optional(),
+      // Optional manipulation levels or operational categories (M2 §7a).
+      levels: z.string().min(1).max(300).optional(),
     }),
     aiGuide: 'a characteristic the study measures, manipulates or controls',
     ai: FRAMING_AI,
@@ -175,6 +181,231 @@ export const NODE_TYPES = {
     fields: noFields,
     aiGuide: 'a reading of what findings mean, derived from the findings it rests on',
     ai: [],
+  },
+
+  /* ----- Methodology & experimental design (M2) -------------------------- */
+  approach: {
+    id: 'approach',
+    label: 'Research approach',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      paradigm: z.enum(['quantitative', 'qualitative', 'mixed']).optional(),
+    }),
+    aiGuide: 'the overall inquiry paradigm (quantitative, qualitative or mixed)',
+    ai: METHODOLOGY_AI,
+  },
+  design: {
+    id: 'design',
+    label: 'Research design',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      category: z
+        .enum([
+          'experimental',
+          'quasi-experimental',
+          'correlational',
+          'descriptive',
+          'survey',
+          'case-study',
+          'phenomenological',
+          'grounded-theory',
+          'ethnographic',
+          'mixed-sequential',
+          'mixed-concurrent',
+          'other',
+        ])
+        .optional(),
+    }),
+    aiGuide: 'the methodological blueprint structuring data collection and comparison',
+    ai: METHODOLOGY_AI,
+  },
+  population: {
+    id: 'population',
+    label: 'Target population',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      unit: z.enum(['individuals', 'organizations', 'artifacts', 'events', 'other']).optional(),
+    }),
+    aiGuide: 'the broader group, entities or artifacts the study generalises or speaks to',
+    ai: METHODOLOGY_AI,
+  },
+  sample: {
+    id: 'sample',
+    label: 'Sample & strategy',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      strategy: z
+        .enum([
+          'probability-simple',
+          'probability-stratified',
+          'probability-cluster',
+          'non-probability-purposive',
+          'non-probability-convenience',
+          'non-probability-snowball',
+          'census',
+          'other',
+        ])
+        .optional(),
+      targetSize: z.string().min(1).max(120).optional(),
+    }),
+    aiGuide: 'who or what is selected from the population, the sampling strategy, and target size',
+    ai: METHODOLOGY_AI,
+  },
+  instrument: {
+    id: 'instrument',
+    label: 'Instrument',
+    family: 'methodology',
+    stages: ['methodology', 'data'],
+    fields: z.object({
+      kind: z
+        .enum([
+          'questionnaire',
+          'interview-guide',
+          'observation-checklist',
+          'rubric',
+          'apparatus-protocol',
+          'test-battery',
+          'other',
+        ])
+        .optional(),
+    }),
+    aiGuide: 'a tool used to gather data, such as a questionnaire, interview guide or apparatus protocol',
+    ai: METHODOLOGY_AI,
+  },
+  'instrument-item': {
+    id: 'instrument-item',
+    label: 'Instrument item',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      responseFormat: z
+        .enum(['likert', 'multiple-choice', 'numeric', 'open-ended', 'binary', 'observation-rating'])
+        .optional(),
+      scalePoints: z.enum(['4', '5', '7', '10', 'other']).optional(),
+      options: z.array(z.string().min(1).max(200)).max(20).optional(),
+      required: z.boolean().optional(),
+    }),
+    aiGuide: 'a single question, prompt or measurement item inside an instrument, traceable to an objective or variable',
+    ai: METHODOLOGY_AI,
+  },
+  procedure: {
+    id: 'procedure',
+    label: 'Data collection procedure',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      mode: z
+        .enum([
+          'self-administered',
+          'interviewer-administered',
+          'observation',
+          'archival',
+          'lab-measurement',
+          'other',
+        ])
+        .optional(),
+    }),
+    aiGuide: 'how data collection is operationalised and administered step by step',
+    ai: METHODOLOGY_AI,
+  },
+  'analysis-technique': {
+    id: 'analysis-technique',
+    label: 'Analysis technique',
+    family: 'methodology',
+    stages: ['methodology', 'data'],
+    fields: z.object({
+      family: z
+        .enum([
+          'descriptive',
+          'parametric-comparison',
+          'non-parametric-comparison',
+          'correlation-pearson',
+          'correlation-spearman',
+          'regression',
+          'anova',
+          'chi-square',
+          'thematic-coding',
+          'content-analysis',
+          'grounded-coding',
+          'discourse-analysis',
+          'other',
+        ])
+        .optional(),
+    }),
+    aiGuide: 'a statistical or qualitative analytical technique applied to answer questions or test hypotheses',
+    ai: METHODOLOGY_AI,
+  },
+  'validity-check': {
+    id: 'validity-check',
+    label: 'Validity & trustworthiness',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      aspect: z
+        .enum([
+          'internal',
+          'external',
+          'construct',
+          'reliability',
+          'credibility',
+          'transferability',
+          'dependability',
+          'confirmability',
+        ])
+        .optional(),
+    }),
+    aiGuide: 'a safeguard or check addressing validity, reliability or qualitative trustworthiness threats',
+    ai: METHODOLOGY_AI,
+  },
+  ethics: {
+    id: 'ethics',
+    label: 'Ethical consideration',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      aspect: z
+        .enum(['consent', 'anonymity', 'risk-mitigation', 'data-stewardship', 'irb-approval', 'other'])
+        .optional(),
+    }),
+    aiGuide: 'an ethical safeguard, approval requirement or data-stewardship plan',
+    ai: METHODOLOGY_AI,
+  },
+  treatment: {
+    id: 'treatment',
+    label: 'Treatment / condition',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      kind: z.enum(['experimental', 'control', 'placebo', 'waitlist']).optional(),
+    }),
+    aiGuide: 'an experimental intervention, treatment level or control condition',
+    ai: METHODOLOGY_AI,
+  },
+  randomization: {
+    id: 'randomization',
+    label: 'Randomization scheme',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      method: z.enum(['simple', 'block', 'stratified', 'cluster', 'none']).optional(),
+    }),
+    aiGuide: 'how units or participants are assigned to experimental conditions',
+    ai: METHODOLOGY_AI,
+  },
+  'protocol-step': {
+    id: 'protocol-step',
+    label: 'Protocol step',
+    family: 'methodology',
+    stages: ['methodology'],
+    fields: z.object({
+      phase: z.enum(['baseline', 'intervention', 'post-test', 'follow-up']).optional(),
+    }),
+    aiGuide: 'a structural phase in an experimental or data-collection protocol',
+    ai: METHODOLOGY_AI,
   },
 } as const satisfies Record<string, NodeTypeDefinition>;
 
@@ -235,8 +466,46 @@ export function fieldsForType(type: NodeTypeId, fields: Readonly<Record<string, 
   return kept;
 }
 
+/** Editable field descriptor for `NodeEditor` (enum choice, text, boolean or string list). */
+export type NodeFieldDescriptor =
+  | { readonly kind: 'enum'; readonly key: string; readonly options: readonly string[] }
+  | { readonly kind: 'string'; readonly key: string; readonly maxLength: number | null }
+  | { readonly kind: 'boolean'; readonly key: string }
+  | { readonly kind: 'string-list'; readonly key: string; readonly maxItems: number | null };
+
+/**
+ * Editable field descriptors for `type`, skipping internal UUID pointers such
+ * as `source.libraryEntryId` (managed by `SourceCardInspector`).
+ */
+export function fieldDescriptors(type: NodeTypeId): NodeFieldDescriptor[] {
+  const shape = (NODE_TYPES[type].fields as z.AnyZodObject).shape as Record<string, z.ZodTypeAny>;
+  const out: NodeFieldDescriptor[] = [];
+  for (const [key, schema] of Object.entries(shape)) {
+    const inner = schema instanceof z.ZodOptional ? (schema.unwrap() as z.ZodTypeAny) : schema;
+    if (inner instanceof z.ZodEnum) {
+      out.push({ kind: 'enum', key, options: inner.options as string[] });
+    } else if (inner instanceof z.ZodString) {
+      if (inner.isUUID) continue;
+      out.push({ kind: 'string', key, maxLength: inner.maxLength });
+    } else if (inner instanceof z.ZodBoolean) {
+      out.push({ kind: 'boolean', key });
+    } else if (inner instanceof z.ZodArray && inner.element instanceof z.ZodString) {
+      out.push({ kind: 'string-list', key, maxItems: inner._def.maxLength?.value ?? null });
+    }
+  }
+  return out;
+}
+
+function sameFieldValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, idx) => Object.is(item, b[idx]));
+  }
+  return false;
+}
+
 /** Whether two `fields` records hold the same values. */
 export function sameFields(a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>): boolean {
   const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => Object.is(a[k], b[k]));
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && sameFieldValue(a[k], b[k]));
 }

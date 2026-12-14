@@ -38,6 +38,17 @@ describe('nextSteps', () => {
     expect(ids(fixed, 'problem')).toEqual(['add-problem']);
   });
 
+  it('offers the methodology diagnostic and methodology starters on Stage 5', () => {
+    expect(ids(emptyCanvas(), 'methodology')).toEqual([
+      'run-methodology-intake',
+      'add-approach',
+      'add-design',
+      'add-instrument',
+    ]);
+    const withApproach = withCards(['approach']);
+    expect(ids(withApproach, 'methodology')).toEqual(['add-design', 'add-instrument']);
+  });
+
   it('says which stages have no workspace yet, and offers Write view for writing up', () => {
     expect(ids(emptyCanvas(), 'data')).toEqual(['add-finding', 'later-data']);
     expect(nextSteps(emptyCanvas(), 'documentation')).toEqual([

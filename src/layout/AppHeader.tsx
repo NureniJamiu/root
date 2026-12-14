@@ -39,6 +39,8 @@ export interface AppHeaderProps {
   readonly observationsSlot?: ReactNode;
   /** The Literature Discovery (Suggest papers) control, before the AI menu. */
   readonly discoverSlot?: ReactNode;
+  /** The Stage 5 Methodology workspace & diagnostic toggle. */
+  readonly methodologySlot?: ReactNode;
 }
 
 export type ViewMode = 'canvas' | 'split' | 'write' | 'library';
@@ -85,6 +87,7 @@ export function AppHeader({
   readerSlot,
   observationsSlot,
   discoverSlot,
+  methodologySlot,
 }: AppHeaderProps): JSX.Element {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(title);
@@ -273,6 +276,8 @@ export function AppHeader({
         {readerSlot}
 
         {observationsSlot}
+
+        {methodologySlot}
 
         {discoverSlot}
 

@@ -52,6 +52,7 @@ export const PALETTE = {
   conclusion:    'rgb(var(--conclusion))', // Deep oxblood: consolidated theses, closures
   framing:       'rgb(var(--framing))', // Deep violet: the problem-framing family
   evidence:      'rgb(var(--evidence))', // Burnt amber: the evidence family
+  methodology:   'rgb(var(--methodology))', // Slate teal: the methodology family
   // Backward-compatibility aliases
   textPrimary:   'rgb(var(--ink-strong))',
   textSecondary: 'rgb(var(--ink-read))',
@@ -67,7 +68,7 @@ export const PALETTE = {
  * problem-framing types all use `--framing` and the card's type label tells
  * them apart.
  */
-export type TypeColorToken = 'topic' | 'finding' | 'question' | 'conclusion' | 'framing' | 'evidence';
+export type TypeColorToken = 'topic' | 'finding' | 'question' | 'conclusion' | 'framing' | 'evidence' | 'methodology';
 
 type GeneralType = 'topic' | 'finding' | 'question' | 'conclusion';
 
@@ -81,6 +82,7 @@ const GENERAL_TOKENS: { readonly [K in GeneralType]: TypeColorToken } = {
 const FAMILY_TOKENS: { readonly [F in Exclude<NodeFamilyId, 'general'>]: TypeColorToken } = {
   framing: 'framing',
   evidence: 'evidence',
+  methodology: 'methodology',
 };
 
 /** The theme token (`--topic`, `--framing`, ...) for a type. */

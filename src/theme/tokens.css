@@ -45,6 +45,7 @@
   --conclusion: 82 16 16;      /* #521010 */
   --framing: 91 63 160;        /* #5b3fa0, the problem-framing family */
   --evidence: 166 90 24;       /* #a65a18, burnt amber: the evidence family */
+  --methodology: 14 116 144;   /* #0e7490, slate teal: the methodology family */
 
   /* Idea types and actions as fills under white text */
   --accent: 0 81 195;
@@ -110,6 +111,7 @@
   --conclusion: 208 146 170;   /* #d092aa, oxblood lifted to a dusty wine */
   --framing: 178 156 236;      /* #b29cec, violet lifted for dark panels */
   --evidence: 224 158 96;      /* #e09e60, amber lifted for dark panels */
+  --methodology: 92 198 218;   /* #5cc6da, teal lifted for dark panels */
 
   --accent: 46 104 214;        /* #2e68d6 */
   --accent-strong: 36 92 196;

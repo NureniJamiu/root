@@ -162,6 +162,7 @@ export interface CanvasLike {
     readonly title: string;
     readonly body: string;
     readonly type: PromptCanvas['nodes'][number]['type'];
+    readonly fields?: Readonly<Record<string, unknown>>;
     /** Only what AI image descriptions wrote is read; the pictures never are. */
     readonly images?: ReadonlyArray<{ readonly caption?: string | undefined; readonly text?: string | undefined }>;
   }>;
@@ -204,6 +205,7 @@ export function toPromptCanvas(canvas: CanvasLike, mustInclude: readonly string[
       title: n.title,
       body: promptBody(n),
       type: n.type,
+      ...(n.fields && Object.keys(n.fields).length > 0 ? { fields: n.fields } : {}),
     })),
     edges: canvas.edges
       .filter((e) => ids.has(e.source) && ids.has(e.target))

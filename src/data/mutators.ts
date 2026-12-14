@@ -123,17 +123,19 @@ export interface NewNodeOptions {
   title?: string;
   body?: string;
   type?: NodeType;
+  fields?: Readonly<Record<string, unknown>>;
   provenance?: Provenance;
 }
 
 function newNode(opts: NewNodeOptions, ts: string): Node {
+  const type = opts.type ?? 'topic';
   return {
     id: newId(),
     title: opts.title ?? '',
     body: opts.body ?? '',
     images: [],
-    type: opts.type ?? 'topic',
-    fields: {},
+    type,
+    fields: opts.fields ? fieldsForType(type, opts.fields) : {},
     provenance: opts.provenance ?? researcherProvenance(),
     position: opts.position,
     collapsed: false,

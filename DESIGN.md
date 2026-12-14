@@ -146,6 +146,8 @@ The palette establishes an authoritative, high-legibility scholarly environment 
 - **Question Node (`#de5052`):** Crimson coral highlighting active inquiries, unresolved hypotheses, and critical anomalies.
 - **Conclusion Node (`#521010`):** Deep oxblood signaling consolidated theses, synthesized outcomes, and definitive closures.
 - **Problem-Framing Family (`#5b3fa0`, token `--framing`):** Deep violet shared by every problem-framing type (Problem statement, Objective, Research question, Hypothesis, Variable). Types beyond the four above take their family's colour rather than one each, and every card carries a mono type label ("RESEARCH QUESTION"), so the type never depends on colour alone. In dark mode the token lifts to `#b29cec`.
+- **Evidence Family (`#a65a18`, token `--evidence`):** Burnt amber shared by external source, theme, and interpretation nodes. Lifts to `#e09e60` in dark mode.
+- **Methodology Family (`#0e7490`, token `--methodology`):** Slate teal shared by methodology and experimental design nodes (Approach, Design, Sample, Instrument, Instrument item, Analysis technique, etc.). Lifts to `#5cc6da` in dark mode.
 
 ## Typography
 

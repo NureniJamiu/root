@@ -21,6 +21,15 @@ import {
   themeWithoutEvidence,
 } from './evidenceM1';
 import { hypothesisWithoutVariable, objectiveOffProblem, objectiveWithoutRq, rqWithoutObjective } from './framing';
+import {
+  experimentalMissingControl,
+  instrumentItemUnlinked,
+  instrumentWithoutItems,
+  methodologyAnalysisMismatch,
+  methodologyApproachDesignMismatch,
+  methodologyDesignInstrumentMismatch,
+  objectiveWithoutInstrumentItem,
+} from './methodology';
 import { relationInvalid } from './relations';
 
 /** Every rule, in the order their issues are listed. */
@@ -40,6 +49,13 @@ export const RULES: readonly Rule[] = [
   themeWithoutEvidence,
   findingUnsourced,
   objectiveWithoutEvidence,
+  methodologyApproachDesignMismatch,
+  methodologyDesignInstrumentMismatch,
+  methodologyAnalysisMismatch,
+  instrumentItemUnlinked,
+  objectiveWithoutInstrumentItem,
+  instrumentWithoutItems,
+  experimentalMissingControl,
 ];
 
 const NONE: readonly Issue[] = [];
