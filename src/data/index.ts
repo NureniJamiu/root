@@ -223,8 +223,34 @@ export type {
   PlaceMethodologyCandidateOptions,
   PlaceMethodologyCandidateResult,
 } from './methodologyProposals';
+export {
+  applyComparisonProposal,
+  applyInterpretationProposal,
+} from './interpretationProposals';
+export type {
+  ApplyComparisonOptions,
+  ApplyComparisonResult,
+  ApplyInterpretationOptions,
+  ApplyInterpretationResult,
+} from './interpretationProposals';
 
 export * from './model';
+export { buildReadinessReport, stageForNodeIds } from './readiness';
+export type {
+  BuildReadinessInput,
+  ProvenanceSummary,
+  ReadinessAiItemInput,
+  ReadinessAnchor,
+  ReadinessDeterministicInput,
+  ReadinessDocRef,
+  ReadinessItem,
+  ReadinessItemKind,
+  ReadinessLibraryStats,
+  ReadinessOrigin,
+  ReadinessReport,
+  SeverityCounts,
+  StageReadiness,
+} from './readiness';
 export { stageStates, stageTypes } from './stageStates';
 export type { StageProgress, StageState } from './stageStates';
 export { emitSaveError, onSaveError } from './storeEvents';

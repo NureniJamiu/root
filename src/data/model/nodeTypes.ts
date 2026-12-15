@@ -177,10 +177,10 @@ export const NODE_TYPES = {
     id: 'interpretation',
     label: 'Interpretation',
     family: 'evidence',
-    stages: ['literature'],
+    stages: ['literature', 'interpretation'],
     fields: noFields,
     aiGuide: 'a reading of what findings mean, derived from the findings it rests on',
-    ai: [],
+    ai: ['ai.interpret'],
   },
 
   /* ----- Methodology & experimental design (M2) -------------------------- */

@@ -84,8 +84,19 @@ export type {
 } from './compatibility';
 export { STAGE_IDS, STAGES, stageIdSchema } from './stages';
 export type { StageId } from './stages';
-export { OBSERVATION_ONLY_RULES, RULE_IDS } from './rules';
-export type { GraphView, Issue, LibraryGraphView, LibraryInclusionStatus, Rule, RuleId } from './rules';
+export { ASSESSMENT_SEVERITIES, OBSERVATION_ONLY_RULES, RULE_IDS, RULE_META } from './rules';
+export type {
+  AssessmentSeverity,
+  DeterministicSeverity,
+  GraphView,
+  Issue,
+  LibraryGraphView,
+  LibraryInclusionStatus,
+  Rule,
+  RuleCategory,
+  RuleId,
+  RuleMeta,
+} from './rules';
 export { ENABLED_NODE_TYPE_IDS, ENABLED_RELATION_IDS, ENABLED_TYPES_BY_FAMILY, familyTypes } from './enabled';
 export type { EnabledNodeTypeId, EnabledRelationId } from './enabled';
 export { INTAKE_ANSWERS, intakeAnswerSchema, workspaceSchema } from './workspace';

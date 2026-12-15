@@ -41,6 +41,8 @@ export const EDGE_COLOR_BY_RELATION: Readonly<Record<Exclude<RelationId, 'relate
   'notes-limitation': 'rgb(var(--question))',
   'derived-from': 'rgb(var(--finding))',
   'extracted-from': 'rgb(var(--finding))',
+  'consistent-with': 'rgb(var(--finding))',
+  'conflicts-with': 'rgb(var(--question))',
   'uses-design': 'rgb(var(--methodology))',
   samples: 'rgb(var(--methodology))',
   'uses-sample': 'rgb(var(--methodology))',

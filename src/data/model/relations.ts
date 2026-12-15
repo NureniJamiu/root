@@ -129,6 +129,24 @@ export const RELATIONS = {
     label: { forward: 'derived from', reverse: 'basis for' },
     pairs: [{ subject: 'interpretation', object: 'finding', default: true }],
   },
+  'consistent-with': {
+    id: 'consistent-with',
+    label: { forward: 'consistent with', reverse: 'consistent with' },
+    pairs: [
+      { subject: 'finding', object: 'finding', symmetric: true },
+      { subject: 'finding', object: 'source' },
+      { subject: 'interpretation', object: 'source' },
+    ],
+  },
+  'conflicts-with': {
+    id: 'conflicts-with',
+    label: { forward: 'conflicts with', reverse: 'conflicts with' },
+    pairs: [
+      { subject: 'finding', object: 'finding', symmetric: true },
+      { subject: 'finding', object: 'source' },
+      { subject: 'interpretation', object: 'source' },
+    ],
+  },
   'extracted-from': {
     id: 'extracted-from',
     label: { forward: 'extracted from', reverse: 'source of' },

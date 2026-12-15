@@ -322,4 +322,57 @@ describe('phase 2 features', () => {
       expect(model.doGenerateCalls).toHaveLength(0);
     });
   });
+
+  describe('M3 reviewProject three-way severity & grounding', () => {
+    it('maps judgment to needs-human-judgment, other model kinds to weakness (never error), and drops uncited claim-mismatch', async () => {
+      const { numberChunks, buildChunks } = await import('../project-content');
+      const { reviewProject, ruleIssues } = await import('../features');
+      const baseContext = numberChunks(buildChunks({ title: 'Sleep', canvas, documents: [] }), 'Project: Sleep');
+      const citedAnchor = {
+        libraryEntryId: '00000000-0000-4000-8000-0000000000e1',
+        version: 1,
+        page: 1,
+        start: 0,
+        end: 26,
+        quote: 'Short sleep impairs recall.',
+      };
+      const context = {
+        text: `${baseContext.text}\nL1 [Source] ${citedAnchor.quote}`,
+        refs: new Map([
+          ...baseContext.refs,
+          ['L1', { kind: 'anchor' as const, anchor: citedAnchor }],
+        ]),
+      };
+
+      const model = jsonModel({
+        issues: [
+          { kind: 'claim-mismatch', refs: ['L1'], message: 'Passage does not prove causation.', suggestion: 'Qualify claim.' },
+          { kind: 'claim-mismatch', refs: ['L99'], message: 'Hallucinated ref.', suggestion: 'Drop me.' },
+          { kind: 'judgment', refs: [], message: 'Is sample size N=30 sufficient for subgroup analysis?', suggestion: 'Discuss with supervisor.' },
+          { kind: 'unsupported', refs: ['I2'], message: 'Claim needs more backing.', suggestion: 'Add evidence.' },
+        ],
+      });
+
+      const res = await reviewProject(model, context, undefined, '- conclusion-unbacked (1)');
+      expect(res.output.map((i) => [i.kind, i.severity])).toEqual([
+        ['claim-mismatch', 'weakness'],
+        ['judgment', 'needs-human-judgment'],
+        ['unsupported', 'weakness'],
+      ]);
+      expect(res.output[0]!.sources).toEqual([{ kind: 'anchor', anchor: citedAnchor }]);
+      // AI output must never emit 'error'.
+      expect(res.output.every((i) => i.severity !== 'error')).toBe(true);
+
+      const promptStr = JSON.stringify(model.doGenerateCalls[0]?.prompt ?? '');
+      expect(promptStr).toContain('conclusion-unbacked (1)');
+      expect(promptStr).toContain('Never suppress, downplay, or omit methodological limitations');
+
+      const graph = {
+        nodes: [...canvas.nodes, { id: '00000000-0000-4000-8000-00000000000d', title: 'Claim', type: 'conclusion' as const }],
+        edges: canvas.edges.map((e) => ({ ...e, relationType: 'related-to' as const })),
+      };
+      const rules = ruleIssues(graph);
+      expect(rules.every((r) => r.severity === 'error' || r.severity === 'needs-human-judgment')).toBe(true);
+    });
+  });
 });

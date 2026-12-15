@@ -639,7 +639,7 @@ export function SourceReader({
 
   return (
     <aside
-      className={`absolute top-0 right-0 bottom-0 z-30 w-[460px] max-w-full bg-panel border-l border-rule-strong flex flex-col ${
+      className={`absolute top-0 right-0 bottom-0 z-[45] w-[460px] max-w-full bg-panel border-l border-rule-strong flex flex-col ${
         open ? '' : 'hidden'
       }`}
       style={{ boxShadow: '-10px 0 28px rgb(var(--shadow) / 0.10)' }}

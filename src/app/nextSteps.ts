@@ -12,7 +12,8 @@ export type NextStepAction =
   | { readonly kind: 'add'; readonly type: NodeType; readonly label: string }
   | { readonly kind: 'show'; readonly nodeId: UUID; readonly label: string }
   | { readonly kind: 'write'; readonly label: string }
-  | { readonly kind: 'methodology-intake'; readonly label: string };
+  | { readonly kind: 'methodology-intake'; readonly label: string }
+  | { readonly kind: 'interpret'; readonly label: string };
 
 export interface NextStep {
   /** Stable within a list, for keys and test ids. */
@@ -93,6 +94,18 @@ const ISSUE_TEXT: Record<RuleId, readonly [string, (n: number) => string]> = {
     'An experimental design is missing a control condition or randomization scheme.',
     (n) => `${n} experimental designs are missing a control condition or randomization scheme.`,
   ],
+  'finding-uncompared': [
+    'A finding has not been compared against accepted literature yet.',
+    (n) => `${n} findings have not been compared against accepted literature yet.`,
+  ],
+  'hypothesis-untested': [
+    'A hypothesis has no supporting or contradicting findings linked yet.',
+    (n) => `${n} hypotheses have no supporting or contradicting findings linked yet.`,
+  ],
+  'conclusion-ignores-conflict': [
+    'A conclusion rests on a finding that conflicts with literature without an interpretation.',
+    (n) => `${n} conclusions rest on findings that conflict with literature without an interpretation.`,
+  ],
 };
 
 /** The cards a stage usually starts with, and how to ask for each. */
@@ -158,6 +171,16 @@ export function nextSteps(c: Canvas, focus: StageId | null, library?: LibraryGra
         id: 'run-methodology-intake',
         text: 'Answer three quick questions to propose a consistency-checked methodology.',
         action: { kind: 'methodology-intake', label: 'Propose methodology' },
+      });
+    }
+    if (
+      focus === 'interpretation' &&
+      c.nodes.some((n) => n.type === 'finding' && n.provenance.origin !== 'extracted')
+    ) {
+      steps.push({
+        id: 'run-interpretation-compare',
+        text: 'Compare your findings against accepted literature.',
+        action: { kind: 'interpret', label: 'Compare with literature' },
       });
     }
     for (const s of STARTERS[focus] ?? []) {

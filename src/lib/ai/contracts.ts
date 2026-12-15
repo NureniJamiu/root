@@ -16,7 +16,7 @@ import type { EnabledNodeTypeId } from '../../data/model/enabled';
 import { aiRationaleSchema } from '../../data/model/provenance';
 import { relationIdSchema } from '../../data/model/relations';
 import type { RelationId } from '../../data/model/relations';
-import type { RuleId } from '../../data/model/rules';
+import type { AssessmentSeverity, RuleId } from '../../data/model/rules';
 import {
   DIMENSION_REASON_MAX,
   confidenceSchema,
@@ -170,6 +170,18 @@ export const observeRequestSchema = z.object({
 });
 export type ObserveRequest = z.infer<typeof observeRequestSchema>;
 
+export const INTERPRET_FINDINGS_MAX = 10;
+export const INTERPRET_COMPARISONS_MAX = 12;
+export const INTERPRET_PROPOSALS_MAX = 6;
+export const INTERPRET_LIMITATIONS_MAX = 8;
+
+/** Compare researcher findings against accepted Evidence Library passages (`ai.interpret`). */
+export const interpretRequestSchema = z.object({
+  projectId: z.string().uuid(),
+  findingIds: z.array(z.string().uuid()).min(1).max(INTERPRET_FINDINGS_MAX).optional(),
+});
+export type InterpretRequest = z.infer<typeof interpretRequestSchema>;
+
 /** Most ideas one walkthrough script covers. */
 export const SCRIPT_STEPS_MAX = 80;
 
@@ -277,7 +289,7 @@ export type DraftOutput = z.infer<typeof draftOutputSchema>;
  * What a gap check finds. `refs` name ideas ("I3") and document passages
  * ("D2") from the numbered context the model was given.
  */
-export const REVIEW_KINDS = ['unsupported', 'uncited', 'contradiction', 'gap'] as const;
+export const REVIEW_KINDS = ['unsupported', 'uncited', 'contradiction', 'claim-mismatch', 'gap', 'judgment'] as const;
 export type ReviewKind = (typeof REVIEW_KINDS)[number];
 
 export const reviewOutputSchema = z.object({
@@ -450,6 +462,39 @@ export const observeOutputSchema = z.object({
 });
 export type ObserveOutput = z.infer<typeof observeOutputSchema>;
 
+/** One literature comparison proposed by `ai.interpret` (M3 §8c). */
+export const interpretComparisonSchema = z.object({
+  key: z.string().trim().min(1).max(40),
+  findingId: z.string().uuid(),
+  relation: z.enum(['consistent-with', 'conflicts-with']),
+  /** Existing canvas `source` or extracted `finding` card id, when already placed. */
+  targetNodeId: z.string().uuid().optional(),
+  libraryEntryId: z.string().uuid(),
+  citedAnchor: passageAnchorSchema,
+  explanation: z.string().trim().min(1).max(600),
+});
+export type InterpretComparison = z.infer<typeof interpretComparisonSchema>;
+
+/** One candidate `Interpretation` card proposed by `ai.interpret` (M3 §8c, §6c-B). */
+export const interpretProposalSchema = z.object({
+  key: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(NODE_TITLE_MAX),
+  body: z.string().trim().min(1).max(PROMPT_BODY_MAX),
+  derivedFromFindingIds: z.array(z.string().uuid()).min(1),
+  citedAnchors: z.array(passageAnchorSchema),
+  rationale: aiRationaleSchema,
+});
+export type InterpretProposal = z.infer<typeof interpretProposalSchema>;
+
+/** Structured output of `ai.interpret`. */
+export const interpretOutputSchema = z.object({
+  summary: z.string().trim().min(1).max(2_000),
+  limitations: z.array(z.string().trim().min(1).max(400)).max(INTERPRET_LIMITATIONS_MAX),
+  comparisons: z.array(interpretComparisonSchema).max(INTERPRET_COMPARISONS_MAX),
+  interpretations: z.array(interpretProposalSchema).max(INTERPRET_PROPOSALS_MAX),
+});
+export type InterpretOutput = z.infer<typeof interpretOutputSchema>;
+
 /* -------------------------------------------------------------------------- */
 /* Responses                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -515,6 +560,7 @@ export type AiSource =
 
 export interface ReviewIssue {
   readonly kind: ReviewKind;
+  readonly severity?: AssessmentSeverity;
   readonly message: string;
   readonly suggestion: string;
   readonly sources: AiSource[];
@@ -586,6 +632,16 @@ export interface DiscoverResponse extends AiResultMeta {
 export interface ObserveResponse extends AiResultMeta {
   readonly projectId: string;
   readonly observations: readonly ObserveItem[];
+}
+
+export interface InterpretResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly findingIds: readonly string[];
+  readonly summary: string;
+  readonly limitations: readonly string[];
+  readonly comparisons: readonly InterpretComparison[];
+  readonly interpretations: readonly InterpretProposal[];
+  readonly discardedCount: number;
 }
 
 /* -------------------------------------------------------------------------- */

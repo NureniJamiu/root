@@ -56,9 +56,24 @@ describe('vocabulary', () => {
   });
 
   it('lists only typed relations whose pairs fall within the given types', () => {
-    expect(relationsAmong(typesFor('ai.map')).map((r) => r.id)).toEqual(['answers', 'supports', 'contradicts']);
+    expect(relationsAmong(typesFor('ai.map')).map((r) => r.id)).toEqual([
+      'answers',
+      'supports',
+      'contradicts',
+      'consistent-with',
+      'conflicts-with',
+    ]);
     const capture = relationsAmong(typesFor('ai.capture')).map((r) => r.id);
-    expect(capture).toEqual(['addresses', 'refines', 'involves', 'answers', 'supports', 'contradicts']);
+    expect(capture).toEqual([
+      'addresses',
+      'refines',
+      'involves',
+      'answers',
+      'supports',
+      'contradicts',
+      'consistent-with',
+      'conflicts-with',
+    ]);
     expect(relationsGuide(typesFor('ai.map'))).not.toContain('addresses');
     expect(relationsGuide(typesFor('ai.map'))).not.toContain('related-to:');
     expect(relationsAmong(typesFor('ai.map')).find((r) => r.id === 'answers')!.pairs).toEqual(['a finding answers a question']);

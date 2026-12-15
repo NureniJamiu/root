@@ -34,6 +34,7 @@ import {
   expandRequestSchema,
   extractRequestSchema,
   feedbackRequestSchema,
+  interpretRequestSchema,
   keyRequestSchema,
   mapRequestSchema,
   methodologyExplainRequestSchema,
@@ -96,6 +97,7 @@ import { SEARCH_PROVIDER_LABELS, searchAll } from './web-search';
 import type { SearchProvider } from './web-search';
 import { persistExtractOutput } from './extract-persist';
 import { explainMethodologyIssue, proposeMethodology } from './methodology';
+import { INTERPRET_PASSAGES_MAX, interpretFindings } from './interpret';
 import { normaliseDoi } from '../doi';
 import type { LibraryStore } from '../library-store';
 import type { ScholarlyRegistry } from '../scholarly-registry';
@@ -143,6 +145,7 @@ const DEFAULT_TIMEOUTS = {
   discover: 120_000,
   observe: 60_000,
   methodology: 90_000,
+  interpret: 90_000,
 } as const;
 
 /** Results kept per search, and sources a research run reads at most. */
@@ -790,8 +793,16 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
       const content = await projectFor(userId, body.projectId);
       const { context } = await projectContext(userId, body.projectId, content, null, REVIEW_BUDGET);
       const rules = ruleIssues(content.graph);
+      const ruleCounts = new Map<string, number>();
+      for (const r of rules) {
+        if (r.ruleId) ruleCounts.set(r.ruleId, (ruleCounts.get(r.ruleId) ?? 0) + 1);
+      }
+      const activeRuleSummary =
+        ruleCounts.size > 0
+          ? [...ruleCounts.entries()].map(([id, n]) => `- ${id} (${n})`).join('\n')
+          : undefined;
       const { p, result } = await runFeature(req, res, 'ai.review', 'smart', timeouts.review, (model, signal) =>
-        reviewProject(model, context, signal),
+        reviewProject(model, context, signal, activeRuleSummary),
       );
       // Skip the model saying what a rule already says about the same one idea.
       const issues: ReviewIssue[] = [...rules, ...withoutRuleDuplicates(result.output, rules)];
@@ -1057,6 +1068,77 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
     }
   });
 
+  const INTERPRET_PRIORITY_DIMENSIONS = new Set(['findings', 'limitations', 'methodology', 'population-sample']);
+
+  async function loadAcceptedEvidenceContext(
+    userId: string,
+    projectId: string,
+    maxPassages: number,
+    prioritizeInterpretation = false,
+  ): Promise<{ passages: ObservePassage[]; evidenceState: ObserveEvidenceState }> {
+    if (!opts.library) {
+      throw new AiHttpError(503, 'no-model', 'This server cannot read the evidence library for AI.');
+    }
+    const inclusions = await opts.library.listInclusions(userId, projectId);
+    const acceptedInclusions = inclusions.filter((inc) => inc.status === 'accepted');
+
+    const allItems: ObserveEvidenceItemInput[] = [];
+    const prioritizedPassages: ObservePassage[] = [];
+    const verifiedPassages: ObservePassage[] = [];
+    const acceptedPassages: ObservePassage[] = [];
+
+    for (const inc of acceptedInclusions) {
+      const [entry, record] = await Promise.all([
+        opts.library.get(userId, inc.entryId),
+        opts.library.getRecord(userId, inc.entryId),
+      ]);
+      if (!entry || !record) continue;
+      const entryTitle =
+        typeof entry.metadata.title === 'string' && entry.metadata.title.trim().length > 0
+          ? entry.metadata.title.trim()
+          : undefined;
+      for (const dim of record.dimensions) {
+        for (const item of dim.items) {
+          allItems.push({
+            entryId: item.entryId,
+            reviewStatus: item.reviewStatus,
+            anchor: item.anchor,
+          });
+          if (
+            (item.reviewStatus === 'accepted' || item.reviewStatus === 'verified') &&
+            item.anchor &&
+            item.anchor.libraryEntryId === item.entryId
+          ) {
+            const passage: ObservePassage = {
+              entryId: item.entryId,
+              ...(entryTitle ? { entryTitle } : {}),
+              dimensionId: dim.dimensionId,
+              text: item.text,
+              reviewStatus: item.reviewStatus,
+              anchor: item.anchor,
+            };
+            if (prioritizeInterpretation && INTERPRET_PRIORITY_DIMENSIONS.has(dim.dimensionId)) {
+              if (item.reviewStatus === 'verified') prioritizedPassages.unshift(passage);
+              else prioritizedPassages.push(passage);
+            } else if (item.reviewStatus === 'verified') {
+              verifiedPassages.push(passage);
+            } else {
+              acceptedPassages.push(passage);
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      passages: [...prioritizedPassages, ...verifiedPassages, ...acceptedPassages].slice(0, maxPassages),
+      evidenceState: {
+        inclusions: inclusions.map((inc) => ({ entryId: inc.entryId, status: inc.status })),
+        items: allItems,
+      },
+    };
+  }
+
   /**
    * Propose cross-paper observations and optional Theme_Card / connector
    * proposals for a project (Requirements 17.5, 17.6, 17.8, 17.9, 17.11,
@@ -1083,56 +1165,11 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
       }
 
       const content = await projectFor(userId, body.projectId);
-      const inclusions = await opts.library.listInclusions(userId, body.projectId);
-      const acceptedInclusions = inclusions.filter((inc) => inc.status === 'accepted');
-
-      const allItems: ObserveEvidenceItemInput[] = [];
-      const verifiedPassages: ObservePassage[] = [];
-      const acceptedPassages: ObservePassage[] = [];
-
-      for (const inc of acceptedInclusions) {
-        const [entry, record] = await Promise.all([
-          opts.library.get(userId, inc.entryId),
-          opts.library.getRecord(userId, inc.entryId),
-        ]);
-        if (!entry || !record) continue;
-        const entryTitle =
-          typeof entry.metadata.title === 'string' && entry.metadata.title.trim().length > 0
-            ? entry.metadata.title.trim()
-            : undefined;
-        for (const dim of record.dimensions) {
-          for (const item of dim.items) {
-            allItems.push({
-              entryId: item.entryId,
-              reviewStatus: item.reviewStatus,
-              anchor: item.anchor,
-            });
-            if (
-              (item.reviewStatus === 'accepted' || item.reviewStatus === 'verified') &&
-              item.anchor &&
-              item.anchor.libraryEntryId === item.entryId
-            ) {
-              const passage: ObservePassage = {
-                entryId: item.entryId,
-                ...(entryTitle ? { entryTitle } : {}),
-                dimensionId: dim.dimensionId,
-                text: item.text,
-                reviewStatus: item.reviewStatus,
-                anchor: item.anchor,
-              };
-              if (item.reviewStatus === 'verified') verifiedPassages.push(passage);
-              else acceptedPassages.push(passage);
-            }
-          }
-        }
-      }
-
-      // Send at most 20 passages (Requirement 18.6), prioritizing verified items.
-      const passages = [...verifiedPassages, ...acceptedPassages].slice(0, OBSERVE_PASSAGES_MAX);
-      const evidenceState: ObserveEvidenceState = {
-        inclusions: inclusions.map((inc) => ({ entryId: inc.entryId, status: inc.status })),
-        items: allItems,
-      };
+      const { passages, evidenceState } = await loadAcceptedEvidenceContext(
+        userId,
+        body.projectId,
+        OBSERVE_PASSAGES_MAX,
+      );
 
       const { p, result } = await runFeature(req, res, 'ai.observe', 'fast', timeouts.observe, (model, signal) =>
         observeProject(model, { canvas: content.canvas, passages, evidenceState }, signal),
@@ -1142,6 +1179,53 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
       res.json({
         projectId: body.projectId,
         observations: result.output,
+        ...(await meta(p)),
+      });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** Compare researcher findings against accepted Evidence Library passages (`ai.interpret`, M3 §8c). */
+  router.post('/interpret', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(interpretRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+      if (!opts.library) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read the evidence library for AI.');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      const { passages, evidenceState } = await loadAcceptedEvidenceContext(
+        userId,
+        body.projectId,
+        INTERPRET_PASSAGES_MAX,
+        true,
+      );
+
+      const { p, result } = await runFeature(req, res, 'ai.interpret', 'smart', timeouts.interpret, (model, signal) =>
+        interpretFindings(
+          model,
+          {
+            canvas: content.canvas,
+            graph: content.graph,
+            ...(body.findingIds ? { findingIds: body.findingIds } : {}),
+            passages,
+            evidenceState,
+          },
+          signal,
+        ),
+      );
+
+      res.json({
+        projectId: body.projectId,
+        findingIds: result.output.findingIds,
+        summary: result.output.summary,
+        limitations: result.output.limitations,
+        comparisons: result.output.comparisons,
+        interpretations: result.output.interpretations,
+        discardedCount: result.output.discardedCount,
         ...(await meta(p)),
       });
     } catch (error) {

@@ -28,6 +28,7 @@ export {
 export type { ObservationsPanelProps, ObservationsToggleProps } from './ObservationsPanel';
 export {
   getProjectAiObservations,
+  getProjectAiReview,
   getProjectDismissed,
   observationsActions,
   toAiObservationEntry,
@@ -37,4 +38,5 @@ export type {
   AiObservationEntry,
   ObservationsState,
   ProjectAiObservationsState,
+  ProjectAiReviewState,
 } from './useObservationsStore';

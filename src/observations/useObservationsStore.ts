@@ -13,10 +13,11 @@
 
 import { create } from 'zustand';
 
-import type { ObserveItem } from '../lib/ai/contracts';
+import type { ObserveItem, ReviewIssue } from '../lib/ai/contracts';
 import { dropUncitedObservations } from '../lib/ai/observe-validate';
 import type { ObserveEvidenceState } from '../lib/ai/observe-validate';
 import { aiConfigActions } from '../ai/aiConfig';
+import { AiRequestError, aiApi } from '../ai/api';
 import * as observationsApi from './api';
 import { hashFingerprint } from './deterministic';
 
@@ -33,10 +34,19 @@ export interface ProjectAiObservationsState {
   readonly error: string | null;
 }
 
+export interface ProjectAiReviewState {
+  readonly items: readonly ReviewIssue[];
+  readonly modelLabel: string;
+  readonly checkedAt: string | null;
+  readonly loading: boolean;
+  readonly error: string | null;
+}
+
 export interface ObservationsState {
   readonly dismissedByProject: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly loadedDismissalsByProject: Readonly<Record<string, boolean>>;
   readonly aiByProject: Readonly<Record<string, ProjectAiObservationsState>>;
+  readonly reviewByProject: Readonly<Record<string, ProjectAiReviewState>>;
 }
 
 const EMPTY_DISMISSED: Readonly<Record<string, string>> = {};
@@ -46,12 +56,20 @@ const EMPTY_AI_STATE: ProjectAiObservationsState = {
   loading: false,
   error: null,
 };
+const EMPTY_REVIEW_STATE: ProjectAiReviewState = {
+  items: [],
+  modelLabel: '',
+  checkedAt: null,
+  loading: false,
+  error: null,
+};
 
 function initialState(): ObservationsState {
   return {
     dismissedByProject: {},
     loadedDismissalsByProject: {},
     aiByProject: {},
+    reviewByProject: {},
   };
 }
 
@@ -85,6 +103,14 @@ export function getProjectAiObservations(
 ): ProjectAiObservationsState {
   if (!projectId) return EMPTY_AI_STATE;
   return state.aiByProject[projectId] ?? EMPTY_AI_STATE;
+}
+
+export function getProjectAiReview(
+  state: ObservationsState,
+  projectId: string | null | undefined,
+): ProjectAiReviewState {
+  if (!projectId) return EMPTY_REVIEW_STATE;
+  return state.reviewByProject[projectId] ?? EMPTY_REVIEW_STATE;
 }
 
 export const observationsActions = {
@@ -256,5 +282,75 @@ export const observationsActions = {
         },
       };
     });
+  },
+
+  /** Store a completed AI review result (shared between `AiPanel` Gap check and `ReadinessDrawer`). */
+  setAiReview(projectId: string, items: readonly ReviewIssue[], modelLabel: string): void {
+    if (!projectId) return;
+    useObservationsStore.setState((prev) => ({
+      reviewByProject: {
+        ...prev.reviewByProject,
+        [projectId]: {
+          items,
+          modelLabel,
+          checkedAt: new Date().toISOString(),
+          loading: false,
+          error: null,
+        },
+      },
+    }));
+  },
+
+  /** Run `POST /api/ai/review` and cache the result for both `ReadinessDrawer` and `AiPanel`. */
+  async runAiReview(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<readonly ReviewIssue[] | null> {
+    if (!projectId) return null;
+
+    useObservationsStore.setState((prev) => {
+      const existing = prev.reviewByProject[projectId] ?? EMPTY_REVIEW_STATE;
+      return {
+        reviewByProject: {
+          ...prev.reviewByProject,
+          [projectId]: { ...existing, loading: true, error: null },
+        },
+      };
+    });
+
+    try {
+      const res = await aiApi.review(projectId, signal);
+      aiConfigActions.setAllowance(res.allowance);
+      useObservationsStore.setState((prev) => ({
+        reviewByProject: {
+          ...prev.reviewByProject,
+          [projectId]: {
+            items: res.issues,
+            modelLabel: res.model.label,
+            checkedAt: new Date().toISOString(),
+            loading: false,
+            error: null,
+          },
+        },
+      }));
+      return res.issues;
+    } catch (err) {
+      const message =
+        err instanceof AiRequestError
+          ? err.code === 'aborted'
+            ? null
+            : err.message
+          : 'The AI semantic check failed.';
+      useObservationsStore.setState((prev) => {
+        const existing = prev.reviewByProject[projectId] ?? EMPTY_REVIEW_STATE;
+        return {
+          reviewByProject: {
+            ...prev.reviewByProject,
+            [projectId]: { ...existing, loading: false, error: message },
+          },
+        };
+      });
+      return null;
+    }
   },
 };

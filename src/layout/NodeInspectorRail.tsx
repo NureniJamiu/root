@@ -59,6 +59,8 @@ export interface NodeInspectorRailProps {
   readonly onRequestPassagePrompt?: ((edgeId: UUID) => void) | undefined;
   /** Open a connector's stored Passage_Anchor in the Source_Reader (Req 10.7). */
   readonly onOpenPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
+  /** Open Stage 7 Compare with literature for a researcher finding (M3). */
+  readonly onCompareWithLiterature?: ((findingId: UUID) => void) | undefined;
 }
 
 const SAVE_LABELS: Record<SaveStatus, string> = {
@@ -350,6 +352,91 @@ function SourceSection({
   );
 }
 
+/** Literature comparisons (`consistent-with` / `conflicts-with`) and Compare CTA on researcher Finding cards (M3). */
+function FindingLiteratureSection({
+  node,
+  edges,
+  byId,
+  onOpenPassageAnchor,
+  onCompareWithLiterature,
+}: {
+  readonly node: Node;
+  readonly edges: readonly Edge[];
+  readonly byId: ReadonlyMap<UUID, Node>;
+  readonly onOpenPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
+  readonly onCompareWithLiterature?: ((findingId: UUID) => void) | undefined;
+}): JSX.Element | null {
+  const links = edges.filter(
+    (e) =>
+      (e.relationType === 'consistent-with' || e.relationType === 'conflicts-with') &&
+      (e.source === node.id || e.target === node.id),
+  );
+  if (links.length === 0 && !onCompareWithLiterature) return null;
+
+  return (
+    <section className="flex flex-col gap-2" data-testid="inspector-literature-comparisons">
+      <div className="flex items-center justify-between gap-2">
+        <SectionLabel>Literature comparisons</SectionLabel>
+        {onCompareWithLiterature && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onCompareWithLiterature(node.id)}
+            className="font-mono text-[9.5px] h-7"
+            data-testid="inspector-compare-literature"
+          >
+            Compare with literature
+          </Button>
+        )}
+      </div>
+      {links.length === 0 ? (
+        <p className="m-0 font-serif text-[12.5px] italic text-faint">
+          Not compared against accepted literature yet.
+        </p>
+      ) : (
+        <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
+          {links.map((edge) => {
+            const otherId = edge.source === node.id ? edge.target : edge.source;
+            const other = byId.get(otherId);
+            const anchor =
+              edge.anchor ?? (other?.provenance.origin === 'extracted' ? other.provenance.anchor : undefined);
+            const isConflict = edge.relationType === 'conflicts-with';
+            return (
+              <li
+                key={edge.id}
+                className="border border-rule rounded-[2px] bg-paper p-2 flex flex-col gap-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`font-mono text-[9px] uppercase tracking-wide ${
+                      isConflict ? 'text-question' : 'text-finding'
+                    }`}
+                  >
+                    {isConflict ? 'Conflicts with' : 'Consistent with'}
+                  </span>
+                  <span className="font-serif text-[12.5px] text-ink-strong truncate">
+                    {other?.title.trim() || 'Literature card'}
+                  </span>
+                </div>
+                {anchor && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPassageAnchor?.(anchor)}
+                    className="text-left border-l-2 border-rule-strong pl-2 py-0.5 hover:bg-sunken rounded-r-[2px] cursor-pointer bg-transparent border-t-0 border-r-0 border-b-0"
+                  >
+                    <span className="block font-mono text-[9.5px] text-muted">p. {anchor.page}</span>
+                    <span className="block font-serif text-[12px] italic text-ink-read">“{anchor.quote}”</span>
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** A link that selects another idea on the canvas. */
 function IdeaLink({ node, label }: { readonly node: Node; readonly label: string }): JSX.Element {
   return (
@@ -503,6 +590,7 @@ export function NodeInspectorRail({
   onPlaceEvidenceItem,
   onRequestPassagePrompt,
   onOpenPassageAnchor,
+  onCompareWithLiterature,
 }: NodeInspectorRailProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
   const library = useLibraryStore((s) => s.libraryGraphView);
@@ -618,6 +706,17 @@ export function NodeInspectorRail({
             {selectedNode.type === 'source' && (
               <SourceCardInspector node={selectedNode} onPlaceItem={onPlaceEvidenceItem} />
             )}
+
+            {selectedNode.type === 'finding' &&
+              selectedNode.provenance.origin !== 'extracted' && (
+                <FindingLiteratureSection
+                  node={selectedNode}
+                  edges={canvas.edges}
+                  byId={byId}
+                  onOpenPassageAnchor={onOpenPassageAnchor}
+                  onCompareWithLiterature={onCompareWithLiterature}
+                />
+              )}
 
             {/* Notes */}
             <section className="flex flex-col gap-2">
