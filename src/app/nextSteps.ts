@@ -12,7 +12,8 @@ export type NextStepAction =
   | { readonly kind: 'add'; readonly type: NodeType; readonly label: string }
   | { readonly kind: 'show'; readonly nodeId: UUID; readonly label: string }
   | { readonly kind: 'write'; readonly label: string }
-  | { readonly kind: 'methodology-intake'; readonly label: string };
+  | { readonly kind: 'methodology-intake'; readonly label: string }
+  | { readonly kind: 'interpret'; readonly label: string };
 
 export interface NextStep {
   /** Stable within a list, for keys and test ids. */
@@ -170,6 +171,16 @@ export function nextSteps(c: Canvas, focus: StageId | null, library?: LibraryGra
         id: 'run-methodology-intake',
         text: 'Answer three quick questions to propose a consistency-checked methodology.',
         action: { kind: 'methodology-intake', label: 'Propose methodology' },
+      });
+    }
+    if (
+      focus === 'interpretation' &&
+      c.nodes.some((n) => n.type === 'finding' && n.provenance.origin !== 'extracted')
+    ) {
+      steps.push({
+        id: 'run-interpretation-compare',
+        text: 'Compare your findings against accepted literature.',
+        action: { kind: 'interpret', label: 'Compare with literature' },
       });
     }
     for (const s of STARTERS[focus] ?? []) {

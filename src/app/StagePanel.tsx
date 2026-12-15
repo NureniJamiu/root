@@ -37,6 +37,8 @@ export interface StagePanelProps {
   readonly onRerunIntake: () => void;
   /** Open the context-aware methodology diagnostic & candidate proposal drawer. */
   readonly onMethodologyIntake?: () => void;
+  /** Open the Stage 7 Interpretation-against-literature drawer. */
+  readonly onOpenInterpretation?: () => void;
 }
 
 const MONO = 'font-mono text-[10px] uppercase tracking-[0.08em]';
@@ -49,6 +51,7 @@ export function StagePanel({
   onWrite,
   onRerunIntake,
   onMethodologyIntake,
+  onOpenInterpretation,
 }: StagePanelProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
   const library = useLibraryStore((s) => s.libraryGraphView);
@@ -60,6 +63,7 @@ export function StagePanel({
     if (action.kind === 'add') onAdd(action.type);
     else if (action.kind === 'show') onShow(action.nodeId);
     else if (action.kind === 'methodology-intake') onMethodologyIntake?.();
+    else if (action.kind === 'interpret') onOpenInterpretation?.();
     else onWrite();
   };
 
@@ -168,6 +172,16 @@ export function StagePanel({
               data-testid="stage-methodology-intake"
             >
               Propose
+            </button>
+          )}
+          {focus === 'interpretation' && onOpenInterpretation && (
+            <button
+              type="button"
+              onClick={onOpenInterpretation}
+              className={`bg-transparent border-0 p-0 text-evidence hover:text-ink-strong cursor-pointer ${MONO}`}
+              data-testid="stage-interpretation-compare"
+            >
+              Compare
             </button>
           )}
         </div>

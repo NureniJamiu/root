@@ -223,6 +223,16 @@ export type {
   PlaceMethodologyCandidateOptions,
   PlaceMethodologyCandidateResult,
 } from './methodologyProposals';
+export {
+  applyComparisonProposal,
+  applyInterpretationProposal,
+} from './interpretationProposals';
+export type {
+  ApplyComparisonOptions,
+  ApplyComparisonResult,
+  ApplyInterpretationOptions,
+  ApplyInterpretationResult,
+} from './interpretationProposals';
 
 export * from './model';
 export { buildReadinessReport, stageForNodeIds } from './readiness';

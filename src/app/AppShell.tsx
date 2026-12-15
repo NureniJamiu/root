@@ -54,6 +54,7 @@ import {
 import type { IntakeAnswer, NodeType, PassageAnchor, Position, Source, StageId, UUID } from '../data';
 import { IntakeDialog } from './IntakeDialog';
 import type { IntakeResult } from './IntakeDialog';
+import { InterpretationDrawer } from './InterpretationDrawer';
 import { MethodologyDrawer } from './MethodologyDrawer';
 import { ReadinessDrawer } from './ReadinessDrawer';
 import { StagePanel } from './StagePanel';
@@ -314,7 +315,12 @@ export function AppShell(): JSX.Element {
   const aiEnabled = useAiEnabled();
   const captureAllowed = useAiFeature('ai.capture');
   const methodologyAllowed = useAiFeature('ai.methodology');
+  const interpretAllowed = useAiFeature('ai.interpret');
   const [isMethodologyOpen, setMethodologyOpen] = useState(false);
+  const [interpretationDrawer, setInterpretationDrawer] = useState<{ open: boolean; findingId: UUID | null }>({
+    open: false,
+    findingId: null,
+  });
   const researchAvailable = useResearchAvailable();
   const activeDocumentTitle = activeDocument?.title ?? '';
 
@@ -532,6 +538,7 @@ export function AppShell(): JSX.Element {
       if (next) {
         setIsReadinessOpen(false);
         setMethodologyOpen(false);
+        setInterpretationDrawer({ open: false, findingId: null });
         setAiPanel((p) => ({ ...p, open: false }));
         setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
       }
@@ -545,6 +552,7 @@ export function AppShell(): JSX.Element {
       if (next) {
         setIsObservationsOpen(false);
         setMethodologyOpen(false);
+        setInterpretationDrawer({ open: false, findingId: null });
         setAiPanel((p) => ({ ...p, open: false }));
         setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
       }
@@ -555,9 +563,19 @@ export function AppShell(): JSX.Element {
   const openReadiness = useCallback(() => {
     setIsObservationsOpen(false);
     setMethodologyOpen(false);
+    setInterpretationDrawer({ open: false, findingId: null });
     setAiPanel((p) => ({ ...p, open: false }));
     setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setIsReadinessOpen(true);
+  }, []);
+
+  const openInterpretation = useCallback((findingId?: UUID) => {
+    setIsObservationsOpen(false);
+    setIsReadinessOpen(false);
+    setMethodologyOpen(false);
+    setAiPanel((p) => ({ ...p, open: false }));
+    setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
+    setInterpretationDrawer({ open: true, findingId: findingId ?? null });
   }, []);
 
   const handleOpenLibraryEntry = useCallback(
@@ -572,6 +590,7 @@ export function AppShell(): JSX.Element {
     setIsObservationsOpen(false);
     setIsReadinessOpen(false);
     setMethodologyOpen(false);
+    setInterpretationDrawer({ open: false, findingId: null });
     setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setAiPanel({ open: true, tab });
   }, []);
@@ -579,6 +598,7 @@ export function AppShell(): JSX.Element {
     setIsObservationsOpen(false);
     setIsReadinessOpen(false);
     setMethodologyOpen(false);
+    setInterpretationDrawer({ open: false, findingId: null });
     setAiPanel((p) => ({ ...p, open: false }));
     setReader((r) => ({ open: true, url: url ?? r.url, paperTextTarget: null, passageEdgeId: null }));
   }, []);
@@ -1056,6 +1076,7 @@ export function AppShell(): JSX.Element {
                     if (next) {
                       setIsObservationsOpen(false);
                       setIsReadinessOpen(false);
+                      setInterpretationDrawer({ open: false, findingId: null });
                       setAiPanel((p) => ({ ...p, open: false }));
                     }
                     return next;
@@ -1128,6 +1149,7 @@ export function AppShell(): JSX.Element {
                   onWrite={() => setViewMode('split')}
                   onRerunIntake={() => handleSetStartingPoint(activeProjectId)}
                   onMethodologyIntake={() => setMethodologyOpen(true)}
+                  onOpenInterpretation={() => openInterpretation()}
                 />
               )}
 
@@ -1218,6 +1240,7 @@ export function AppShell(): JSX.Element {
                 onPlaceEvidenceItem={isReady ? handlePlaceEvidenceItem : undefined}
                 onRequestPassagePrompt={isReady ? handleRequestPassagePrompt : undefined}
                 onOpenPassageAnchor={isReady ? handleOpenPassageAnchor : undefined}
+                onCompareWithLiterature={isReady ? (id) => openInterpretation(id) : undefined}
               />
             </div>
 
@@ -1269,6 +1292,7 @@ export function AppShell(): JSX.Element {
                 onOpenEntry={handleOpenLibraryEntry}
                 onOpenAnchor={handleOpenPassageAnchor}
                 onOpenDocument={sourceNav.onPassage}
+                onOpenInterpretation={(findingId) => openInterpretation(findingId)}
                 onOpenMethodology={() => {
                   setIsReadinessOpen(false);
                   setMethodologyOpen(true);
@@ -1327,6 +1351,22 @@ export function AppShell(): JSX.Element {
             focusIdea(id);
           }}
         />
+
+        {isReady && (
+          <InterpretationDrawer
+            key={`interp:${activeProjectId}`}
+            projectId={activeProjectId}
+            open={interpretationDrawer.open}
+            initialFindingId={interpretationDrawer.findingId}
+            aiAvailable={aiEnabled && interpretAllowed}
+            onClose={() => setInterpretationDrawer({ open: false, findingId: null })}
+            onShowNode={(id) => {
+              if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
+              focusIdea(id);
+            }}
+            onOpenAnchor={handleOpenPassageAnchor}
+          />
+        )}
 
         {intake !== null && intake.projectId === activeProjectId && isReady && (
           <IntakeDialog
