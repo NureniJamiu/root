@@ -575,4 +575,71 @@ describe('ObservationsPanel & deterministic observations', () => {
       screen.getByTestId('observation-item-rule:objective-without-evidence:n-obj:'),
     ).toBeInTheDocument();
   });
+
+  it('surfaces three-way severity pills, conflicts-with anchors, severity filtering, and Readiness trigger', async () => {
+    const user = userEvent.setup();
+    const onOpenReadiness = vi.fn();
+    const anchor = makeAnchor({ libraryEntryId: 'entry-conflict' });
+    const canvas: Canvas = {
+      ...emptyCanvas(),
+      title: 'M3 Observations',
+      nodes: [
+        makeNode({ id: 'f1', type: 'finding', title: 'Local finding' }),
+        makeNode({
+          id: 's1',
+          type: 'source',
+          title: 'Prior Paper',
+          fields: { libraryEntryId: 'entry-conflict' },
+        }),
+        makeNode({ id: 'h1', type: 'hypothesis', title: 'Main Hypothesis' }),
+      ],
+      edges: [
+        makeEdge({
+          id: 'e-conflict',
+          source: 'f1',
+          target: 's1',
+          relationType: 'conflicts-with',
+          anchor,
+        }),
+      ],
+    };
+
+    act(() => {
+      setCanvas(canvas);
+    });
+
+    render(
+      <ObservationsPanel
+        projectId={PROJECT_ID}
+        open={true}
+        onClose={vi.fn()}
+        onOpenReadiness={onOpenReadiness}
+      />,
+    );
+
+    const conflictItem = screen.getByTestId('observation-item-conflict:e-conflict');
+    expect(conflictItem).toHaveAttribute('data-severity', 'needs-human-judgment');
+    expect(screen.getByTestId('observation-severity-conflict:e-conflict')).toHaveTextContent(
+      'Needs human judgment',
+    );
+    expect(conflictItem).toHaveTextContent('Local finding ↔ Prior Paper');
+    expect(screen.getByTestId('contradiction-anchor-0')).toHaveTextContent(anchor.quote);
+
+    const hypItem = screen.getByTestId('observation-item-rule:hypothesis-untested:h1:');
+    expect(hypItem).toHaveAttribute('data-severity', 'error');
+    expect(screen.getByTestId('observation-severity-rule:hypothesis-untested:h1:')).toHaveTextContent(
+      'Actual error',
+    );
+
+    await user.click(screen.getByTestId('observations-filter-needs-human-judgment'));
+    expect(screen.getByTestId('observation-item-conflict:e-conflict')).toBeInTheDocument();
+    expect(screen.queryByTestId('observation-item-rule:hypothesis-untested:h1:')).toBeNull();
+
+    await user.click(screen.getByTestId('observations-filter-error'));
+    expect(screen.queryByTestId('observation-item-conflict:e-conflict')).toBeNull();
+    expect(screen.getByTestId('observation-item-rule:hypothesis-untested:h1:')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('observations-open-readiness'));
+    expect(onOpenReadiness).toHaveBeenCalledTimes(1);
+  });
 });

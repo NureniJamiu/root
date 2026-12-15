@@ -19,12 +19,12 @@
  *     with `observeNotice` for stale endpoints (Reqs 17.7, 17.13).
  */
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { useAiFeature } from '../ai';
 import { aiProposalActions, useAiProposalStore, useCanvasStore } from '../data';
 import type { ObserveValidationContext } from '../data/aiProposals';
-import type { PassageAnchor, UUID } from '../data';
+import type { AssessmentSeverity, PassageAnchor, UUID } from '../data';
 import { useLibraryStore } from '../library';
 import { Button } from '../ui/Button';
 import { buildDeterministicObservations, filterActiveObservations } from './deterministic';
@@ -161,6 +161,8 @@ export interface ObservationsPanelProps {
   readonly onOpenEntry?: ((entryId: string) => void) | undefined;
   /** Open a Passage_Anchor in the Source_Reader (Reqs 17.4, 17.5). */
   readonly onOpenAnchor?: ((anchor: PassageAnchor) => void) | undefined;
+  /** Open the full Research Readiness Assessment workspace lens (M3). */
+  readonly onOpenReadiness?: (() => void) | undefined;
   /** Optional override for plan gate (`useAiFeature('ai.observe')` by default). */
   readonly aiObserveAllowed?: boolean | undefined;
   /** Optional override for the 60 s AI request timeout (useful in tests). */
@@ -170,8 +172,23 @@ export interface ObservationsPanelProps {
 const KIND_BADGE: Record<DeterministicObservation['kind'], string> = {
   rule: 'Rule',
   contradiction: 'Contradiction',
+  conflict: 'Literature conflict',
   'incomplete-citation': 'Incomplete citation',
 };
+
+const SEVERITY_LABEL: Record<AssessmentSeverity, string> = {
+  error: 'Actual error',
+  weakness: 'Potential weakness',
+  'needs-human-judgment': 'Needs human judgment',
+};
+
+const SEVERITY_PILL_STYLE: Record<AssessmentSeverity, string> = {
+  error: 'border-danger/40 text-danger bg-danger-soft',
+  weakness: 'border-rule-strong text-ink-read bg-sunken-2',
+  'needs-human-judgment': 'border-evidence/40 text-evidence bg-evidence-soft',
+};
+
+type ObservationSeverityFilter = 'all' | 'error' | 'needs-human-judgment';
 
 export function ObservationsPanel({
   projectId,
@@ -180,11 +197,13 @@ export function ObservationsPanel({
   onFocusNode,
   onOpenEntry,
   onOpenAnchor,
+  onOpenReadiness,
   aiObserveAllowed: aiObserveAllowedProp,
   observeTimeoutMs,
 }: ObservationsPanelProps): JSX.Element | null {
   const planAllowsObserve = useAiFeature('ai.observe');
   const aiObserveAllowed = aiObserveAllowedProp ?? planAllowsObserve;
+  const [severityFilter, setSeverityFilter] = useState<ObservationSeverityFilter>('all');
 
   const canvas = useCanvasStore((s) => s.canvas);
   const libraryGraphView = useLibraryStore((s) => s.libraryGraphView);
@@ -195,6 +214,14 @@ export function ObservationsPanel({
   const observeNotice = useAiProposalStore((s) => s.observeNotice);
 
   const { deterministic, aiObservations, currentCount } = useProjectObservations(projectId);
+
+  const filteredDeterministic = useMemo(
+    () =>
+      severityFilter === 'all'
+        ? deterministic
+        : deterministic.filter((obs) => obs.severity === severityFilter),
+    [deterministic, severityFilter],
+  );
 
   const nodeTitleById = useMemo(
     () => new Map<UUID, string>(canvas.nodes.map((n) => [n.id, n.title.trim() || 'Untitled idea'])),
@@ -257,15 +284,27 @@ export function ObservationsPanel({
             </span>
           )}
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onClose}
-          aria-label="Close Observations panel"
-          data-testid="observations-close"
-        >
-          Close
-        </Button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenReadiness && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={onOpenReadiness}
+              data-testid="observations-open-readiness"
+            >
+              Readiness
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onClose}
+            aria-label="Close Observations panel"
+            data-testid="observations-close"
+          >
+            Close
+          </Button>
+        </div>
       </div>
 
       {/* Scrollable body */}
@@ -276,32 +315,70 @@ export function ObservationsPanel({
             <h3 className="font-mono text-[10px] uppercase tracking-wider text-muted m-0">
               Structural &amp; Citation Checks
             </h3>
-            <span className="font-mono text-[10px] text-muted">{deterministic.length}</span>
+            <span className="font-mono text-[10px] text-muted">{filteredDeterministic.length}</span>
           </div>
 
-          {deterministic.length === 0 ? (
+          {deterministic.length > 0 && (
+            <div className="flex items-center gap-1 mb-2" role="group" aria-label="Filter by severity">
+              {(
+                [
+                  ['all', 'All'],
+                  ['error', 'Errors'],
+                  ['needs-human-judgment', 'Judgment'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setSeverityFilter(value)}
+                  aria-pressed={severityFilter === value}
+                  className={`font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] border cursor-pointer ${
+                    severityFilter === value
+                      ? 'border-ink-strong bg-sunken-2 text-ink-strong'
+                      : 'border-rule bg-canvas text-muted hover:text-ink-strong'
+                  }`}
+                  data-testid={`observations-filter-${value}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {filteredDeterministic.length === 0 ? (
             <p
               className="font-serif text-[13px] text-muted m-0 py-2"
               data-testid="observations-deterministic-empty"
             >
-              No structural observations right now.
+              {deterministic.length === 0
+                ? 'No structural observations right now.'
+                : 'No observations match this filter.'}
             </p>
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col gap-2">
-              {deterministic.map((obs) => (
+              {filteredDeterministic.map((obs) => (
                 <li
                   key={obs.key}
                   className="border border-rule rounded-[2px] bg-canvas p-2.5 flex flex-col gap-1.5"
                   data-testid={`observation-item-${obs.key}`}
                   data-observation-kind={obs.kind}
+                  data-severity={obs.severity}
                   data-rule-id={obs.ruleId}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <span className="inline-block font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] bg-sunken-2 text-muted mb-1">
-                        {KIND_BADGE[obs.kind]}
-                        {obs.ruleId ? ` · ${obs.ruleId}` : ''}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1 mb-1">
+                        <span
+                          className={`inline-block font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] border ${SEVERITY_PILL_STYLE[obs.severity]}`}
+                          data-testid={`observation-severity-${obs.key}`}
+                        >
+                          {SEVERITY_LABEL[obs.severity]}
+                        </span>
+                        <span className="inline-block font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] bg-sunken-2 text-muted">
+                          {KIND_BADGE[obs.kind]}
+                          {obs.ruleId ? ` · ${obs.ruleId}` : ''}
+                        </span>
+                      </div>
                       <p className="font-serif text-[13px] font-medium text-ink-strong m-0 leading-snug">
                         {obs.title}
                       </p>
@@ -550,9 +627,16 @@ export function ObservationsPanel({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <span className="inline-block font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] bg-sunken-2 text-muted mb-1">
-                              AI proposal
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1 mb-1">
+                              <span
+                                className={`inline-block font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] border ${SEVERITY_PILL_STYLE.weakness}`}
+                              >
+                                {SEVERITY_LABEL.weakness}
+                              </span>
+                              <span className="inline-block font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] bg-sunken-2 text-muted">
+                                AI proposal
+                              </span>
+                            </div>
                             <p className="font-serif text-[13px] font-medium text-ink-strong m-0 leading-snug">
                               {entry.item.title}
                             </p>

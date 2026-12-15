@@ -15,8 +15,10 @@
  */
 
 import type { PassageAnchor } from '../data/anchor';
-import { OBSERVATION_ONLY_RULES } from '../data/model/rules';
-import type { Issue, LibraryGraphView, RuleId } from '../data/model/rules';
+import { OBSERVATION_ONLY_RULES, RULE_META } from '../data/model/rules';
+import type { DeterministicSeverity, Issue, LibraryGraphView, RuleId } from '../data/model/rules';
+import type { StageId } from '../data/model/stages';
+import { stageForNodeIds } from '../data/readiness';
 import { graphWithLibrary, runRules } from '../data/rules';
 import type { Canvas, Edge, Node, UUID } from '../data/types';
 import type { LibraryEntrySummary, ProjectInclusion, PublicationMetadata } from '../library/api';
@@ -24,7 +26,7 @@ import { buildLibraryGraphView } from '../library/useLibraryStore';
 import type { LibraryState } from '../library/useLibraryStore';
 import type { RequiredCitationField } from '../lib/metadata-verifier';
 
-export type DeterministicObservationKind = 'rule' | 'contradiction' | 'incomplete-citation';
+export type DeterministicObservationKind = 'rule' | 'contradiction' | 'conflict' | 'incomplete-citation';
 
 /** One Passage_Anchor surfaced on a contradiction entry (Req 17.4). */
 export interface ContradictionAnchor {
@@ -36,7 +38,10 @@ export interface DeterministicObservation {
   readonly key: string;
   readonly fingerprint: string;
   readonly kind: DeterministicObservationKind;
+  readonly severity: DeterministicSeverity;
+  readonly stage: StageId;
   readonly ruleId?: RuleId;
+  readonly ruleVersion?: number;
   readonly observationOnly?: boolean;
   readonly title: string;
   readonly description: string;
@@ -188,12 +193,16 @@ function buildRuleObservation(
 
   const subjectTitle = cardTitles[0];
   const title = subjectTitle ? `${issue.label}: ${subjectTitle}` : issue.label;
+  const meta = RULE_META[issue.ruleId];
 
   return {
     key,
     fingerprint: hashFingerprint(payload),
     kind: 'rule',
+    severity: meta.severity,
+    stage: stageForNodeIds(issue.nodeIds, nodeById, meta.stage),
     ruleId: issue.ruleId,
+    ruleVersion: issue.ruleVersion,
     observationOnly: OBSERVATION_ONLY_RULES.has(issue.ruleId),
     title,
     description: issue.hint,
@@ -211,7 +220,9 @@ function buildContradictionObservations(
   const out: DeterministicObservation[] = [];
 
   for (const edge of canvas.edges) {
-    if (edge.relationType !== 'contradicts') continue;
+    const isContradiction = edge.relationType === 'contradicts';
+    const isConflict = edge.relationType === 'conflicts-with';
+    if (!isContradiction && !isConflict) continue;
     const sourceNode = nodeById.get(edge.source);
     const targetNode = nodeById.get(edge.target);
     if (!sourceNode || !targetNode) continue;
@@ -230,9 +241,10 @@ function buildContradictionObservations(
       anchors.push({ label: titleB, anchor: targetNode.provenance.anchor });
     }
 
-    const key = `contradiction:${edge.id}`;
+    const kind: DeterministicObservationKind = isConflict ? 'conflict' : 'contradiction';
+    const key = `${kind}:${edge.id}`;
     const payload = JSON.stringify({
-      kind: 'contradiction',
+      kind,
       edge: serializeEdgeForFingerprint(edge),
       source: {
         id: sourceNode.id,
@@ -253,9 +265,11 @@ function buildContradictionObservations(
     out.push({
       key,
       fingerprint: hashFingerprint(payload),
-      kind: 'contradiction',
-      title: `Contradiction: ${titleA} ↔ ${titleB}`,
-      description: `“${titleA}” contradicts “${titleB}”.`,
+      kind,
+      severity: 'needs-human-judgment',
+      stage: isConflict ? 'interpretation' : stageForNodeIds([sourceNode.id, targetNode.id], nodeById, 'literature'),
+      title: isConflict ? `Literature conflict: ${titleA} ↔ ${titleB}` : `Contradiction: ${titleA} ↔ ${titleB}`,
+      description: isConflict ? `“${titleA}” conflicts with “${titleB}”.` : `“${titleA}” contradicts “${titleB}”.`,
       nodeIds: [sourceNode.id, targetNode.id],
       edgeIds: [edge.id],
       entryIds: [],
@@ -315,6 +329,8 @@ function buildIncompleteCitationObservations(
       key,
       fingerprint: hashFingerprint(payload),
       kind: 'incomplete-citation',
+      severity: 'error',
+      stage: 'literature',
       title: `Incomplete citation: ${title}`,
       description,
       nodeIds: [],
