@@ -31,6 +31,8 @@ import { placeCursorAfterBlock, setActiveEditor } from './bridge';
 import { useDocumentEditorServices } from './context';
 import { IMAGE_MIME_TYPES, editorExtensions, uploadAndInsert } from './editorExtensions';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF, isAllowedHref } from './schema';
+import { buildSectionBlocks, emptyDocumentStructure, sectionWordCounts } from './structure';
+import type { DocumentSection, DocumentStructure } from './structure';
 import { REWRITE_ACTIONS } from '../lib/ai/contracts';
 import type { RewriteAction } from '../lib/ai/contracts';
 
@@ -39,8 +41,11 @@ import './editor.css';
 export interface DocumentEditorProps {
   readonly documentId: string;
   readonly initialContent: JSONContent;
+  readonly structure?: DocumentStructure;
   /** Called with the full document after every change. */
   readonly onChange: (content: JSONContent) => void;
+  readonly onChangeStructure?: (structure: DocumentStructure) => void;
+  readonly onReplaceDocument?: (content: JSONContent, structure: DocumentStructure) => void;
   readonly showOutline: boolean;
 }
 
@@ -76,6 +81,7 @@ interface OutlineItem {
   readonly level: number;
   readonly text: string;
   readonly pos: number;
+  readonly blockId: string | null;
 }
 
 /** A citation's current idea title, or the title it was cited with. */
@@ -97,7 +103,8 @@ function readOutline(editor: Editor): OutlineItem[] {
               : '',
         )
         .trim();
-      items.push({ level: node.attrs.level as number, text: text || 'Untitled section', pos });
+      const blockId = typeof node.attrs.id === 'string' ? node.attrs.id : null;
+      items.push({ level: node.attrs.level as number, text: text || 'Untitled section', pos, blockId });
       return false;
     }
     return node.type.name === 'doc';
@@ -500,10 +507,74 @@ function SelectionBubble({
 /* Outline                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function Outline({ editor }: { readonly editor: Editor }): JSX.Element {
+function Outline({
+  editor,
+  structure,
+  onInsertMissingSection,
+}: {
+  readonly editor: Editor;
+  readonly structure: DocumentStructure;
+  readonly onInsertMissingSection?: (section: DocumentSection) => void;
+}): JSX.Element {
   const items = useEditorState({ editor, selector: ({ editor: e }) => readOutline(e), equalityFn: sameOutline });
+  const docJson = useEditorState({ editor, selector: ({ editor: e }) => e.getJSON() });
+
+  const sectionWords = useMemo(
+    () => (structure.kind === 'academic' ? sectionWordCounts(docJson, structure.sections) : {}),
+    [docJson, structure.kind, structure.sections],
+  );
+
+  const jumpToPos = (pos: number): void => {
+    editor.chain().focus().setTextSelection(pos + 1).run();
+    const dom = editor.view.nodeDOM(pos);
+    if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+
   return (
     <nav className="doc-outline" aria-label="Outline" data-testid="doc-outline">
+      {structure.kind === 'academic' && structure.sections.length > 0 && (
+        <div className="mb-4 pb-3 border-b border-rule" data-testid="doc-academic-structure">
+          <div className="doc-outline-heading">Chapters &amp; Structure</div>
+          <ul className="flex flex-col gap-1">
+            {structure.sections.map((sec) => {
+              const match = sec.headingBlockId ? items.find((i) => i.blockId === sec.headingBlockId) : undefined;
+              const words = sectionWords[sec.id] ?? 0;
+              const label = sec.number ? `${sec.number}: ${sec.title}` : sec.title;
+              return (
+                <li key={sec.id} className="flex flex-col gap-0.5" data-testid={`doc-section-row-${sec.id}`}>
+                  {match ? (
+                    <button
+                      type="button"
+                      onClick={() => jumpToPos(match.pos)}
+                      className="text-left flex items-baseline justify-between gap-1.5 py-1 px-1.5 rounded-[2px] hover:bg-sunken transition-colors"
+                      data-testid={`doc-section-jump-${sec.id}`}
+                    >
+                      <span className="truncate font-serif text-[13px] text-ink-strong">{label}</span>
+                      <span className="font-mono text-[9.5px] text-muted shrink-0">{words}w</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded-[2px] bg-sunken">
+                      <span className="truncate font-serif text-[12.5px] text-muted line-through" title={label}>
+                        {label}
+                      </span>
+                      {onInsertMissingSection && (
+                        <button
+                          type="button"
+                          onClick={() => onInsertMissingSection(sec)}
+                          className="font-mono text-[9px] uppercase tracking-[0.05em] text-accent hover:underline shrink-0 cursor-pointer"
+                          data-testid={`btn-restore-section-${sec.id}`}
+                        >
+                          + Insert
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <div className="doc-outline-heading">Outline</div>
       {items.length === 0 ? (
         <p className="doc-outline-empty">Headings you add show up here.</p>
@@ -511,14 +582,7 @@ function Outline({ editor }: { readonly editor: Editor }): JSX.Element {
         <ul>
           {items.map((item) => (
             <li key={`${item.pos}`} style={{ paddingLeft: `${(item.level - 1) * 12}px` }}>
-              <button
-                type="button"
-                onClick={() => {
-                  editor.chain().focus().setTextSelection(item.pos + 1).run();
-                  const dom = editor.view.nodeDOM(item.pos);
-                  if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start', behavior: 'smooth' });
-                }}
-              >
+              <button type="button" onClick={() => jumpToPos(item.pos)}>
                 {item.text}
               </button>
             </li>
@@ -532,7 +596,9 @@ function Outline({ editor }: { readonly editor: Editor }): JSX.Element {
 function sameOutline(a: OutlineItem[] | null, b: OutlineItem[] | null): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
-  return a.every((x, i) => x.level === b[i]!.level && x.text === b[i]!.text && x.pos === b[i]!.pos);
+  return a.every(
+    (x, i) => x.level === b[i]!.level && x.text === b[i]!.text && x.pos === b[i]!.pos && x.blockId === b[i]!.blockId,
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -542,7 +608,10 @@ function sameOutline(a: OutlineItem[] | null, b: OutlineItem[] | null): boolean 
 export default function DocumentEditor({
   documentId,
   initialContent,
+  structure = emptyDocumentStructure(),
   onChange,
+  onChangeStructure: _onChangeStructure,
+  onReplaceDocument,
   showOutline,
 }: DocumentEditorProps): JSX.Element {
   const services = useDocumentEditorServices();
@@ -609,13 +678,50 @@ export default function DocumentEditor({
     return () => setActiveEditor(null);
   }, [editor, documentId]);
 
+  const handleInsertMissingSection = useCallback(
+    (section: DocumentSection) => {
+      if (!editor) return;
+      const currentJson = editor.getJSON();
+      const { headingBlockId, blocks } = buildSectionBlocks(section);
+      const existingBlocks: JSONContent[] = [...(currentJson.content ?? [])];
+      // Insert in canonical section order before the next present section heading.
+      const secIdx = structure.sections.findIndex((s) => s.id === section.id);
+      let insertBeforeBlockId: string | null = null;
+      for (let i = secIdx + 1; i < structure.sections.length; i++) {
+        const candidateId = structure.sections[i]?.headingBlockId;
+        if (candidateId && existingBlocks.some((b) => b.attrs?.id === candidateId)) {
+          insertBeforeBlockId = candidateId;
+          break;
+        }
+      }
+      const targetPos = insertBeforeBlockId
+        ? existingBlocks.findIndex((b) => b.attrs?.id === insertBeforeBlockId)
+        : existingBlocks.length;
+      existingBlocks.splice(targetPos === -1 ? existingBlocks.length : targetPos, 0, ...blocks);
+      const nextContent: JSONContent = { type: 'doc', content: existingBlocks };
+      const nextStructure: DocumentStructure = {
+        ...structure,
+        sections: structure.sections.map((s) => (s.id === section.id ? { ...s, headingBlockId } : s)),
+      };
+      if (onReplaceDocument) {
+        onReplaceDocument(nextContent, nextStructure);
+      } else {
+        editor.commands.setContent(nextContent);
+        onChangeRef.current(nextContent);
+      }
+    },
+    [editor, onReplaceDocument, structure],
+  );
+
   if (!editor) return <div className="doc-loading">Opening…</div>;
 
   return (
     <div className={`doc-editor ${showOutline ? 'has-outline' : ''}`}>
       <Toolbar editor={editor} onPickImage={pickImage} />
       <div className="doc-editor-body">
-        {showOutline && <Outline editor={editor} />}
+        {showOutline && (
+          <Outline editor={editor} structure={structure} onInsertMissingSection={handleInsertMissingSection} />
+        )}
         <div className="doc-page">
           <EditorContent editor={editor} />
         </div>

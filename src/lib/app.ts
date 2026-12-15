@@ -326,6 +326,14 @@ export async function createApp({
     }
   });
 
+  app.get('/api/projects/:pid/document-regions', async (req, res) => {
+    try {
+      return res.json(await documents.projectRegions(res.locals.userId, req.params.pid));
+    } catch (error) {
+      return sendDocumentError(res, error, 'Failed to fetch document regions');
+    }
+  });
+
   app.post('/api/projects/:pid/assets', imageBody, async (req, res) => {
     try {
       const bytes = req.body instanceof Uint8Array ? req.body : new Uint8Array(0);

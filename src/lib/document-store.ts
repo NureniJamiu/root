@@ -26,6 +26,14 @@ import {
   extractLinks,
   isAllowedHref,
 } from '../editor/schema';
+import {
+  DOCUMENT_SCHEMA_VERSION,
+  documentStructureSchema,
+  emptyDocumentStructure,
+  migrateDocumentStructure,
+  reconcileStructureWithContent,
+} from '../editor/structure';
+import type { DocumentStructure } from '../editor/structure';
 import { blobKeys } from './blob-store';
 import type { BlobStore } from './blob-store';
 import { bytesOf, stmt } from './sql';
@@ -52,12 +60,24 @@ export interface DocumentSummary {
   title: string;
   wordCount: number;
   revision: number;
+  schemaVersion?: number;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface DocumentDetail extends DocumentSummary {
   content: JSONContent;
+  structure: DocumentStructure;
+}
+
+/** Indexed region record linking a canvas node to an anchored section in a document. */
+export interface ProjectDocumentRegionRow {
+  documentId: string;
+  regionId: string;
+  nodeId: string;
+  headingBlockId: string | null;
+  nodeFingerprint: string;
+  ownership: 'generated' | 'researcher-owned';
 }
 
 /** idea id → ids of the documents that mention or embed it. */
@@ -131,11 +151,14 @@ const createInputSchema = z.object({
   id: z.string().uuid().optional(),
   title: z.string().max(DOCUMENT_TITLE_MAX).optional(),
   content: z.unknown().optional(),
+  structure: documentStructureSchema.optional(),
 });
 
 const updateInputSchema = z.object({
   title: z.string().max(DOCUMENT_TITLE_MAX).optional(),
   content: z.unknown().optional(),
+  structure: documentStructureSchema.optional(),
+  schemaVersion: z.number().int().positive().optional(),
   baseRevision: z.number().int().positive(),
 });
 
@@ -155,11 +178,13 @@ function parseInput<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output
 /* -------------------------------------------------------------------------- */
 
 interface DocumentRow extends DocumentSummary {
+  schemaVersion: number;
   content: string;
+  structure: string | null;
 }
 
-const SUMMARY_COLUMNS = 'id, projectId, title, wordCount, revision, createdAt, updatedAt';
-const SELECT_ROW = `SELECT ${SUMMARY_COLUMNS}, content FROM document WHERE id = ? AND projectId = ? AND userId = ?`;
+const SUMMARY_COLUMNS = 'id, projectId, title, wordCount, revision, schemaVersion, createdAt, updatedAt';
+const SELECT_ROW = `SELECT ${SUMMARY_COLUMNS}, content, (SELECT structure FROM document_structure WHERE documentId = document.id) AS structure FROM document WHERE id = ? AND projectId = ? AND userId = ?`;
 
 /**
  * Documents for `sql`. With `blobs`, uploaded images go to blob storage (R2
@@ -203,6 +228,62 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
     ];
   }
 
+  function regionWrites(
+    documentId: string,
+    projectId: string,
+    userId: string,
+    structure: DocumentStructure,
+    now: string,
+    when: { sql: string; params: SqlValue[] } = { sql: '1', params: [] },
+  ): SqlStatement[] {
+    const regionRows: Array<{
+      regionId: string;
+      nodeId: string;
+      headingBlockId: string | null;
+      nodeFingerprint: string;
+      ownership: string;
+    }> = [];
+    for (const reg of structure.regions) {
+      for (const nodeId of reg.sourceNodeIds) {
+        const snap = reg.nodeSnapshots[nodeId];
+        regionRows.push({
+          regionId: reg.id,
+          nodeId,
+          headingBlockId: reg.headingBlockId || null,
+          nodeFingerprint: snap?.fingerprint ?? 'unknown',
+          ownership: reg.ownership,
+        });
+      }
+    }
+    return [
+      stmt(
+        `INSERT OR REPLACE INTO document_structure (documentId, projectId, userId, structure, updatedAt)
+         SELECT ?, ?, ?, ?, ? WHERE ${when.sql}`,
+        documentId,
+        projectId,
+        userId,
+        JSON.stringify(structure),
+        now,
+        ...when.params,
+      ),
+      stmt(`DELETE FROM document_region WHERE documentId = ? AND ${when.sql}`, documentId, ...when.params),
+      ...regionRows.map((r) =>
+        stmt(
+          `INSERT OR REPLACE INTO document_region (documentId, projectId, regionId, nodeId, headingBlockId, nodeFingerprint, ownership)
+           SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${when.sql}`,
+          documentId,
+          projectId,
+          r.regionId,
+          r.nodeId,
+          r.headingBlockId,
+          r.nodeFingerprint,
+          r.ownership,
+          ...when.params,
+        ),
+      ),
+    ];
+  }
+
   function toDetail(row: DocumentRow): DocumentDetail {
     let content: JSONContent;
     try {
@@ -210,8 +291,9 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
     } catch {
       content = emptyDocument();
     }
-    const { content: _raw, ...summary } = row;
-    return { ...summary, content };
+    const structure = migrateDocumentStructure(row.structure);
+    const { content: _raw, structure: _rawStruct, ...summary } = row;
+    return { ...summary, schemaVersion: DOCUMENT_SCHEMA_VERSION, content, structure };
   }
 
   return {
@@ -238,25 +320,39 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         throw new DocumentError(409, 'conflict', 'a document with this id already exists');
       }
       const content = checkContent(body.content ?? emptyDocument(), projectId);
+      const structure = reconcileStructureWithContent(content, body.structure ?? emptyDocumentStructure());
       const title = body.title?.trim() || 'Untitled document';
       const now = new Date().toISOString();
       const wordCount = countWords(content);
       await sql.batch([
         stmt(
-          `INSERT INTO document (id, projectId, userId, title, content, revision, wordCount, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+          `INSERT INTO document (id, projectId, userId, title, content, schemaVersion, revision, wordCount, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
           id,
           projectId,
           userId,
           title,
           JSON.stringify(content),
+          DOCUMENT_SCHEMA_VERSION,
           wordCount,
           now,
           now,
         ),
         ...linkWrites(id, projectId, content),
+        ...regionWrites(id, projectId, userId, structure, now),
       ]);
-      return { id, projectId, title, wordCount, revision: 1, createdAt: now, updatedAt: now, content };
+      return {
+        id,
+        projectId,
+        title,
+        wordCount,
+        revision: 1,
+        schemaVersion: DOCUMENT_SCHEMA_VERSION,
+        createdAt: now,
+        updatedAt: now,
+        content,
+        structure,
+      };
     },
 
     /**
@@ -275,22 +371,48 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
 
       const row = await sql.first<DocumentRow>(SELECT_ROW, id, projectId, userId);
       if (!row) throw new DocumentError(404, 'not-found', 'Document not found');
+      // Downgrade guard: reject explicitly downgraded saves from a stale v1 client once upgraded to v2.
+      if (row.schemaVersion >= DOCUMENT_SCHEMA_VERSION && body.schemaVersion !== undefined && body.schemaVersion < DOCUMENT_SCHEMA_VERSION) {
+        throw new DocumentError(
+          409,
+          'conflict',
+          'This document uses a newer format. Reload to continue.',
+          toDetail(row),
+        );
+      }
       if (row.revision !== body.baseRevision) return conflict();
 
       // Strictly later than the version read, so this save's (revision, updatedAt) is its own.
       const now = new Date(Math.max(Date.now(), Date.parse(row.updatedAt) + 1)).toISOString();
       const title = body.title === undefined ? row.title : body.title.trim() || 'Untitled document';
+      const nextContent =
+        content !== undefined
+          ? content
+          : (() => {
+              try {
+                return JSON.parse(row.content) as JSONContent;
+              } catch {
+                return emptyDocument();
+              }
+            })();
+      const baseStructure = body.structure ?? migrateDocumentStructure(row.structure);
+      const nextStructure = reconcileStructureWithContent(nextContent, baseStructure);
       const serialized = content === undefined ? row.content : JSON.stringify(content);
       const wordCount = content === undefined ? row.wordCount : countWords(content);
       const revision = row.revision + 1;
-      // The update only applies if nobody saved since we read; the links only
+      const storedGuard = {
+        sql: 'EXISTS (SELECT 1 FROM document WHERE id = ? AND revision = ? AND updatedAt = ?)',
+        params: [id, revision, now] as SqlValue[],
+      };
+      // The update only applies if nobody saved since we read; the links and regions only
       // if this very save (this revision and timestamp) is the one stored.
       const results = await sql.batch([
         stmt(
-          `UPDATE document SET title = ?, content = ?, revision = ?, wordCount = ?, updatedAt = ?
+          `UPDATE document SET title = ?, content = ?, schemaVersion = ?, revision = ?, wordCount = ?, updatedAt = ?
            WHERE id = ? AND projectId = ? AND userId = ? AND revision = ?`,
           title,
           serialized,
+          DOCUMENT_SCHEMA_VERSION,
           revision,
           wordCount,
           now,
@@ -299,15 +421,22 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
           userId,
           row.revision,
         ),
-        ...(content === undefined
+        ...(content === undefined ? [] : linkWrites(id, projectId, content, storedGuard)),
+        ...(content === undefined && body.structure === undefined
           ? []
-          : linkWrites(id, projectId, content, {
-              sql: 'EXISTS (SELECT 1 FROM document WHERE id = ? AND revision = ? AND updatedAt = ?)',
-              params: [id, revision, now],
-            })),
+          : regionWrites(id, projectId, userId, nextStructure, now, storedGuard)),
       ]);
       if (results[0]!.changes === 0) return conflict();
-      return { id, projectId, title, wordCount, revision, createdAt: row.createdAt, updatedAt: now };
+      return {
+        id,
+        projectId,
+        title,
+        wordCount,
+        revision,
+        schemaVersion: DOCUMENT_SCHEMA_VERSION,
+        createdAt: row.createdAt,
+        updatedAt: now,
+      };
     },
 
     async remove(userId: string, projectId: string, id: string): Promise<boolean> {
@@ -315,9 +444,11 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
       const owned = 'EXISTS (SELECT 1 FROM document WHERE id = ? AND projectId = ? AND userId = ?)';
       const results = await sql.batch([
         stmt(`DELETE FROM document_link WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
+        stmt(`DELETE FROM document_region WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
+        stmt(`DELETE FROM document_structure WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
         stmt('DELETE FROM document WHERE id = ? AND projectId = ? AND userId = ?', id, projectId, userId),
       ]);
-      return results[1]!.changes > 0;
+      return results[3]!.changes > 0;
     },
 
     /**
@@ -328,6 +459,9 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
     removeProjectStatements(projectId: string): SqlStatement[] {
       return [
         stmt('DELETE FROM document_link WHERE projectId = ?', projectId),
+        stmt('DELETE FROM document_region WHERE projectId = ?', projectId),
+        stmt('DELETE FROM document_structure WHERE projectId = ?', projectId),
+        stmt('DELETE FROM formatting_profile WHERE projectId = ?', projectId),
         stmt('DELETE FROM document WHERE projectId = ?', projectId),
         stmt('DELETE FROM project_asset WHERE projectId = ?', projectId),
       ];
@@ -353,6 +487,19 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         if (!list.includes(documentId)) list.push(documentId);
       }
       return out;
+    },
+
+    /** Return all indexed anchored regions across a project's documents. */
+    async projectRegions(userId: string, projectId: string): Promise<ProjectDocumentRegionRow[]> {
+      await requireProject(userId, projectId);
+      return sql.all<ProjectDocumentRegionRow>(
+        `SELECT r.documentId, r.regionId, r.nodeId, r.headingBlockId, r.nodeFingerprint, r.ownership
+         FROM document_region r
+         JOIN document d ON d.id = r.documentId
+         WHERE r.projectId = ? AND d.userId = ?`,
+        projectId,
+        userId,
+      );
     },
 
     async putAsset(

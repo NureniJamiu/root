@@ -12,6 +12,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
 import { emitSaveError } from '../persistence';
 import type { CitationMode, ExportFormat } from '../editor/export';
+import type { DocumentStructure } from '../editor/structure';
 import { DOCUMENT_TEMPLATES } from '../editor/templates';
 import type { DocumentSummary } from '../lib/documents-api';
 import type { SaveStatus } from '../lib/save-queue';
@@ -342,7 +343,10 @@ export function DocumentPane({
               key={`${active.id}:${active.version}`}
               documentId={active.id}
               initialContent={active.content}
+              structure={active.structure}
               onChange={docs.changeContent}
+              onChangeStructure={docs.changeStructure}
+              onReplaceDocument={docs.replaceContentAndStructure}
               showOutline={showOutline}
             />
           </Suspense>
@@ -351,7 +355,13 @@ export function DocumentPane({
             documents={docs.documents}
             isOpening={docs.isOpening}
             onOpen={(id) => void docs.open(id)}
-            onCreate={(title, content) => void docs.create({ ...(title ? { title } : {}), content })}
+            onCreate={(title, content, structure) =>
+              void docs.create({
+                ...(title ? { title } : {}),
+                content,
+                ...(structure ? { structure } : {}),
+              })
+            }
             selectedIdeaTitle={selectedIdeaTitle}
             onDraftFromSelected={onDraftFromSelected}
             onDraftWithAiFromSelected={onDraftWithAiFromSelected}
@@ -376,7 +386,11 @@ function StartPage({
   readonly documents: readonly DocumentSummary[];
   readonly isOpening: boolean;
   readonly onOpen: (id: string) => void;
-  readonly onCreate: (title: string | null, content: ReturnType<(typeof DOCUMENT_TEMPLATES)[number]['content']>) => void;
+  readonly onCreate: (
+    title: string | null,
+    content: ReturnType<(typeof DOCUMENT_TEMPLATES)[number]['content']>,
+    structure?: DocumentStructure,
+  ) => void;
   readonly selectedIdeaTitle: string | null;
   readonly onDraftFromSelected: () => void;
   readonly onDraftWithAiFromSelected: (() => void) | undefined;
@@ -431,11 +445,21 @@ function StartPage({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => onCreate(t.id === 'blank' ? null : t.name, t.content())}
+                onClick={() => {
+                  const built = t.build();
+                  onCreate(t.id === 'blank' ? null : t.name, built.content, built.structure);
+                }}
                 className="text-left p-3 rounded-[2px] border border-rule-2 bg-panel hover:border-ink transition-colors cursor-pointer"
                 data-testid={`doc-template-${t.id}`}
               >
-                <span className="block font-serif text-[16px] text-ink-strong">{t.name}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block font-serif text-[16px] text-ink-strong">{t.name}</span>
+                  {t.academic && (
+                    <span className="font-mono text-[9px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[2px] bg-sunken text-accent shrink-0">
+                      Structured
+                    </span>
+                  )}
+                </div>
                 <span className="block mt-0.5 font-serif text-[13px] leading-[18px] text-ink-3">{t.description}</span>
               </button>
             ))}

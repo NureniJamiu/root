@@ -58,6 +58,22 @@ describe('D1 migrations', () => {
     for (const name of expected) expect(present, `missing ${name}`).toContain(name);
   });
 
+  it('includes the Document Studio tables and indexes', () => {
+    const local = new Database(':memory:');
+    ensureSchema(local);
+    const present = names(local);
+    for (const name of [
+      'document_structure',
+      'document_region',
+      'formatting_profile',
+      'idx_document_structure_project',
+      'idx_document_region_project',
+      'idx_formatting_profile_project',
+    ]) {
+      expect(present, `missing ${name}`).toContain(name);
+    }
+  });
+
   it('every top-level Library table carries a userId column', () => {
     const local = new Database(':memory:');
     ensureSchema(local);
