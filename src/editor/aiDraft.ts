@@ -15,11 +15,11 @@ import type { Canvas, Node, UUID } from '../data';
 import { now } from '../data/time';
 import { parseSourceMarker } from '../lib/ai/citations';
 import type { DraftOutput } from '../lib/ai/contracts';
+import { formatLibraryChipLabel } from '../lib/citation';
 import type { PublicationMetadataInput } from '../lib/citation';
 
 import { notesToBlocks } from './draftFromBranch';
 import { IDEA_REF, SOURCE_REF } from './links';
-import { formatLibraryChipLabel } from './nodeViews';
 import { computeRegionProseHash, emptyDocumentStructure } from './structure';
 import type { AnchoredRegion, DocumentStructure } from './structure';
 

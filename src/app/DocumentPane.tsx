@@ -10,12 +10,19 @@
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
-import { emitSaveError } from '../persistence';
+import { useCanvasStore } from '../data';
+import { ChapterGeneratorDrawer } from '../editor/ChapterGeneratorDrawer';
+import { placeChapterInDocument } from '../editor/chapterInsertion';
+import type { ChapterBuildPayload } from '../editor/chapterInsertion';
 import type { CitationMode, ExportFormat } from '../editor/export';
+import { applyRegionDiffPreview } from '../editor/reverseSync';
+import type { RegionDiffPreview } from '../editor/reverseSync';
+import { SectionDiffModal } from '../editor/SectionSyncPanel';
 import type { DocumentStructure } from '../editor/structure';
 import { DOCUMENT_TEMPLATES } from '../editor/templates';
 import type { DocumentSummary } from '../lib/documents-api';
 import type { SaveStatus } from '../lib/save-queue';
+import { emitSaveError } from '../persistence';
 
 import type { UseDocuments } from './useDocuments';
 
@@ -184,6 +191,7 @@ function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
 }
 
 export interface DocumentPaneProps {
+  readonly projectId?: string | null;
   readonly docs: UseDocuments;
   /** Title of the selected idea, when one is selected (offers "Draft from"). */
   readonly selectedIdeaTitle: string | null;
@@ -199,6 +207,7 @@ export interface DocumentPaneProps {
 }
 
 export function DocumentPane({
+  projectId,
   docs,
   selectedIdeaTitle,
   onDraftFromSelected,
@@ -211,7 +220,35 @@ export function DocumentPane({
 }: DocumentPaneProps): JSX.Element {
   const { active, conflict } = docs;
   const [showOutline, setShowOutline] = useState(readOutlinePref);
+  const [showChapters, setShowChapters] = useState(false);
+  const [chapterDiff, setChapterDiff] = useState<{
+    readonly preview: RegionDiffPreview;
+    readonly pendingStructure: DocumentStructure;
+  } | null>(null);
   const [titleDraft, setTitleDraft] = useState(active?.title ?? '');
+
+  const handleApplyChapter = (payload: ChapterBuildPayload): void => {
+    const current = docs.current();
+    if (!current) return;
+    const canvas = useCanvasStore.getState().canvas;
+    const outcome = placeChapterInDocument(canvas, current.content, current.structure, payload);
+    if (outcome.kind === 'applied') {
+      docs.replaceContentAndStructure(outcome.content, outcome.structure);
+      setShowChapters(false);
+    } else {
+      setChapterDiff({ preview: outcome.preview, pendingStructure: outcome.pendingStructure });
+    }
+  };
+
+  const handleAcceptChapterDiff = (): void => {
+    const current = docs.current();
+    if (!current || !chapterDiff) return;
+    const canvas = useCanvasStore.getState().canvas;
+    const applied = applyRegionDiffPreview(canvas, current.content, chapterDiff.pendingStructure, chapterDiff.preview);
+    docs.replaceContentAndStructure(applied.content, applied.structure);
+    setChapterDiff(null);
+    setShowChapters(false);
+  };
 
   useEffect(() => {
     setTitleDraft(active?.title ?? '');
@@ -284,6 +321,18 @@ export function DocumentPane({
             </span>
             <button
               type="button"
+              onClick={() => setShowChapters((v) => !v)}
+              aria-pressed={showChapters}
+              className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+                showChapters ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
+              }`}
+              title="Generate or update chapters from your research graph"
+              data-testid="btn-doc-chapters"
+            >
+              Chapters
+            </button>
+            <button
+              type="button"
               onClick={toggleOutline}
               aria-pressed={showOutline}
               className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
@@ -341,6 +390,22 @@ export function DocumentPane({
             Keep mine
           </button>
         </div>
+      )}
+
+      {active && showChapters && projectId && (
+        <ChapterGeneratorDrawer
+          projectId={projectId}
+          onClose={() => setShowChapters(false)}
+          onApplyChapter={handleApplyChapter}
+        />
+      )}
+
+      {chapterDiff && (
+        <SectionDiffModal
+          preview={chapterDiff.preview}
+          onAccept={handleAcceptChapterDiff}
+          onCancel={() => setChapterDiff(null)}
+        />
       )}
 
       <div className="flex-1 min-h-0">

@@ -25,11 +25,14 @@ import type { AccessInput } from './access';
 import { monthWindow } from './ai-store';
 import type { AiStore, RateLimiter } from './ai-store';
 import { createCitationRewriter } from './citations';
+import { assembleChapterContext } from './chapter-context';
+import type { ChapterLibraryEntry } from './chapter-context';
 import {
   askRequestSchema,
   captureRequestSchema,
   describeRequestSchema,
   discoverRequestSchema,
+  draftChapterRequestSchema,
   draftRequestSchema,
   expandRequestSchema,
   extractRequestSchema,
@@ -66,6 +69,7 @@ import {
   discoverFramingCards,
   discoverLiterature,
   draftDocument,
+  draftProjectChapter,
   extractEvidence,
   observeProject,
   pingModel,
@@ -620,6 +624,85 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         draftDocument(model, body, signal),
       );
       res.json({ draft: result.output, ...(await meta(p)) });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  router.post('/draft-chapter', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(draftChapterRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+
+      const plan = await planOf(userId);
+      if (!PLAN_DEFINITIONS[plan].features.includes('ai.draft')) {
+        throw new AiHttpError(403, 'upgrade', 'Your plan does not include AI chapter drafting.', 'ai.draft');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      const libraryEntries: ChapterLibraryEntry[] = [];
+      let passages: ObservePassage[] = [];
+
+      if (opts.library) {
+        const inclusions = await opts.library.listInclusions(userId, body.projectId);
+        const acceptedInclusions = inclusions.filter((inc) => inc.status === 'accepted');
+        for (const inc of acceptedInclusions.slice(0, 30)) {
+          const entry = await opts.library.get(userId, inc.entryId);
+          if (!entry) continue;
+          const metaObj = entry.metadata as Record<string, unknown>;
+          const title = typeof metaObj.title === 'string' && metaObj.title.trim() ? metaObj.title.trim() : 'Untitled source';
+          const authors = Array.isArray(metaObj.authors)
+            ? metaObj.authors.filter((a): a is string => typeof a === 'string' && a.trim() !== '')
+            : [];
+          const year =
+            typeof metaObj.year === 'number' || typeof metaObj.year === 'string' ? metaObj.year : null;
+          const container = typeof metaObj.container === 'string' ? metaObj.container : undefined;
+          libraryEntries.push({
+            id: entry.id,
+            title,
+            ...(authors.length > 0 ? { authors } : {}),
+            year,
+            ...(container ? { container } : {}),
+          });
+        }
+        const loaded = await loadAcceptedEvidenceContext(
+          userId,
+          body.projectId,
+          24,
+          body.slot === 'results-discussion',
+        );
+        passages = [...loaded.passages];
+      }
+
+      const chapterCtx = assembleChapterContext({
+        slot: body.slot,
+        canvas: content.canvas,
+        libraryEntries,
+        passages,
+        ...(body.reviewStyle ? { reviewStyle: body.reviewStyle } : {}),
+        ...(body.guidance ? { guidance: body.guidance } : {}),
+      });
+
+      if (chapterCtx.emptyReason && !chapterCtx.empiricalFindingsPending) {
+        throw new AiInputError(chapterCtx.emptyReason);
+      }
+
+      const { p, result } = await runFeature(req, res, 'ai.draft', 'smart', timeouts.draft, (model, signal) =>
+        draftProjectChapter(model, chapterCtx, signal),
+      );
+
+      res.json({
+        projectId: body.projectId,
+        slot: body.slot,
+        chapter: result.output,
+        includedNodeIds: chapterCtx.includedNodeIds,
+        includedLibraryEntryIds: chapterCtx.includedLibraryEntryIds,
+        activeWarnings: chapterCtx.activeWarnings,
+        systematicScreeningMissing: chapterCtx.systematicScreeningMissing,
+        empiricalFindingsPending: chapterCtx.empiricalFindingsPending,
+        ...(await meta(p)),
+      });
     } catch (error) {
       fail(res, error);
     }

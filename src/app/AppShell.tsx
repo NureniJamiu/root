@@ -1241,6 +1241,7 @@ export function AppShell(): JSX.Element {
                   style={showCanvas ? { width: docWidth, maxWidth: `calc(100% - ${CANVAS_MIN_WIDTH}px)` } : undefined}
                 >
                   <DocumentPane
+                    projectId={activeProjectId}
                     docs={docs}
                     selectedIdeaTitle={selectedIdea ? selectedIdea.title : null}
                     onDraftFromSelected={() => selectedIdea && handleDraftFromBranch(selectedIdea.id)}

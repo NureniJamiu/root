@@ -23,12 +23,15 @@ import { ANCHORED_DIMENSION_IDS, DIMENSION_REASON_MAX } from '../evidence-record
 import type { DimensionId } from '../evidence-record';
 import type { RegistryRecord, ScholarlyRegistry } from '../scholarly-registry';
 import { resolveRefs } from './citations';
+import { CHAPTER_SLOT_META } from './chapter-context';
+import type { AssembledChapterContext } from './chapter-context';
 import { describeBranch, describeExpandContext, describeOverview, describeSelection } from './context';
 import {
   DISCOVER_REASON_MAX,
   DISCOVER_WORKS_MAX,
   describeOutputSchema,
   discoverOutputSchema,
+  draftChapterOutputSchema,
   draftOutputSchema,
   extractOutputSchema,
   ideaSuggestionsSchemaFor,
@@ -43,6 +46,7 @@ import {
 import type {
   AskRequest,
   CaptureRequest,
+  DraftChapterOutput,
   DescribeRequest,
   ExtractOutput,
   ImageDescription,
@@ -408,6 +412,52 @@ Write in the same language as the outline.`,
   });
   return {
     output: { title: result.output.title.trim().slice(0, 200), intro: result.output.intro.trim(), sections },
+    usage: toUsage(result.usage),
+  };
+}
+
+/**
+ * Draft an academic chapter from an `AssembledChapterContext` grounded in the
+ * project's semantic research graph and accepted Evidence Library entries.
+ */
+export async function draftProjectChapter(
+  model: LanguageModel,
+  ctx: AssembledChapterContext,
+  signal?: AbortSignal,
+): Promise<AiCallResult<DraftChapterOutput>> {
+  if (ctx.emptyReason && !ctx.empiricalFindingsPending) {
+    throw new AiInputError(ctx.emptyReason);
+  }
+  const slotMeta = CHAPTER_SLOT_META[ctx.slot];
+  const result = await generateText({
+    model,
+    output: Output.object({ schema: draftChapterOutputSchema }),
+    system: `You render a verified research graph and Evidence Library into academic prose for "${slotMeta.label}".
+Rules (non-negotiable):
+1. Ground every statement in the VERIFIED CANVAS OBJECTS, TYPED RELATIONSHIPS, ACCEPTED EVIDENCE LIBRARY SOURCES, and VERIFIED ANCHORED EVIDENCE PASSAGES below.
+2. Cite canvas objects inline right after the words relying on them as [[<id>]]. Cite library entries and anchored passages using the exact marker=[[entry:...]] or marker=[[anchor:...]] strings given in the context. Never invent an id, author, year, DOI, quote, statistic, sample size, or screening count.
+3. Never suppress limitations: incorporate every item in STUDY & LITERATURE LIMITATIONS and acknowledge ACTIVE DETERMINISTIC STRUCTURAL GAPS honestly rather than papering over missing evidence.
+4. Return:
+   - heading: "${slotMeta.defaultHeading}" (or an appropriate scholarly chapter title).
+   - subsections: 1 to 5 coherent academic subsections, each with a concise title and plain Markdown paragraphs (no top-level # headings).`,
+    prompt: ctx.promptText,
+    maxRetries: 1,
+    reasoning: DRAFT_REASONING,
+    ...(signal ? { abortSignal: signal } : {}),
+  });
+
+  const subsections = result.output.subsections
+    .map((s) => ({ title: s.title.trim().slice(0, 200), prose: s.prose.trim() }))
+    .filter((s) => s.title.length > 0 && s.prose.length > 0);
+  if (subsections.length === 0) {
+    throw new AiInputError('The model returned an empty chapter.');
+  }
+
+  return {
+    output: {
+      heading: result.output.heading.trim().slice(0, 200) || slotMeta.defaultHeading,
+      subsections,
+    },
     usage: toUsage(result.usage),
   };
 }

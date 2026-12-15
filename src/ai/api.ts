@@ -13,6 +13,8 @@ import type {
   CaptureRequest,
   DescribeRequest,
   DescribeResponse,
+  DraftChapterRequest,
+  DraftChapterResponse,
   DraftRequest,
   DraftResponse,
   ExpandRequest,
@@ -160,6 +162,8 @@ export const aiApi = {
     json<SuggestionsResponse>('/expand', { method: 'POST', body: req, ...(signal ? { signal } : {}) }),
   draft: (req: DraftRequest, signal?: AbortSignal) =>
     json<DraftResponse>('/draft', { method: 'POST', body: req, ...(signal ? { signal } : {}) }),
+  draftChapter: (req: DraftChapterRequest, signal?: AbortSignal) =>
+    json<DraftChapterResponse>('/draft-chapter', { method: 'POST', body: req, ...(signal ? { signal } : {}) }),
   capture: (req: CaptureRequest, signal?: AbortSignal) =>
     json<SuggestionsResponse>('/capture', { method: 'POST', body: req, ...(signal ? { signal } : {}) }),
   tidy: (req: TidyRequest, signal?: AbortSignal) =>

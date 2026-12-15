@@ -665,3 +665,32 @@ export function referenceSourceFromMetadata(meta: PublicationMetadataInput): Ref
     ...(pages ? { pages } : {}),
   };
 }
+
+/** Succinct author-year or title chip label for an Evidence Library publication. */
+export function formatLibraryChipLabel(meta: PublicationMetadataInput | undefined, fallback: string): string {
+  if (!meta) return fallback || 'Source';
+  const rawAuthors = Array.isArray(meta.authors)
+    ? meta.authors.filter((a): a is string => typeof a === 'string' && a.trim() !== '')
+    : [];
+  const year =
+    typeof meta.year === 'number'
+      ? String(meta.year)
+      : typeof meta.year === 'string' && /^\d{4}/.test(meta.year.trim())
+        ? meta.year.trim().slice(0, 4)
+        : typeof meta.date === 'string' && /^\d{4}/.test(meta.date.trim())
+          ? meta.date.trim().slice(0, 4)
+          : '';
+  if (rawAuthors.length > 0) {
+    const first = parseName(rawAuthors[0]!).family;
+    const who =
+      rawAuthors.length === 1
+        ? first
+        : rawAuthors.length === 2
+          ? `${first} & ${parseName(rawAuthors[1]!).family}`
+          : `${first} et al.`;
+    return year ? `${who} (${year})` : who;
+  }
+  const title = typeof meta.title === 'string' ? meta.title.trim() : '';
+  if (title) return year ? `${title} (${year})` : title;
+  return fallback || 'Source';
+}
