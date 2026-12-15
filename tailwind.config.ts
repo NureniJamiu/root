@@ -54,6 +54,7 @@ const config: Config = {
       conclusion: { DEFAULT: tok('conclusion'), fill: tok('conclusion-fill') },
       framing: tok('framing'),
       evidence: tok('evidence'),
+      methodology: tok('methodology'),
       accent: { DEFAULT: tok('accent'), strong: tok('accent-strong'), deep: tok('accent-deep') },
       'on-accent': tok('on-accent'),
       danger: {
@@ -101,6 +102,7 @@ const config: Config = {
         conclusion: tok('conclusion'),
         framing: tok('framing'),
         evidence: tok('evidence'),
+        methodology: tok('methodology'),
       },
       primary: {
         DEFAULT: tok('accent-strong'),

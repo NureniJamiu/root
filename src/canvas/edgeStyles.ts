@@ -41,6 +41,17 @@ export const EDGE_COLOR_BY_RELATION: Readonly<Record<Exclude<RelationId, 'relate
   'notes-limitation': 'rgb(var(--question))',
   'derived-from': 'rgb(var(--finding))',
   'extracted-from': 'rgb(var(--finding))',
+  'uses-design': 'rgb(var(--methodology))',
+  samples: 'rgb(var(--methodology))',
+  'uses-sample': 'rgb(var(--methodology))',
+  'collects-with': 'rgb(var(--methodology))',
+  'contains-item': 'rgb(var(--methodology))',
+  measures: 'rgb(var(--methodology))',
+  'analyzes-with': 'rgb(var(--methodology))',
+  safeguards: 'rgb(var(--methodology))',
+  assigns: 'rgb(var(--methodology))',
+  'applies-treatment': 'rgb(var(--methodology))',
+  precedes: 'rgb(var(--methodology))',
 });
 
 /** Stroke of a connector whose relation does not fit its two cards (the warning colour). */

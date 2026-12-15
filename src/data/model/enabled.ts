@@ -28,6 +28,19 @@ export const ENABLED_NODE_TYPE_IDS = [
   'source',
   'theme',
   'interpretation',
+  'approach',
+  'design',
+  'population',
+  'sample',
+  'instrument',
+  'instrument-item',
+  'procedure',
+  'analysis-technique',
+  'validity-check',
+  'ethics',
+  'treatment',
+  'randomization',
+  'protocol-step',
 ] as const satisfies readonly [NodeTypeId, ...NodeTypeId[]];
 
 /** Relations an edge may carry: the whole validity map, in map order. */

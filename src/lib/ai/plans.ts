@@ -38,6 +38,8 @@ export const FEATURES = [
   'ai.discover',
   /** Watch a project for gaps and suggest themes worth drawing out. */
   'ai.observe',
+  /** Propose a consistency-checked methodology subgraph or explain incompatibilities. */
+  'ai.methodology',
   /** Write speaker notes for a walkthrough. */
   'ai.script',
   /** Caption card images and read the text in them. */
@@ -60,7 +62,7 @@ export interface PlanDefinition {
 export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
   free: {
     label: 'Free',
-    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.extract', 'ai.script', 'ai.describe'],
+    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.extract', 'ai.methodology', 'ai.script', 'ai.describe'],
     monthlyActions: 30,
   },
   pro: {
@@ -73,6 +75,7 @@ export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
       'ai.capture',
       'ai.tidy',
       'ai.extract',
+      'ai.methodology',
       'ai.script',
       'ai.describe',
       'ai.draft',
@@ -112,6 +115,7 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   'ai.extract': 'Extract evidence',
   'ai.discover': 'Discover literature',
   'ai.observe': 'Observations',
+  'ai.methodology': 'Methodology proposal',
   'ai.script': 'Walkthrough script',
   'ai.describe': 'Describe images',
   'models.premium': 'Premium models',

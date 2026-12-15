@@ -25,12 +25,29 @@ export const aiFeatureSchema = z.custom<AiFeature>(
   { message: 'unknown AI feature' },
 );
 
+/** A ruled-out alternative recorded alongside an AI methodology choice (§7b). */
+export const aiRationaleAlternativeSchema = z.object({
+  option: z.string().min(1).max(300),
+  reason: z.string().min(1).max(600),
+});
+
+/** Reasoning recorded on an AI-originated item: why this choice and what was ruled out (§7b). */
+export const aiRationaleSchema = z.object({
+  justification: z.string().min(1).max(1000),
+  ruledOut: z.array(aiRationaleAlternativeSchema).max(6),
+});
+
+export type AiRationaleAlternative = z.infer<typeof aiRationaleAlternativeSchema>;
+export type AiRationale = z.infer<typeof aiRationaleSchema>;
+
 /** What an AI-originated item records about the suggestion it came from. */
 export const aiOriginSchema = z.object({
   feature: aiFeatureSchema,
   /** The model label shown to the person when they accepted. */
   model: z.string().min(1).max(PROVENANCE_MODEL_MAX),
   acceptedAt: z.string().datetime(),
+  /** Optional reasoning (justification + ruled-out alternatives) carried from the proposal. */
+  rationale: aiRationaleSchema.optional(),
 });
 
 /**
@@ -87,14 +104,25 @@ export function unrecordedProvenance(): Provenance {
   return { origin: 'unrecorded', edited: false };
 }
 
+function copyAiOrigin(ai: AiOrigin): AiOrigin {
+  if (!ai.rationale) return { ...ai };
+  return {
+    ...ai,
+    rationale: {
+      justification: ai.rationale.justification,
+      ruledOut: ai.rationale.ruledOut.map((r) => ({ ...r })),
+    },
+  };
+}
+
 export function aiProvenance(ai: AiOrigin): Provenance {
-  return { origin: 'ai', ai: { ...ai }, edited: false };
+  return { origin: 'ai', ai: copyAiOrigin(ai), edited: false };
 }
 
 /** Provenance for an item or card taken from a Library_Entry passage. */
 export function extractedProvenance(anchor: PassageAnchor, extractor: Extractor): Provenance {
   const copied: Extractor =
-    extractor.by === 'ai' ? { by: 'ai', ai: { ...extractor.ai } } : { by: 'researcher' };
+    extractor.by === 'ai' ? { by: 'ai', ai: copyAiOrigin(extractor.ai) } : { by: 'researcher' };
   return { origin: 'extracted', anchor: { ...anchor }, extractor: copied, edited: false };
 }
 

@@ -18,6 +18,10 @@ import type {
   ExpandRequest,
   FeedbackRequest,
   MapRequest,
+  MethodologyExplainRequest,
+  MethodologyExplainResponse,
+  MethodologyRequest,
+  MethodologyResponse,
   ResearchRequest,
   ResearchResponse,
   ReviewResponse,
@@ -174,6 +178,14 @@ export const aiApi = {
   },
   /** Ask each configured model for a one-word reply, to check keys and models work. */
   test: () => json<{ results: AiTestResult[] }>('/test', { method: 'POST', body: {} }),
+
+  /** Propose a consistency-checked candidate methodology subgraph. */
+  methodology: (body: MethodologyRequest, signal?: AbortSignal) =>
+    json<MethodologyResponse>('/methodology', { method: 'POST', body, ...(signal ? { signal } : {}) }),
+
+  /** Explain a deterministic methodology rule flag and suggest valid alternatives. */
+  explainMethodology: (body: MethodologyExplainRequest, signal?: AbortSignal) =>
+    json<MethodologyExplainResponse>('/methodology/explain', { method: 'POST', body, ...(signal ? { signal } : {}) }),
 
   /** Stream rewritten text; `onText` gets everything received so far. Resolves with the full text. */
   rewrite(req: RewriteRequest, onText: (text: string) => void, signal?: AbortSignal): Promise<string> {

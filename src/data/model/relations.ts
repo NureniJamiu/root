@@ -59,6 +59,12 @@ export const RELATIONS = {
       { subject: 'theme', object: 'research-question', default: true },
       { subject: 'source', object: 'objective', default: true },
       { subject: 'source', object: 'research-question', default: true },
+      { subject: 'instrument-item', object: 'objective', default: true },
+      { subject: 'instrument-item', object: 'research-question', default: true },
+      { subject: 'instrument', object: 'objective', default: true },
+      { subject: 'instrument', object: 'research-question', default: true },
+      { subject: 'analysis-technique', object: 'objective', default: true },
+      { subject: 'analysis-technique', object: 'research-question', default: true },
     ],
   },
   refines: {
@@ -129,6 +135,93 @@ export const RELATIONS = {
     pairs: [
       { subject: 'finding', object: 'source', default: true },
       { subject: 'variable', object: 'source', default: true },
+    ],
+  },
+  'uses-design': {
+    id: 'uses-design',
+    label: { forward: 'uses design', reverse: 'design of' },
+    pairs: [{ subject: 'approach', object: 'design', default: true }],
+  },
+  samples: {
+    id: 'samples',
+    label: { forward: 'samples', reverse: 'sampled by' },
+    pairs: [
+      { subject: 'design', object: 'population', default: true },
+      { subject: 'sample', object: 'population', default: true },
+    ],
+  },
+  'uses-sample': {
+    id: 'uses-sample',
+    label: { forward: 'uses sample', reverse: 'sample for' },
+    pairs: [{ subject: 'design', object: 'sample', default: true }],
+  },
+  'collects-with': {
+    id: 'collects-with',
+    label: { forward: 'collects with', reverse: 'used by' },
+    pairs: [
+      { subject: 'design', object: 'instrument', default: true },
+      { subject: 'design', object: 'procedure', default: true },
+      { subject: 'procedure', object: 'instrument', default: true },
+    ],
+  },
+  'contains-item': {
+    id: 'contains-item',
+    label: { forward: 'contains', reverse: 'part of' },
+    pairs: [{ subject: 'instrument', object: 'instrument-item', default: true }],
+  },
+  measures: {
+    id: 'measures',
+    label: { forward: 'measures', reverse: 'measured by' },
+    pairs: [
+      { subject: 'instrument-item', object: 'variable', default: true },
+      { subject: 'instrument', object: 'variable', default: true },
+    ],
+  },
+  'analyzes-with': {
+    id: 'analyzes-with',
+    label: { forward: 'analyzes with', reverse: 'analysis for' },
+    pairs: [
+      { subject: 'design', object: 'analysis-technique', default: true },
+      { subject: 'variable', object: 'analysis-technique', default: true },
+      { subject: 'hypothesis', object: 'analysis-technique', default: true },
+      { subject: 'instrument', object: 'analysis-technique', default: true },
+    ],
+  },
+  safeguards: {
+    id: 'safeguards',
+    label: { forward: 'safeguards', reverse: 'safeguarded by' },
+    pairs: [
+      { subject: 'validity-check', object: 'design', default: true },
+      { subject: 'validity-check', object: 'instrument', default: true },
+      { subject: 'ethics', object: 'design', default: true },
+      { subject: 'ethics', object: 'procedure', default: true },
+      { subject: 'ethics', object: 'sample', default: true },
+      { subject: 'ethics', object: 'population', default: true },
+    ],
+  },
+  assigns: {
+    id: 'assigns',
+    label: { forward: 'assigns', reverse: 'assigned by' },
+    pairs: [
+      { subject: 'randomization', object: 'sample', default: true },
+      { subject: 'randomization', object: 'treatment', default: true },
+      { subject: 'randomization', object: 'design', default: true },
+    ],
+  },
+  'applies-treatment': {
+    id: 'applies-treatment',
+    label: { forward: 'applies', reverse: 'applied in' },
+    pairs: [
+      { subject: 'design', object: 'treatment', default: true },
+      { subject: 'protocol-step', object: 'treatment', default: true },
+    ],
+  },
+  precedes: {
+    id: 'precedes',
+    label: { forward: 'precedes', reverse: 'follows' },
+    pairs: [
+      { subject: 'protocol-step', object: 'protocol-step', default: true },
+      { subject: 'protocol-step', object: 'design', default: true },
     ],
   },
 } as const satisfies Record<string, RelationDefinition>;

@@ -54,6 +54,7 @@ import {
 import type { IntakeAnswer, NodeType, PassageAnchor, Position, Source, StageId, UUID } from '../data';
 import { IntakeDialog } from './IntakeDialog';
 import type { IntakeResult } from './IntakeDialog';
+import { MethodologyDrawer } from './MethodologyDrawer';
 import { StagePanel } from './StagePanel';
 import { DocumentEditorContext } from '../editor/context';
 import type { DocumentEditorServices } from '../editor/context';
@@ -311,6 +312,8 @@ export function AppShell(): JSX.Element {
 
   const aiEnabled = useAiEnabled();
   const captureAllowed = useAiFeature('ai.capture');
+  const methodologyAllowed = useAiFeature('ai.methodology');
+  const [isMethodologyOpen, setMethodologyOpen] = useState(false);
   const researchAvailable = useResearchAvailable();
   const activeDocumentTitle = activeDocument?.title ?? '';
 
@@ -983,6 +986,20 @@ export function AppShell(): JSX.Element {
                 disabled={!isReady}
               />
             }
+            methodologySlot={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setMethodologyOpen((prev) => !prev)}
+                aria-pressed={isMethodologyOpen}
+                disabled={!isReady}
+                className={`text-[11px] px-2 ${isMethodologyOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                title="Methodology diagnostic, consistency checks and instruments"
+                data-testid="btn-methodology"
+              >
+                Methodology
+              </Button>
+            }
             discoverSlot={
               <DiscoverPapersControl
                 projectId={isReady ? activeProjectId : null}
@@ -1040,6 +1057,7 @@ export function AppShell(): JSX.Element {
                   onShow={focusIdea}
                   onWrite={() => setViewMode('split')}
                   onRerunIntake={() => handleSetStartingPoint(activeProjectId)}
+                  onMethodologyIntake={() => setMethodologyOpen(true)}
                 />
               )}
 
@@ -1198,6 +1216,16 @@ export function AppShell(): JSX.Element {
         )}
 
         {isAiSettingsOpen && <AiSettingsDialog onClose={() => setAiSettingsOpen(false)} />}
+
+        <MethodologyDrawer
+          open={isMethodologyOpen}
+          aiAvailable={aiEnabled && methodologyAllowed}
+          onClose={() => setMethodologyOpen(false)}
+          onShowNode={(id) => {
+            if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
+            focusIdea(id);
+          }}
+        />
 
         {intake !== null && intake.projectId === activeProjectId && isReady && (
           <IntakeDialog

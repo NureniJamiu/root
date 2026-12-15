@@ -36,6 +36,8 @@ import {
   feedbackRequestSchema,
   keyRequestSchema,
   mapRequestSchema,
+  methodologyExplainRequestSchema,
+  methodologyRequestSchema,
   observeRequestSchema,
   researchRequestSchema,
   reviewRequestSchema,
@@ -93,6 +95,7 @@ import type { SearchIndex } from './search-index';
 import { SEARCH_PROVIDER_LABELS, searchAll } from './web-search';
 import type { SearchProvider } from './web-search';
 import { persistExtractOutput } from './extract-persist';
+import { explainMethodologyIssue, proposeMethodology } from './methodology';
 import { normaliseDoi } from '../doi';
 import type { LibraryStore } from '../library-store';
 import type { ScholarlyRegistry } from '../scholarly-registry';
@@ -139,6 +142,7 @@ const DEFAULT_TIMEOUTS = {
   extract: 150_000,
   discover: 120_000,
   observe: 60_000,
+  methodology: 90_000,
 } as const;
 
 /** Results kept per search, and sources a research run reads at most. */
@@ -1140,6 +1144,34 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         observations: result.output,
         ...(await meta(p)),
       });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** Propose a consistency-checked candidate methodology subgraph (`ai.methodology`, M2 §7b). */
+  router.post('/methodology', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(methodologyRequestSchema, req.body);
+      const { p, result } = await runFeature(req, res, 'ai.methodology', 'smart', timeouts.methodology, (model, signal) =>
+        proposeMethodology(model, body, signal),
+      );
+      res.json({ ...result.output, ...(await meta(p)) });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** Explain a deterministic methodology warning and propose alternatives (`ai.methodology`, M2 §7). */
+  router.post('/methodology/explain', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(methodologyExplainRequestSchema, req.body);
+      const { p, result } = await runFeature(req, res, 'ai.methodology', 'fast', timeouts.methodology, (model, signal) =>
+        explainMethodologyIssue(model, body, signal),
+      );
+      res.json({ ...result.output, ...(await meta(p)) });
     } catch (error) {
       fail(res, error);
     }

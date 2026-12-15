@@ -215,6 +215,15 @@ export type { CanvasState, NodeEdits } from './store';
 export { docLinksActions, useDocLinksStore } from './docLinks';
 export type { DocLinksState } from './docLinks';
 
+export {
+  placeMethodologyCandidate,
+  suggestMethodologyPosition,
+} from './methodologyProposals';
+export type {
+  PlaceMethodologyCandidateOptions,
+  PlaceMethodologyCandidateResult,
+} from './methodologyProposals';
+
 export * from './model';
 export { stageStates, stageTypes } from './stageStates';
 export type { StageProgress, StageState } from './stageStates';
