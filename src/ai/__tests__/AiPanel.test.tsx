@@ -8,6 +8,7 @@ import { aiActions } from '../aiActions';
 import type { AiConfig } from '../../lib/ai/contracts';
 import { PLAN_DEFINITIONS } from '../../lib/ai/plans';
 import { aiConfigActions } from '../aiConfig';
+import { observationsActions } from '../../observations/useObservationsStore';
 import { AiPanel } from '../AiPanel';
 import { AnswerText } from '../AnswerText';
 import { aiApi } from '../api';
@@ -45,6 +46,7 @@ function seedCanvas(): { a: string; b: string } {
 
 describe('AI panel', () => {
   beforeEach(() => {
+    observationsActions.reset();
     aiConfigActions.set(config('pro'));
     vi.spyOn(aiConfigActions, 'load').mockResolvedValue();
     nav.onIdea.mockClear();
@@ -93,10 +95,14 @@ describe('AI panel', () => {
       allowance: config('pro').allowance,
       ownKey: false,
     });
-    const { unmount } = render(<AiPanel projectId={PROJECT} open tab="review" onTabChange={() => {}} onClose={() => {}} nav={nav} />);
+    const onOpenReadiness = vi.fn();
+    const { unmount } = render(<AiPanel projectId={PROJECT} open tab="review" onTabChange={() => {}} onClose={() => {}} nav={nav} onOpenReadiness={onOpenReadiness} />);
     fireEvent.click(screen.getByTestId('ai-review-run'));
     expect(await screen.findByText('No findings.')).toBeTruthy();
     expect(screen.getByText('Unsupported · rule')).toBeTruthy();
+    expect(screen.getByTestId('ai-review-severity')).toHaveTextContent('Actual error');
+    fireEvent.click(screen.getByTestId('ai-review-open-readiness'));
+    expect(onOpenReadiness).toHaveBeenCalledTimes(1);
     unmount();
 
     act(() => aiConfigActions.set(config('free')));

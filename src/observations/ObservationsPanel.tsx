@@ -21,7 +21,7 @@
 
 import { useMemo, useState } from 'react';
 
-import { useAiFeature } from '../ai';
+import { useAiFeature } from '../ai/aiConfig';
 import { aiProposalActions, useAiProposalStore, useCanvasStore } from '../data';
 import type { ObserveValidationContext } from '../data/aiProposals';
 import type { AssessmentSeverity, PassageAnchor, UUID } from '../data';

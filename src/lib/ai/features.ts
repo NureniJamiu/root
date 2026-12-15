@@ -15,7 +15,8 @@ import type { PassageAnchor } from '../../data/anchor';
 import type { EnabledNodeTypeId } from '../../data/model/enabled';
 import { FALLBACK_RELATION, RELATIONS, isRelationAllowed } from '../../data/model/relations';
 import type { RelationDefinition, RelationId } from '../../data/model/relations';
-import type { GraphView, RuleId } from '../../data/model/rules';
+import { RULE_META } from '../../data/model/rules';
+import type { AssessmentSeverity, GraphView, RuleId } from '../../data/model/rules';
 import { runRules } from '../../data/rules';
 import { normaliseDoi, normaliseTitle } from '../doi';
 import { ANCHORED_DIMENSION_IDS, DIMENSION_REASON_MAX } from '../evidence-record';
@@ -523,6 +524,7 @@ export function ruleIssues(graph: GraphView): ReviewIssue[] {
     })
     .map((issue) => ({
       kind: RULE_REVIEW_KINDS[issue.ruleId] ?? 'gap',
+      severity: RULE_META[issue.ruleId].severity,
       message: `${issue.label}: “${byId.get(issue.nodeIds[0] ?? '')?.title.trim() || 'Untitled idea'}”.`,
       suggestion: issue.hint,
       sources: issue.nodeIds.map((ideaId) => ({ kind: 'idea' as const, ideaId })),
@@ -551,24 +553,31 @@ export function withoutRuleDuplicates(fromModel: readonly ReviewIssue[], rules: 
   });
 }
 
-/** Ask the model for weak spots in the project; issues cite what they are about. */
+/** Ask the model for weak spots and human-judgment questions; issues cite what they are about. */
 export async function reviewProject(
   model: LanguageModel,
   context: NumberedContext,
   signal?: AbortSignal,
+  activeRuleSummary?: string,
 ): Promise<AiCallResult<ReviewIssue[]>> {
+  const ruleNote = activeRuleSummary
+    ? `\n\nDeterministic structural checks already flagged these issues (focus on semantic validity, claim-vs-passage checks, and human-judgment questions rather than repeating them):\n${activeRuleSummary}`
+    : '';
   const result = await generateText({
     model,
     output: Output.object({ schema: reviewOutputSchema }),
-    system: `You review a research project for weak spots, the way a careful supervisor would.
+    system: `You review a research project for semantic weaknesses and questions needing researcher or supervisor judgment, the way a careful supervisor would.
 Each idea and passage has a reference such as I3 (an idea), D2 (a document passage) or L1 (a library source passage).
-Report only real problems, most important first, at most ${REVIEW_ISSUES_MAX}:
+Report only real points, most important first, at most ${REVIEW_ISSUES_MAX}:
 - unsupported: a conclusion or claim that the findings do not support, or support only weakly
 - uncited: a document passage that makes a factual claim without citing any idea or source
 - contradiction: two ideas or passages that disagree (cite both)
-- gap: an obvious open question or missing piece of evidence the project should address
-For each, give refs (the references it is about), message (one sentence saying what is wrong) and suggestion (one sentence saying what to do).
-Return an empty list if the project has no real problems. Never invent facts. Write in the same language as the project.`,
+- claim-mismatch: a claim or finding that cites a library passage (L#) or source idea (I#) which does not actually establish what the claim states
+- gap: an obvious semantic gap or missing piece of evidence the project should address
+- judgment: a substantive question where AI explicitly declines to decide because researcher or supervisor judgment is required (e.g. whether a sample size is adequate, which theoretical framing fits best, how to weigh conflicting literature, or ethical nuance)
+Never suppress, downplay, or omit methodological limitations, sample constraints, or conflicting evidence to make the project look stronger.
+For each, give refs (the references it is about), message (one sentence saying what is wrong or what decision must be weighed) and suggestion (one sentence saying what to check, fix, or discuss with a supervisor).
+Return an empty list if the project has no real issues. Never invent facts. Write in the same language as the project.${ruleNote}`,
     prompt: context.text,
     maxRetries: 1,
     reasoning: DRAFT_REASONING,
@@ -580,9 +589,11 @@ Return an empty list if the project has no real problems. Never invent facts. Wr
     const message = issue.message.trim();
     if (!message) continue;
     const sources = issue.refs.flatMap((r) => resolveRefs(r, context.refs));
-    // Everything but a gap must point at something real.
-    if (sources.length === 0 && issue.kind !== 'gap') continue;
-    issues.push({ kind: issue.kind, message, suggestion: issue.suggestion.trim(), sources });
+    // Everything except a project-wide gap or human-judgment question must point at something real.
+    if (sources.length === 0 && issue.kind !== 'gap' && issue.kind !== 'judgment') continue;
+    // AI can only emit 'weakness' or 'needs-human-judgment'; 'error' is reserved strictly for deterministic rules.
+    const severity: AssessmentSeverity = issue.kind === 'judgment' ? 'needs-human-judgment' : 'weakness';
+    issues.push({ kind: issue.kind, severity, message, suggestion: issue.suggestion.trim(), sources });
   }
   return { output: issues, usage: toUsage(result.usage) };
 }

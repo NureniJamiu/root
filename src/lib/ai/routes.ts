@@ -790,8 +790,16 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
       const content = await projectFor(userId, body.projectId);
       const { context } = await projectContext(userId, body.projectId, content, null, REVIEW_BUDGET);
       const rules = ruleIssues(content.graph);
+      const ruleCounts = new Map<string, number>();
+      for (const r of rules) {
+        if (r.ruleId) ruleCounts.set(r.ruleId, (ruleCounts.get(r.ruleId) ?? 0) + 1);
+      }
+      const activeRuleSummary =
+        ruleCounts.size > 0
+          ? [...ruleCounts.entries()].map(([id, n]) => `- ${id} (${n})`).join('\n')
+          : undefined;
       const { p, result } = await runFeature(req, res, 'ai.review', 'smart', timeouts.review, (model, signal) =>
-        reviewProject(model, context, signal),
+        reviewProject(model, context, signal, activeRuleSummary),
       );
       // Skip the model saying what a rule already says about the same one idea.
       const issues: ReviewIssue[] = [...rules, ...withoutRuleDuplicates(result.output, rules)];

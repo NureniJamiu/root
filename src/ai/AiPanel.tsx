@@ -20,11 +20,16 @@ import {
   useCanvasStore,
   useSpeakerNotesStore,
 } from '../data';
-import type { Node, NodePatch, RelationId, UUID } from '../data';
+import type { AssessmentSeverity, Node, NodePatch, RelationId, UUID } from '../data';
 import { PROVENANCE_MODEL_MAX } from '../data/limits';
 import type { ReviewIssue, ReviewKind, TidySuggestion } from '../lib/ai/contracts';
 import { FEATURE_LABELS, cheapestPlanFor, PLAN_DEFINITIONS } from '../lib/ai/plans';
 import type { Feature } from '../lib/ai/plans';
+import {
+  getProjectAiReview,
+  observationsActions,
+  useObservationsStore,
+} from '../observations/useObservationsStore';
 import { billingActions, useBillingStore } from '../billing';
 import { Button } from '../ui/Button';
 import { aiActions } from './aiActions';
@@ -50,6 +55,8 @@ export interface AiPanelProps {
   readonly onTabChange: (tab: AiPanelTab) => void;
   readonly onClose: () => void;
   readonly nav: SourceNavigation;
+  /** Optional handler to open the workspace Readiness Assessment lens (M3). */
+  readonly onOpenReadiness?: () => void;
 }
 
 function errorMessage(error: unknown): string | null {
@@ -57,7 +64,7 @@ function errorMessage(error: unknown): string | null {
   return 'The AI request failed.';
 }
 
-export function AiPanel({ projectId, open, tab, onTabChange, onClose, nav }: AiPanelProps): JSX.Element {
+export function AiPanel({ projectId, open, tab, onTabChange, onClose, nav, onOpenReadiness }: AiPanelProps): JSX.Element {
   return (
     <aside
       className={`absolute top-0 right-0 bottom-0 z-30 w-[400px] max-w-full bg-panel border-l border-rule-strong flex flex-col ${
@@ -94,7 +101,7 @@ export function AiPanel({ projectId, open, tab, onTabChange, onClose, nav }: AiP
         <AskTab projectId={projectId} nav={nav} active={open && tab === 'ask'} />
       </div>
       <div className={`flex-1 min-h-0 overflow-y-auto ${tab === 'review' ? '' : 'hidden'}`}>
-        <ReviewTab projectId={projectId} nav={nav} />
+        <ReviewTab projectId={projectId} nav={nav} onOpenReadiness={onOpenReadiness} />
       </div>
       <div className={`flex-1 min-h-0 overflow-y-auto ${tab === 'tidy' ? '' : 'hidden'}`}>
         <TidyTab />
@@ -304,11 +311,40 @@ const KIND_LABELS: Record<ReviewKind, string> = {
   unsupported: 'Unsupported',
   uncited: 'Uncited claim',
   contradiction: 'Contradiction',
+  'claim-mismatch': 'Claim mismatch',
   gap: 'Gap',
+  judgment: 'Needs judgment',
 };
 
-function ReviewTab({ projectId, nav }: { readonly projectId: string; readonly nav: SourceNavigation }): JSX.Element {
+const REVIEW_SEVERITY_LABELS: Record<AssessmentSeverity, string> = {
+  error: 'Actual error',
+  weakness: 'Potential weakness',
+  'needs-human-judgment': 'Needs human judgment',
+};
+
+const REVIEW_SEVERITY_STYLES: Record<AssessmentSeverity, string> = {
+  error: 'border-danger/40 text-danger bg-danger-soft',
+  weakness: 'border-rule-strong text-ink-read bg-sunken-2',
+  'needs-human-judgment': 'border-evidence/40 text-evidence bg-evidence-soft',
+};
+
+function effectiveReviewSeverity(issue: ReviewIssue): AssessmentSeverity {
+  if (issue.severity) return issue.severity;
+  if (issue.ruleId) return 'error';
+  return issue.kind === 'judgment' ? 'needs-human-judgment' : 'weakness';
+}
+
+function ReviewTab({
+  projectId,
+  nav,
+  onOpenReadiness,
+}: {
+  readonly projectId: string;
+  readonly nav: SourceNavigation;
+  readonly onOpenReadiness?: (() => void) | undefined;
+}): JSX.Element {
   const allowed = useAiFeature('ai.review');
+  const sharedReview = useObservationsStore((s) => getProjectAiReview(s, projectId));
   const [state, setState] = useState<
     | { status: 'idle' }
     | { status: 'busy' }
@@ -324,6 +360,7 @@ function ReviewTab({ projectId, nav }: { readonly projectId: string; readonly na
     try {
       const res = await aiApi.review(projectId, controller.current.signal);
       aiConfigActions.setAllowance(res.allowance);
+      observationsActions.setAiReview(projectId, res.issues, res.model.label);
       setState({ status: 'done', issues: res.issues, model: res.model.label });
     } catch (error) {
       const message = errorMessage(error);
@@ -333,22 +370,30 @@ function ReviewTab({ projectId, nav }: { readonly projectId: string; readonly na
     }
   };
 
+  const activeIssues = state.status === 'done' ? state.issues : sharedReview.checkedAt ? sharedReview.items : null;
+  const activeModel = state.status === 'done' ? state.model : sharedReview.modelLabel;
+
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="ai-review">
       <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
-        Looks for conclusions without findings, claims in your documents that cite nothing, ideas that contradict each
-        other, and obvious gaps.
+        Looks for unsupported conclusions, uncited claims, claim-to-passage mismatches, contradictions, and questions
+        needing human judgment.
       </p>
       {!allowed ? (
         <UpgradeNote feature="ai.review" />
       ) : (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="cobalt" disabled={state.status === 'busy'} onClick={() => void run()} data-testid="ai-review-run">
-            {state.status === 'busy' ? 'Checking…' : state.status === 'done' ? 'Check again' : 'Check this project'}
+            {state.status === 'busy' ? 'Checking…' : activeIssues ? 'Check again' : 'Check this project'}
           </Button>
           {state.status === 'busy' && (
             <Button size="sm" variant="ghost" onClick={() => controller.current?.abort()}>
               Stop
+            </Button>
+          )}
+          {onOpenReadiness && (
+            <Button size="sm" variant="secondary" onClick={onOpenReadiness} data-testid="ai-review-open-readiness">
+              Readiness lens
             </Button>
           )}
         </div>
@@ -358,31 +403,42 @@ function ReviewTab({ projectId, nav }: { readonly projectId: string; readonly na
           {state.message}
         </p>
       )}
-      {state.status === 'done' && state.issues.length === 0 && (
+      {activeIssues && activeIssues.length === 0 && (
         <p className="m-0 font-serif text-[13px] text-ink">No weak spots found.</p>
       )}
-      {state.status === 'done' && state.issues.length > 0 && (
+      {activeIssues && activeIssues.length > 0 && (
         <ul className="m-0 p-0 list-none flex flex-col gap-2.5" data-testid="ai-review-issues">
-          {state.issues.map((issue, i) => (
-            <li key={i} className="flex flex-col gap-1 p-2.5 rounded-[2px] border border-rule" data-testid="ai-review-issue">
-              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
-                {KIND_LABELS[issue.kind]}
-                {issue.ruleId ? ' · rule' : ''}
-              </span>
-              <span className="font-serif text-[13px] leading-[19px] text-ink-strong">{issue.message}</span>
-              {issue.suggestion && <span className="font-serif text-[12.5px] leading-[18px] text-ink-3">{issue.suggestion}</span>}
-              {issue.sources.length > 0 && (
-                <span className="flex flex-wrap gap-y-1 -mx-0.5">
-                  {issue.sources.map((source, j) => (
-                    <SourceChip key={j} source={source} nav={nav} />
-                  ))}
-                </span>
-              )}
-            </li>
-          ))}
+          {activeIssues.map((issue, i) => {
+            const sev = effectiveReviewSeverity(issue);
+            return (
+              <li key={i} className="flex flex-col gap-1 p-2.5 rounded-[2px] border border-rule" data-testid="ai-review-issue">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`font-mono text-[9.5px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[2px] border ${REVIEW_SEVERITY_STYLES[sev]}`}
+                    data-testid="ai-review-severity"
+                  >
+                    {REVIEW_SEVERITY_LABELS[sev]}
+                  </span>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
+                    {KIND_LABELS[issue.kind]}
+                    {issue.ruleId ? ' · rule' : ''}
+                  </span>
+                </div>
+                <span className="font-serif text-[13px] leading-[19px] text-ink-strong">{issue.message}</span>
+                {issue.suggestion && <span className="font-serif text-[12.5px] leading-[18px] text-ink-3">{issue.suggestion}</span>}
+                {issue.sources.length > 0 && (
+                  <span className="flex flex-wrap gap-y-1 -mx-0.5">
+                    {issue.sources.map((source, j) => (
+                      <SourceChip key={j} source={source} nav={nav} />
+                    ))}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
-      {state.status === 'done' && <span className="font-mono text-[10px] text-muted">{state.model}</span>}
+      {activeIssues && activeModel && <span className="font-mono text-[10px] text-muted">{activeModel}</span>}
     </div>
   );
 }

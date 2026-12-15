@@ -16,7 +16,7 @@ import type { EnabledNodeTypeId } from '../../data/model/enabled';
 import { aiRationaleSchema } from '../../data/model/provenance';
 import { relationIdSchema } from '../../data/model/relations';
 import type { RelationId } from '../../data/model/relations';
-import type { RuleId } from '../../data/model/rules';
+import type { AssessmentSeverity, RuleId } from '../../data/model/rules';
 import {
   DIMENSION_REASON_MAX,
   confidenceSchema,
@@ -277,7 +277,7 @@ export type DraftOutput = z.infer<typeof draftOutputSchema>;
  * What a gap check finds. `refs` name ideas ("I3") and document passages
  * ("D2") from the numbered context the model was given.
  */
-export const REVIEW_KINDS = ['unsupported', 'uncited', 'contradiction', 'gap'] as const;
+export const REVIEW_KINDS = ['unsupported', 'uncited', 'contradiction', 'claim-mismatch', 'gap', 'judgment'] as const;
 export type ReviewKind = (typeof REVIEW_KINDS)[number];
 
 export const reviewOutputSchema = z.object({
@@ -515,6 +515,7 @@ export type AiSource =
 
 export interface ReviewIssue {
   readonly kind: ReviewKind;
+  readonly severity?: AssessmentSeverity;
   readonly message: string;
   readonly suggestion: string;
   readonly sources: AiSource[];
