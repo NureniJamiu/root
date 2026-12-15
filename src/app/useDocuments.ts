@@ -92,8 +92,8 @@ export interface UseDocuments {
 }
 
 function linkedIdeas(content: JSONContent): string[] {
-  const { mentions, embeds } = extractLinks(content);
-  return [...new Set([...mentions, ...embeds])];
+  const { mentions, embeds, libraryMentions } = extractLinks(content);
+  return [...new Set([...mentions, ...embeds, ...libraryMentions])];
 }
 
 export function useDocuments(projectId: string): UseDocuments {

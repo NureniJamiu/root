@@ -430,6 +430,15 @@
 .idea-ref--finding { --idea: var(--finding); }
 .idea-ref--question { --idea: var(--question); }
 .idea-ref--conclusion { --idea: var(--conclusion); }
+.idea-ref--problem,
+.idea-ref--objective,
+.idea-ref--research-question,
+.idea-ref--hypothesis,
+.idea-ref--variable { --idea: var(--framing); }
+.idea-ref--source,
+.idea-ref--theme,
+.idea-ref--interpretation,
+.idea-ref--evidence { --idea: var(--evidence); }
 .dark .idea-ref--conclusion { --idea: 214 120 120; }
 .idea-ref--missing {
   --idea: var(--muted);

@@ -30,7 +30,7 @@ import type { RewriteJob } from './aiRewrite';
 import { placeCursorAfterBlock, setActiveEditor } from './bridge';
 import { useDocumentEditorServices } from './context';
 import { IMAGE_MIME_TYPES, editorExtensions, uploadAndInsert } from './editorExtensions';
-import { IDEA_CARD, IDEA_REF, isAllowedHref } from './schema';
+import { IDEA_CARD, IDEA_REF, SOURCE_REF, isAllowedHref } from './schema';
 import { REWRITE_ACTIONS } from '../lib/ai/contracts';
 import type { RewriteAction } from '../lib/ai/contracts';
 
@@ -89,7 +89,13 @@ function readOutline(editor: Editor): OutlineItem[] {
   editor.state.doc.descendants((node, pos) => {
     if (node.type.name === 'heading') {
       const text = node
-        .textBetween(0, node.content.size, ' ', (leaf) => (leaf.type.name === IDEA_REF ? ideaTitle(leaf.attrs) : ''))
+        .textBetween(0, node.content.size, ' ', (leaf) =>
+          leaf.type.name === IDEA_REF
+            ? ideaTitle(leaf.attrs)
+            : leaf.type.name === SOURCE_REF
+              ? String(leaf.attrs.label ?? 'Source')
+              : '',
+        )
         .trim();
       items.push({ level: node.attrs.level as number, text: text || 'Untitled section', pos });
       return false;

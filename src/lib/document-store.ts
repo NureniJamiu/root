@@ -182,10 +182,11 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
     content: JSONContent,
     when: { sql: string; params: SqlValue[] } = { sql: '1', params: [] },
   ): SqlStatement[] {
-    const { mentions, embeds } = extractLinks(content);
+    const { mentions, embeds, libraryMentions } = extractLinks(content);
     const links = [
       ...[...mentions].map((nodeId) => [nodeId, 'mention'] as const),
       ...[...embeds].map((nodeId) => [nodeId, 'embed'] as const),
+      ...[...libraryMentions].map((entryId) => [entryId, 'library-mention'] as const),
     ];
     return [
       stmt(`DELETE FROM document_link WHERE documentId = ? AND ${when.sql}`, documentId, ...when.params),

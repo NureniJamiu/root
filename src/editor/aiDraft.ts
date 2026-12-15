@@ -12,19 +12,74 @@ import type { JSONContent } from '@tiptap/core';
 
 import { outgoingIndex } from '../data';
 import type { Canvas, Node, UUID } from '../data';
+import { parseSourceMarker } from '../lib/ai/citations';
 import type { DraftOutput } from '../lib/ai/contracts';
+import type { PublicationMetadataInput } from '../lib/citation';
 
 import { notesToBlocks } from './draftFromBranch';
-import { IDEA_REF } from './links';
+import { IDEA_REF, SOURCE_REF } from './links';
+import { formatLibraryChipLabel } from './nodeViews';
 
-const CITATION = /\[\[([^\]\s]{1,64})\]\]/g;
+const CITATION = /\[\[([^\]\s]{1,4096})\]\]/g;
+
+export interface DraftLibrarySource {
+  readonly id: string;
+  readonly metadata: PublicationMetadataInput;
+}
 
 function mention(node: Node): JSONContent {
   return { type: IDEA_REF, attrs: { id: node.id, label: node.title || 'Untitled idea' } };
 }
 
-/** Replace `[[id]]` markers in text nodes with mentions of the ideas they name. */
-export function linkCitations(blocks: readonly JSONContent[], byId: ReadonlyMap<string, Node>): JSONContent[] {
+function sourceMention(
+  entry: DraftLibrarySource,
+  anchor?: { version: number; page: number; start: number; end: number; quote: string },
+): JSONContent {
+  const label = formatLibraryChipLabel(entry.metadata, 'Source');
+  return {
+    type: SOURCE_REF,
+    attrs: {
+      entryId: entry.id,
+      label,
+      version: anchor?.version ?? null,
+      page: anchor?.page ?? null,
+      start: anchor?.start ?? null,
+      end: anchor?.end ?? null,
+      quote: anchor?.quote ?? null,
+    },
+  };
+}
+
+/**
+ * Replace `[[id]]`, `[[idea:id]]`, `[[entry:entryId]]`, and `[[anchor:...]]`
+ * markers in text nodes with verified canvas or Evidence Library mentions.
+ * Unknown or unaccepted targets are dropped structurally so citations cannot be
+ * hallucinated.
+ */
+export function linkCitations(
+  blocks: readonly JSONContent[],
+  byId: ReadonlyMap<string, Node>,
+  libraryById?: ReadonlyMap<string, DraftLibrarySource>,
+): JSONContent[] {
+  const resolveToken = (raw: string): JSONContent | null => {
+    if (raw.startsWith('entry:')) {
+      const entry = libraryById?.get(raw.slice(6));
+      return entry ? sourceMention(entry) : null;
+    }
+    if (raw.startsWith('anchor:')) {
+      const parsed = parseSourceMarker(raw);
+      if (!parsed || parsed.kind !== 'anchor') return null;
+      const entry = libraryById?.get(parsed.anchor.libraryEntryId);
+      return entry ? sourceMention(entry, parsed.anchor) : null;
+    }
+    const ideaId = raw.startsWith('idea:') ? raw.slice(5) : raw;
+    const idea = byId.get(ideaId);
+    if (idea) return mention(idea);
+    // Fallback: if the model wrote a bare library entry UUID, resolve it when accepted.
+    const entry = libraryById?.get(ideaId);
+    return entry ? sourceMention(entry) : null;
+  };
+
   const visit = (node: JSONContent): JSONContent[] => {
     if (node.type === 'text' && typeof node.text === 'string' && node.text.includes('[[')) {
       const out: JSONContent[] = [];
@@ -32,8 +87,8 @@ export function linkCitations(blocks: readonly JSONContent[], byId: ReadonlyMap<
       for (const match of node.text.matchAll(CITATION)) {
         const before = node.text.slice(last, match.index).replace(/\s+$/, match.index > 0 ? ' ' : '');
         if (before) out.push({ ...node, text: before });
-        const idea = byId.get(match[1]!);
-        if (idea) out.push(mention(idea));
+        const resolved = resolveToken(match[1]!);
+        if (resolved) out.push(resolved);
         last = match.index + match[0].length;
       }
       const rest = node.text.slice(last);

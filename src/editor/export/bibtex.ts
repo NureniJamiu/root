@@ -7,28 +7,38 @@ import type { JSONContent } from '@tiptap/core';
 
 import type { Node } from '../../data';
 import { bibKey, bibtexEntry } from '../../lib/citation';
+import type { ReferenceSource } from '../../lib/citation';
 
-import { ideaTarget } from './notes';
+import { FootnoteRegistry, citationTarget } from './notes';
+import type { CitationTarget, LibraryCitationEntry } from './notes';
 
-/** Ids of the ideas `doc` mentions or embeds, each once, in reading order. */
-function citedIdeas(doc: JSONContent): string[] {
-  const ids: string[] = [];
+/** Citation targets `doc` mentions or embeds, in reading order. */
+function citedTargets(doc: JSONContent): CitationTarget[] {
+  const targets: CitationTarget[] = [];
   const visit = (node: JSONContent): void => {
-    const target = ideaTarget(node);
-    if (target && !ids.includes(target.id)) ids.push(target.id);
+    const target = citationTarget(node);
+    if (target) targets.push(target);
     for (const child of node.content ?? []) visit(child);
   };
   visit(doc);
-  return ids;
+  return targets;
 }
 
-/** BibTeX entries for every cited idea that has a source; the count is 0 when none do. */
-export function documentToBibtex(content: JSONContent, ideas: ReadonlyMap<string, Node>): { text: string; count: number } {
+/** BibTeX entries for every cited idea or Evidence Library entry that has a source; the count is 0 when none do. */
+export function documentToBibtex(
+  content: JSONContent,
+  ideas: ReadonlyMap<string, Node>,
+  library: ReadonlyMap<string, LibraryCitationEntry> = new Map(),
+): { text: string; count: number } {
+  const registry = new FootnoteRegistry(ideas, library);
   const taken = new Set<string>();
   const seen = new Set<string>();
   const entries: string[] = [];
-  for (const id of citedIdeas(content)) {
-    const source = ideas.get(id)?.source;
+  for (const target of citedTargets(content)) {
+    const source: ReferenceSource | undefined =
+      target.kind === 'library'
+        ? registry.sourceOfLibrary(target.entryId)
+        : registry.sourceOfIdea(ideas.get(target.id));
     if (!source) continue;
     const same = JSON.stringify(source);
     if (seen.has(same)) continue;

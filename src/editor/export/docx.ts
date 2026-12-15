@@ -33,12 +33,12 @@ import {
 import type { IParagraphOptions, ParagraphChild } from 'docx';
 
 import type { Node } from '../../data';
-import { IDEA_CARD, IDEA_REF } from '../links';
+import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
 
 import type { Run } from '../../lib/citation';
 
-import { FootnoteRegistry, footnoteRuns, ideaTarget, referenceList } from './notes';
-import type { CitationMode } from './notes';
+import { FootnoteRegistry, citationTarget, footnoteRuns, ideaTarget, referenceList } from './notes';
+import type { CitationMode, LibraryCitationEntry } from './notes';
 
 export interface LoadedImage {
   readonly data: ArrayBuffer;
@@ -52,6 +52,7 @@ export interface DocxExportInput {
   readonly title: string;
   readonly content: JSONContent;
   readonly ideas: ReadonlyMap<string, Node>;
+  readonly library?: ReadonlyMap<string, LibraryCitationEntry>;
   /** Fetch an image for embedding; null leaves its alt text in its place. */
   readonly loadImage?: (src: string) => Promise<LoadedImage | null>;
   /** How footnotes describe cited ideas; a style also adds a reference list. */
@@ -86,14 +87,22 @@ class DocxWriter {
 
   constructor(
     ideas: ReadonlyMap<string, Node>,
+    library: ReadonlyMap<string, LibraryCitationEntry>,
     private readonly loadImage: (src: string) => Promise<LoadedImage | null>,
     private readonly citations: CitationMode,
   ) {
-    this.notes = new FootnoteRegistry(ideas);
+    this.notes = new FootnoteRegistry(ideas, library);
   }
 
   private footnote(ideaId: string, label: string): FootnoteReferenceRun {
     const note = this.notes.noteFor(ideaId, label);
+    const id = this.nextFootnote++;
+    this.footnotes[id] = { children: [new Paragraph({ children: textRuns(footnoteRuns(note, this.citations)) })] };
+    return new FootnoteReferenceRun(id);
+  }
+
+  private libraryFootnote(entryId: string, label: string, page: number | null, quote: string | null): FootnoteReferenceRun {
+    const note = this.notes.noteForLibrary(entryId, label, page, quote);
     const id = this.nextFootnote++;
     this.footnotes[id] = { children: [new Paragraph({ children: textRuns(footnoteRuns(note, this.citations)) })] };
     return new FootnoteReferenceRun(id);
@@ -117,6 +126,13 @@ class DocxWriter {
         const target = ideaTarget(node);
         if (!target) continue;
         out.push(new TextRun(this.notes.titleOf(target.id, target.label)), this.footnote(target.id, target.label));
+      } else if (node.type === SOURCE_REF) {
+        const target = citationTarget(node);
+        if (!target || target.kind !== 'library') continue;
+        out.push(
+          new TextRun(this.notes.libraryTitleOf(target.entryId, target.label, target.page)),
+          this.libraryFootnote(target.entryId, target.label, target.page, target.quote),
+        );
       } else if (node.type === 'image') out.push(await this.imageRun(node));
     }
     return out;
@@ -274,10 +290,11 @@ export async function documentToDocx({
   title,
   content,
   ideas,
+  library = new Map(),
   loadImage = async () => null,
   citations = 'notes',
 }: DocxExportInput): Promise<Blob> {
-  const writer = new DocxWriter(ideas, loadImage, citations);
+  const writer = new DocxWriter(ideas, library, loadImage, citations);
   const body = await writer.blocks(content.content);
   if (citations !== 'notes') {
     const list = referenceList(writer.notes.all(), citations);

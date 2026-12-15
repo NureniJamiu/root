@@ -11,18 +11,20 @@
 import type { JSONContent } from '@tiptap/core';
 
 import type { Node } from '../../data';
-import { IDEA_CARD, IDEA_REF } from '../links';
+import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
 
 import type { Run } from '../../lib/citation';
 
-import { FootnoteRegistry, footnoteRuns, ideaTarget, referenceList } from './notes';
-import type { CitationMode } from './notes';
+import { FootnoteRegistry, citationTarget, footnoteRuns, ideaTarget, referenceList } from './notes';
+import type { CitationMode, LibraryCitationEntry } from './notes';
 
 export interface MarkdownExportInput {
   readonly title: string;
   readonly content: JSONContent;
   /** The canvas ideas, for footnotes. */
   readonly ideas: ReadonlyMap<string, Node>;
+  /** Accepted Evidence Library entries in the project, for resolving `sourceRef` and `source` cards. */
+  readonly library?: ReadonlyMap<string, LibraryCitationEntry>;
   /** Turns an image `src` into an address that works outside the app (made absolute). */
   readonly resolveSrc?: (src: string) => string;
   /** How footnotes describe cited ideas; a style also adds a reference list. */
@@ -69,9 +71,10 @@ class MarkdownWriter {
 
   constructor(
     ideas: ReadonlyMap<string, Node>,
+    library: ReadonlyMap<string, LibraryCitationEntry>,
     private readonly resolveSrc: (src: string) => string,
   ) {
-    this.notes = new FootnoteRegistry(ideas);
+    this.notes = new FootnoteRegistry(ideas, library);
   }
 
   inline(nodes: readonly JSONContent[] | undefined): string {
@@ -84,6 +87,11 @@ class MarkdownWriter {
         if (!target) continue;
         const note = this.notes.noteFor(target.id, target.label);
         out += `${escapeText(this.notes.titleOf(target.id, target.label))}[^${note.number}]`;
+      } else if (node.type === SOURCE_REF) {
+        const target = citationTarget(node);
+        if (!target || target.kind !== 'library') continue;
+        const note = this.notes.noteForLibrary(target.entryId, target.label, target.page, target.quote);
+        out += `${escapeText(this.notes.libraryTitleOf(target.entryId, target.label, target.page))}[^${note.number}]`;
       } else if (node.type === 'image') out += this.image(node);
     }
     return out;
@@ -186,10 +194,11 @@ export function documentToMarkdown({
   title,
   content,
   ideas,
+  library = new Map(),
   resolveSrc = (s) => s,
   citations = 'notes',
 }: MarkdownExportInput): string {
-  const writer = new MarkdownWriter(ideas, resolveSrc);
+  const writer = new MarkdownWriter(ideas, library, resolveSrc);
   const parts: string[] = [];
   if (title.trim()) parts.push(`# ${escapeText(title.trim())}`);
   const body = writer.blocks(content.content);

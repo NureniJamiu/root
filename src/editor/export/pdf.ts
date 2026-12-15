@@ -18,11 +18,11 @@ import type { PDFFont, PDFPage } from 'pdf-lib';
 
 import type { Node } from '../../data';
 import type { Run } from '../../lib/citation';
-import { IDEA_CARD, IDEA_REF } from '../links';
+import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
 
 import type { LoadedImage } from './docx';
-import { FootnoteRegistry, footnoteRuns, ideaTarget, referenceList } from './notes';
-import type { CitationMode } from './notes';
+import { FootnoteRegistry, citationTarget, footnoteRuns, ideaTarget, referenceList } from './notes';
+import type { CitationMode, LibraryCitationEntry } from './notes';
 
 export interface PdfLayoutConfig {
   readonly pageSize?: 'A4' | 'Letter';
@@ -41,6 +41,7 @@ export interface PdfExportInput {
   readonly title: string;
   readonly content: JSONContent;
   readonly ideas: ReadonlyMap<string, Node>;
+  readonly library?: ReadonlyMap<string, LibraryCitationEntry>;
   readonly loadImage?: (src: string) => Promise<LoadedImage | null>;
   readonly citations?: CitationMode;
   readonly layout?: PdfLayoutConfig;
@@ -255,10 +256,11 @@ class PdfWriter {
     private readonly pdfDoc: PDFDocument,
     private readonly fonts: FontSet,
     ideas: ReadonlyMap<string, Node>,
+    library: ReadonlyMap<string, LibraryCitationEntry>,
     private readonly loadImage: (src: string) => Promise<LoadedImage | null>,
     layout: PdfLayoutConfig = {},
   ) {
-    this.notes = new FootnoteRegistry(ideas);
+    this.notes = new FootnoteRegistry(ideas, library);
     const [w, h] = PAGE_DIMENSIONS[layout.pageSize ?? 'A4'];
     this.pageWidth = w;
     this.pageHeight = h;
@@ -323,6 +325,18 @@ class PdfWriter {
         out.push(
           {
             text: this.notes.titleOf(target.id, target.label),
+            bold: Boolean(defaults.bold),
+            italic: Boolean(defaults.italic),
+          },
+          { text: `[${note.number}]`, superscript: true, bold: Boolean(defaults.bold) },
+        );
+      } else if (node.type === SOURCE_REF) {
+        const target = citationTarget(node);
+        if (!target || target.kind !== 'library') continue;
+        const note = this.notes.noteForLibrary(target.entryId, target.label, target.page, target.quote);
+        out.push(
+          {
+            text: this.notes.libraryTitleOf(target.entryId, target.label, target.page),
             bold: Boolean(defaults.bold),
             italic: Boolean(defaults.italic),
           },
@@ -723,6 +737,7 @@ export async function documentToPdf({
   title,
   content,
   ideas,
+  library = new Map(),
   loadImage = async () => null,
   citations = 'notes',
   layout = {},
@@ -741,7 +756,7 @@ export async function documentToPdf({
     code: await pdfDoc.embedFont(StandardFonts.Courier),
   };
 
-  const writer = new PdfWriter(pdfDoc, fonts, ideas, loadImage, layout);
+  const writer = new PdfWriter(pdfDoc, fonts, ideas, library, loadImage, layout);
   const bodySize = layout.bodyFontSizePt ?? 12;
 
   if (title.trim()) {

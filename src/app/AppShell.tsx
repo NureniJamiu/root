@@ -435,38 +435,6 @@ export function AppShell(): JSX.Element {
     [activeProjectId, placeNewIdea],
   );
 
-  const editorServices = useMemo<DocumentEditorServices>(
-    () => ({
-      focusIdea,
-      createIdea: (text, parentId) => {
-        const { title, body } = ideaFromText(text);
-        if (!title) return null;
-        const place = placeNewIdea(parentId);
-        const id = canvasActions.createIdea({ ...place, title, body, type: 'finding' });
-        return id ? { id, title } : null;
-      },
-      uploadImage: async (file) => {
-        if (!activeProjectId) return null;
-        const result = await uploadAsset(activeProjectId, file);
-        if (result.ok) return result.url;
-        emitSaveError({ message: `Image not added: ${result.message}` });
-        return null;
-      },
-      rewrite: aiEnabled
-        ? async (req, onText, signal) => {
-            try {
-              return await aiApi.rewrite(req, onText, signal);
-            } finally {
-              void aiConfigActions.load(true);
-            }
-          }
-        : undefined,
-      captureIdeas: aiEnabled && captureAllowed ? captureIdeas : undefined,
-      rewriteDecided: (kept) => aiApi.feedback({ feature: 'ai.rewrite', offered: 1, accepted: kept ? 1 : 0 }),
-    }),
-    [activeProjectId, focusIdea, aiEnabled, captureAllowed, captureIdeas, placeNewIdea],
-  );
-
   const handleOpenDocument = useCallback(
     (id: string) => {
       showDocuments();
@@ -640,6 +608,49 @@ export function AppShell(): JSX.Element {
       passageEdgeId: null,
     });
   }, []);
+
+  const editorServices = useMemo<DocumentEditorServices>(
+    () => ({
+      focusIdea,
+      createIdea: (text, parentId) => {
+        const { title, body } = ideaFromText(text);
+        if (!title) return null;
+        const place = placeNewIdea(parentId);
+        const id = canvasActions.createIdea({ ...place, title, body, type: 'finding' });
+        return id ? { id, title } : null;
+      },
+      uploadImage: async (file) => {
+        if (!activeProjectId) return null;
+        const result = await uploadAsset(activeProjectId, file);
+        if (result.ok) return result.url;
+        emitSaveError({ message: `Image not added: ${result.message}` });
+        return null;
+      },
+      rewrite: aiEnabled
+        ? async (req, onText, signal) => {
+            try {
+              return await aiApi.rewrite(req, onText, signal);
+            } finally {
+              void aiConfigActions.load(true);
+            }
+          }
+        : undefined,
+      captureIdeas: aiEnabled && captureAllowed ? captureIdeas : undefined,
+      rewriteDecided: (kept) => aiApi.feedback({ feature: 'ai.rewrite', offered: 1, accepted: kept ? 1 : 0 }),
+      focusLibraryEntry: handleOpenLibraryEntry,
+      focusPassageAnchor: handleOpenPassageAnchor,
+    }),
+    [
+      activeProjectId,
+      focusIdea,
+      aiEnabled,
+      captureAllowed,
+      captureIdeas,
+      placeNewIdea,
+      handleOpenLibraryEntry,
+      handleOpenPassageAnchor,
+    ],
+  );
 
   /** Where an AI citation leads: an idea on the canvas, or a passage in a document. */
   const sourceNav = useMemo(
