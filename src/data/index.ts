@@ -228,7 +228,7 @@ export type { SpeakerNotes, SpeakerNotesState } from './speakerNotes';
 export type { CanvasState, NodeEdits } from './store';
 
 export { docLinksActions, useDocLinksStore } from './docLinks';
-export type { DocLinksState } from './docLinks';
+export type { DocLinksState, StoredDocRegion } from './docLinks';
 
 export {
   placeMethodologyCandidate,

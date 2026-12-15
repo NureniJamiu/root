@@ -6,6 +6,7 @@ import {
   canvasActions,
   graphWithLibrary,
   isRelationAllowed,
+  nodeFingerprint,
   nodeLabel,
   nodeOrdinals,
   nodeTypeLabel,
@@ -611,6 +612,27 @@ export function NodeInspectorRail({
   const selectedNode: Node | undefined = selectionId ? byId.get(selectionId) : undefined;
   const citingDocs = useDocLinksStore((st) => (selectionId ? st.byIdea[selectionId] : undefined));
   const docTitles = useDocLinksStore((st) => st.titles);
+  const regionsByDoc = useDocLinksStore((st) => st.regionsByDoc);
+  const selectedFingerprint = selectedNode ? nodeFingerprint(selectedNode) : null;
+  const staleDocIds = useMemo(() => {
+    const out = new Set<string>();
+    if (!selectedNode || !selectedFingerprint) return out;
+    for (const [docId, regs] of Object.entries(regionsByDoc)) {
+      if (regs.some((r) => r.nodeId === selectedNode.id && r.nodeFingerprint !== selectedFingerprint)) {
+        out.add(docId);
+      }
+    }
+    return out;
+  }, [regionsByDoc, selectedFingerprint, selectedNode]);
+  const linkedDocIds = useMemo(() => {
+    const set = new Set<string>(citingDocs ?? []);
+    if (selectedNode) {
+      for (const [docId, regs] of Object.entries(regionsByDoc)) {
+        if (regs.some((r) => r.nodeId === selectedNode.id)) set.add(docId);
+      }
+    }
+    return [...set];
+  }, [citingDocs, regionsByDoc, selectedNode]);
   const selectedEdge: Edge | undefined =
     !selectedNode && selectedEdgeId ? canvas.edges.find((e) => e.id === selectedEdgeId) : undefined;
   const labelOf = (node: Node): string => nodeLabel(node, ordinals);
@@ -801,24 +823,37 @@ export function NodeInspectorRail({
             {(onOpenDocumentAt || onInsertInDocument || onDraftFromBranch) && (
               <section className="flex flex-col gap-2" data-testid="inspector-documents">
                 <SectionLabel>In documents</SectionLabel>
-                {citingDocs && citingDocs.length > 0 ? (
+                {linkedDocIds.length > 0 ? (
                   <ul className="m-0 p-0 list-none flex flex-col gap-1">
-                    {citingDocs.map((docId) => (
-                      <li key={docId}>
-                        <button
-                          type="button"
-                          onClick={() => onOpenDocumentAt?.(docId, selectedNode.id)}
-                          className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-[2px] border border-rule bg-paper hover:border-ink hover:bg-sunken transition-colors cursor-pointer font-serif text-[14px] text-ink"
-                          data-testid="inspector-document-link"
-                        >
-                          <svg className="w-3.5 h-3.5 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                            <path d="M14 2v6h6" />
-                          </svg>
-                          <span className="truncate">{docTitles[docId] || 'Untitled document'}</span>
-                        </button>
-                      </li>
-                    ))}
+                    {linkedDocIds.map((docId) => {
+                      const isStale = staleDocIds.has(docId);
+                      return (
+                        <li key={docId}>
+                          <button
+                            type="button"
+                            onClick={() => onOpenDocumentAt?.(docId, selectedNode.id)}
+                            className="w-full text-left flex items-center justify-between gap-2 px-2 py-1.5 rounded-[2px] border border-rule bg-paper hover:border-ink hover:bg-sunken transition-colors cursor-pointer font-serif text-[14px] text-ink"
+                            data-testid="inspector-document-link"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <svg className="w-3.5 h-3.5 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                <path d="M14 2v6h6" />
+                              </svg>
+                              <span className="truncate">{docTitles[docId] || 'Untitled document'}</span>
+                            </span>
+                            {isStale && (
+                              <span
+                                className="font-mono text-[9px] uppercase tracking-[0.05em] px-1.5 py-0.5 rounded-[2px] bg-warning-soft text-warning border border-warning/30 shrink-0"
+                                data-testid="inspector-doc-stale-badge"
+                              >
+                                Needs review
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <p className="m-0 font-serif text-[13px] italic text-faint">Not cited in any document yet.</p>

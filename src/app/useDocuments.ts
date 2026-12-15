@@ -18,6 +18,7 @@ import type { JSONContent } from '@tiptap/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { docLinksActions } from '../data';
+import type { StoredDocRegion } from '../data';
 import { countWords, extractLinks } from '../editor/links';
 import { emptyDocumentStructure, reconcileStructureWithContent } from '../editor/structure';
 import type { DocumentStructure } from '../editor/structure';
@@ -27,6 +28,7 @@ import {
   fetchBacklinks,
   fetchDocument,
   fetchDocuments,
+  fetchProjectDocumentRegions,
   updateDocumentApi,
 } from '../lib/documents-api';
 import type { DocumentDetail, DocumentSummary } from '../lib/documents-api';
@@ -111,6 +113,23 @@ function linkedIdeas(content: JSONContent): string[] {
   return [...new Set([...mentions, ...embeds, ...libraryMentions])];
 }
 
+function storedRegionsOf(documentId: string, structure: DocumentStructure): StoredDocRegion[] {
+  const rows: StoredDocRegion[] = [];
+  for (const reg of structure.regions) {
+    for (const nodeId of reg.sourceNodeIds) {
+      rows.push({
+        documentId,
+        regionId: reg.id,
+        nodeId,
+        headingBlockId: reg.headingBlockId || null,
+        nodeFingerprint: reg.nodeSnapshots[nodeId]?.fingerprint ?? 'unknown',
+        ownership: reg.ownership,
+      });
+    }
+  }
+  return rows;
+}
+
 export function useDocuments(projectId: string): UseDocuments {
   const [documents, setDocuments] = useState<readonly DocumentSummary[]>([]);
   const [active, setActive] = useState<OpenDocument | null>(null);
@@ -146,6 +165,7 @@ export function useDocuments(projectId: string): UseDocuments {
           revisionsRef.current.set(documentId, result.summary.revision);
           setDocuments((list) => list.map((d) => (d.id === documentId ? result.summary : d)));
           docLinksActions.setDocumentLinks(documentId, linkedIdeas(snap.content));
+          docLinksActions.setDocumentRegions(documentId, storedRegionsOf(documentId, snap.structure));
           docLinksActions.setTitle(documentId, result.summary.title);
           return { ok: true };
         }
@@ -243,11 +263,15 @@ export function useDocuments(projectId: string): UseDocuments {
     if (!projectId) return undefined;
 
     void (async () => {
-      const [list, links] = await Promise.all([fetchDocuments(projectId), fetchBacklinks(projectId)]);
+      const [list, links, regions] = await Promise.all([
+        fetchDocuments(projectId),
+        fetchBacklinks(projectId),
+        fetchProjectDocumentRegions(projectId),
+      ]);
       if (cancelled) return;
       if (list) {
         setDocuments(list);
-        docLinksActions.reset(links ?? {}, Object.fromEntries(list.map((d) => [d.id, d.title])));
+        docLinksActions.reset(links ?? {}, Object.fromEntries(list.map((d) => [d.id, d.title])), regions ?? []);
         for (const d of list) revisionsRef.current.set(d.id, d.revision);
         const stored = readStored(ACTIVE_DOC_KEY(projectId));
         if (stored && list.some((d) => d.id === stored)) {
@@ -355,6 +379,7 @@ export function useDocuments(projectId: string): UseDocuments {
       setDocuments((list) => [detail, ...list.filter((d) => d.id !== detail.id)]);
       docLinksActions.setTitle(detail.id, detail.title);
       docLinksActions.setDocumentLinks(detail.id, linkedIdeas(detail.content));
+      docLinksActions.setDocumentRegions(detail.id, storedRegionsOf(detail.id, detail.structure));
       openSeqRef.current += 1;
       setIsOpening(false);
       show(detail);

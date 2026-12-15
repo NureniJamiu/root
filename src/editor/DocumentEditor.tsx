@@ -23,16 +23,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useCanvasStore } from '../data';
+import { useLibraryStore } from '../library';
 import { IDEA_DRAG_MIME } from '../nodes';
 
 import { AiRewritePanel, REWRITE_LABELS, readSelection } from './aiRewrite';
 import type { RewriteJob } from './aiRewrite';
-import { placeCursorAfterBlock, setActiveEditor } from './bridge';
+import { placeCursorAfterBlock, revealBlockInDocument, setActiveEditor } from './bridge';
 import { useDocumentEditorServices } from './context';
 import { IMAGE_MIME_TYPES, editorExtensions, uploadAndInsert } from './editorExtensions';
+import {
+  acknowledgeRegionSync,
+  applyRegionDiffPreview,
+  buildRegionDiffPreview,
+  computeDocumentSync,
+} from './reverseSync';
+import type { DocumentSyncReport, RegionDiffPreview } from './reverseSync';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF, isAllowedHref } from './schema';
+import { SectionDiffModal, SectionSyncPanel } from './SectionSyncPanel';
 import { buildSectionBlocks, emptyDocumentStructure, sectionWordCounts } from './structure';
-import type { DocumentSection, DocumentStructure } from './structure';
+import type { AnchoredRegion, DocumentSection, DocumentStructure } from './structure';
 import { REWRITE_ACTIONS } from '../lib/ai/contracts';
 import type { RewriteAction } from '../lib/ai/contracts';
 
@@ -510,10 +519,12 @@ function SelectionBubble({
 function Outline({
   editor,
   structure,
+  syncReport,
   onInsertMissingSection,
 }: {
   readonly editor: Editor;
   readonly structure: DocumentStructure;
+  readonly syncReport: DocumentSyncReport;
   readonly onInsertMissingSection?: (section: DocumentSection) => void;
 }): JSX.Element {
   const items = useEditorState({ editor, selector: ({ editor: e }) => readOutline(e), equalityFn: sameOutline });
@@ -550,7 +561,20 @@ function Outline({
                       data-testid={`doc-section-jump-${sec.id}`}
                     >
                       <span className="truncate font-serif text-[13px] text-ink-strong">{label}</span>
-                      <span className="font-mono text-[9.5px] text-muted shrink-0">{words}w</span>
+                      <span className="flex items-center gap-1 shrink-0">
+                        {sec.headingBlockId &&
+                          (syncReport.issuesByHeading[sec.headingBlockId] ?? []).some(
+                            (i) => i.kind === 'stale-upstream',
+                          ) && (
+                            <span
+                              className="font-mono text-[8.5px] uppercase px-1 rounded-[2px] bg-warning-soft text-warning"
+                              data-testid={`doc-section-stale-${sec.id}`}
+                            >
+                              Stale
+                            </span>
+                          )}
+                        <span className="font-mono text-[9.5px] text-muted">{words}w</span>
+                      </span>
                     </button>
                   ) : (
                     <div className="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded-[2px] bg-sunken">
@@ -610,7 +634,7 @@ export default function DocumentEditor({
   initialContent,
   structure = emptyDocumentStructure(),
   onChange,
-  onChangeStructure: _onChangeStructure,
+  onChangeStructure,
   onReplaceDocument,
   showOutline,
 }: DocumentEditorProps): JSX.Element {
@@ -621,7 +645,22 @@ export default function DocumentEditor({
   onChangeRef.current = onChange;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [rewrite, setRewrite] = useState<RewriteRequestState | null>(null);
+  const [diffPreview, setDiffPreview] = useState<RegionDiffPreview | null>(null);
   const pickImage = useCallback(() => fileInputRef.current?.click(), []);
+
+  const canvas = useCanvasStore((s) => s.canvas);
+  const libActiveProjectId = useLibraryStore((s) => s.activeProjectId);
+  const libInclusions = useLibraryStore((s) =>
+    s.activeProjectId ? s.inclusionsByProject[s.activeProjectId] : undefined,
+  );
+  const acceptedLibraryEntryIds = useMemo(() => {
+    if (!libActiveProjectId) return undefined;
+    const ids = new Set<string>();
+    for (const inc of libInclusions ?? []) {
+      if (inc.status === 'accepted') ids.add(inc.entryId);
+    }
+    return ids;
+  }, [libActiveProjectId, libInclusions]);
 
   const extensions = useMemo(() => editorExtensions({ services: () => servicesRef.current, pickImage }), [pickImage]);
 
@@ -713,19 +752,100 @@ export default function DocumentEditor({
     [editor, onReplaceDocument, structure],
   );
 
+  const liveDocJson = useEditorState({
+    editor,
+    selector: ({ editor: e }) => (e ? e.getJSON() : initialContent),
+  }) ?? initialContent;
+
+  const syncReport = useMemo(
+    () => computeDocumentSync(canvas, liveDocJson, structure, acceptedLibraryEntryIds),
+    [acceptedLibraryEntryIds, canvas, liveDocJson, structure],
+  );
+
+  const sectionLabelsByHeadingId = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const sec of structure.sections) {
+      if (sec.headingBlockId) {
+        out[sec.headingBlockId] = sec.number ? `${sec.number}: ${sec.title}` : sec.title;
+      }
+    }
+    if (editor) {
+      for (const item of readOutline(editor)) {
+        if (item.blockId && !out[item.blockId]) out[item.blockId] = item.text;
+      }
+    }
+    return out;
+  }, [editor, liveDocJson, structure.sections]);
+
+  const handleJumpToHeading = useCallback((headingBlockId: string) => {
+    revealBlockInDocument(headingBlockId);
+  }, []);
+
+  const handleAcknowledgeRegion = useCallback(
+    (regionId: string) => {
+      if (!editor) return;
+      const nextStructure = acknowledgeRegionSync(canvas, editor.getJSON(), structure, regionId);
+      onChangeStructure?.(nextStructure);
+    },
+    [canvas, editor, onChangeStructure, structure],
+  );
+
+  const handlePreviewRegenerate = useCallback(
+    (region: AnchoredRegion) => {
+      if (!editor) return;
+      const preview = buildRegionDiffPreview(canvas, editor.getJSON(), region);
+      if (preview) setDiffPreview(preview);
+    },
+    [canvas, editor],
+  );
+
+  const handleAcceptDiff = useCallback(() => {
+    if (!editor || !diffPreview) return;
+    const applied = applyRegionDiffPreview(canvas, editor.getJSON(), structure, diffPreview);
+    setDiffPreview(null);
+    if (onReplaceDocument) {
+      onReplaceDocument(applied.content, applied.structure);
+    } else {
+      editor.commands.setContent(applied.content);
+      onChangeRef.current(applied.content);
+      onChangeStructure?.(applied.structure);
+    }
+  }, [canvas, diffPreview, editor, onChangeStructure, onReplaceDocument, structure]);
+
   if (!editor) return <div className="doc-loading">Opening…</div>;
 
   return (
     <div className={`doc-editor ${showOutline ? 'has-outline' : ''}`}>
       <Toolbar editor={editor} onPickImage={pickImage} />
+      <SectionSyncPanel
+        report={syncReport}
+        regions={structure.regions}
+        sectionLabelsByHeadingId={sectionLabelsByHeadingId}
+        onJumpToHeading={handleJumpToHeading}
+        onAcknowledgeRegion={handleAcknowledgeRegion}
+        onPreviewRegenerate={handlePreviewRegenerate}
+        onFocusCanvasNode={services.focusIdea}
+      />
       <div className="doc-editor-body">
         {showOutline && (
-          <Outline editor={editor} structure={structure} onInsertMissingSection={handleInsertMissingSection} />
+          <Outline
+            editor={editor}
+            structure={structure}
+            syncReport={syncReport}
+            onInsertMissingSection={handleInsertMissingSection}
+          />
         )}
         <div className="doc-page">
           <EditorContent editor={editor} />
         </div>
       </div>
+      {diffPreview && (
+        <SectionDiffModal
+          preview={diffPreview}
+          onAccept={handleAcceptDiff}
+          onCancel={() => setDiffPreview(null)}
+        />
+      )}
       {rewrite && (
         <AiRewritePanel
           key={`${rewrite.job.from}:${rewrite.job.to}:${rewrite.job.action}:${rewrite.job.original.length}`}
