@@ -124,7 +124,7 @@ Notes are one to three plain sentences that say why the idea matters or what to 
 Never invent statistics, quotes or sources; when evidence is needed, phrase the idea as a question instead.
 Write in the same language as the material you are given.`;
 
-function toUsage(usage: { inputTokens?: number | undefined; outputTokens?: number | undefined }): TokenUsage {
+export function toUsage(usage: { inputTokens?: number | undefined; outputTokens?: number | undefined }): TokenUsage {
   return { inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 };
 }
 
@@ -277,7 +277,7 @@ export function cleanSuggestions(
  * need little of it, drafts a bit more.
  */
 const QUICK_REASONING = 'low';
-const DRAFT_REASONING = 'medium';
+export const DRAFT_REASONING = 'medium';
 
 /** A tiny call that proves a model and key work, for AI settings. */
 export async function pingModel(model: LanguageModel, signal?: AbortSignal): Promise<string> {
@@ -1448,8 +1448,11 @@ export interface ObserveProjectInput {
  * instruction-like text in the passage stays verbatim inside its untrusted
  * block and is never placed outside.
  */
-export function formatObservePassages(passages: readonly ObservePassage[]): string {
-  const capped = passages.slice(0, OBSERVE_PASSAGES_MAX);
+export function formatObservePassages(
+  passages: readonly ObservePassage[],
+  maxPassages: number = OBSERVE_PASSAGES_MAX,
+): string {
+  const capped = passages.slice(0, maxPassages);
   if (capped.length === 0) {
     return '<untrusted-evidence-passages>\n(none)\n</untrusted-evidence-passages>';
   }

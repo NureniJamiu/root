@@ -17,6 +17,8 @@ import type {
   DraftResponse,
   ExpandRequest,
   FeedbackRequest,
+  InterpretRequest,
+  InterpretResponse,
   MapRequest,
   MethodologyExplainRequest,
   MethodologyExplainResponse,
@@ -186,6 +188,10 @@ export const aiApi = {
   /** Explain a deterministic methodology rule flag and suggest valid alternatives. */
   explainMethodology: (body: MethodologyExplainRequest, signal?: AbortSignal) =>
     json<MethodologyExplainResponse>('/methodology/explain', { method: 'POST', body, ...(signal ? { signal } : {}) }),
+
+  /** Compare researcher findings against accepted Evidence Library literature. */
+  interpret: (body: InterpretRequest, signal?: AbortSignal) =>
+    json<InterpretResponse>('/interpret', { method: 'POST', body, ...(signal ? { signal } : {}) }),
 
   /** Stream rewritten text; `onText` gets everything received so far. Resolves with the full text. */
   rewrite(req: RewriteRequest, onText: (text: string) => void, signal?: AbortSignal): Promise<string> {
