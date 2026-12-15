@@ -17,10 +17,11 @@ import { documentToMarkdown } from './markdown';
 import type { CitationMode } from './notes';
 
 export type { CitationMode } from './notes';
+export type { PdfLayoutConfig } from './pdf';
 
-export type ExportFormat = 'markdown' | 'docx' | 'bibtex';
+export type ExportFormat = 'markdown' | 'docx' | 'pdf' | 'bibtex';
 
-const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', bibtex: 'bib' };
+const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', pdf: 'pdf', bibtex: 'bib' };
 
 /** Thrown when there is nothing to export; its message is meant for the reader. */
 export class NothingToExport extends Error {}
@@ -95,6 +96,9 @@ export async function exportDocument(
     const { text, count } = documentToBibtex(doc.content, ideas);
     if (count === 0) throw new NothingToExport('None of the ideas this document cites has a source yet.');
     blob = new Blob([text], { type: 'application/x-bibtex;charset=utf-8' });
+  } else if (format === 'pdf') {
+    const { documentToPdf } = await import('./pdf');
+    blob = await documentToPdf({ title: doc.title, content: doc.content, ideas, loadImage, citations });
   } else {
     const { documentToDocx } = await import('./docx');
     blob = await documentToDocx({ title: doc.title, content: doc.content, ideas, loadImage, citations });

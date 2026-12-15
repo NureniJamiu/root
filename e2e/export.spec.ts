@@ -30,7 +30,7 @@ async function writeCitingDocument(page: Page): Promise<void> {
   await page.keyboard.type('is the strongest finding.');
 }
 
-async function download(page: Page, format: 'markdown' | 'docx'): Promise<{ name: string; data: Buffer }> {
+async function download(page: Page, format: 'markdown' | 'docx' | 'pdf'): Promise<{ name: string; data: Buffer }> {
   await page.getByTestId('btn-doc-export').click();
   const pending = page.waitForEvent('download');
   await page.getByTestId(`btn-export-${format}`).click();
@@ -53,4 +53,9 @@ test('export a document as Markdown and Word with footnotes', async ({ dashboard
   const zip = await JSZip.loadAsync(word.data);
   expect(await zip.file('word/document.xml')!.async('string')).toContain('w:footnoteReference');
   expect(await zip.file('word/footnotes.xml')!.async('string')).toContain('Sleep improves memory (Topic).');
+
+  const pdf = await download(page, 'pdf');
+  expect(pdf.name).toBe('Sleep and learning.pdf');
+  expect(pdf.data.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  expect(pdf.data.byteLength).toBeGreaterThan(800);
 });
