@@ -24,6 +24,11 @@ import { indexGraph, relationOf } from './graph';
 /** Relations that carry evidence from sources, findings or interpretations. */
 const EVIDENCE_RELATIONS: readonly RelationId[] = ['supports', 'contradicts', 'notes-limitation'];
 const EVIDENCE_RELATION_SET: ReadonlySet<RelationId> = new Set(EVIDENCE_RELATIONS);
+/** Relations linking a finding/interpretation to a source card for literature comparison (M3). */
+const INTERPRETATION_SOURCE_RELATION_SET: ReadonlySet<RelationId> = new Set<RelationId>([
+  'consistent-with',
+  'conflicts-with',
+]);
 
 /** Card types whose Evidence_Relation to a theme counts as evidence for that theme. */
 const THEME_EVIDENCE_SUBJECTS: ReadonlySet<NodeTypeId> = new Set(['source', 'finding', 'interpretation']);
@@ -56,18 +61,31 @@ export const evidenceEdgeUnanchored: Rule = {
     for (const e of g.edges) {
       if (e.anchor !== undefined) continue;
       const relationType = relationOf(e);
-      if (!EVIDENCE_RELATION_SET.has(relationType)) continue;
-      const o = orient({ source: e.source, target: e.target, relationType }, typeOf);
-      if (o === null || typeOf(o.subject) !== 'source') continue;
-      out.push(
-        issue(
-          EVIDENCE_EDGE_UNANCHORED,
-          [o.subject, o.object],
-          e.id !== undefined ? [e.id] : [],
-          'No passage anchor',
-          'This evidence connector from a source has no passage anchor. Select a passage or evidence item to back it.',
-        ),
-      );
+      if (EVIDENCE_RELATION_SET.has(relationType)) {
+        const o = orient({ source: e.source, target: e.target, relationType }, typeOf);
+        if (o === null || typeOf(o.subject) !== 'source') continue;
+        out.push(
+          issue(
+            EVIDENCE_EDGE_UNANCHORED,
+            [o.subject, o.object],
+            e.id !== undefined ? [e.id] : [],
+            'No passage anchor',
+            'This evidence connector from a source has no passage anchor. Select a passage or evidence item to back it.',
+          ),
+        );
+      } else if (INTERPRETATION_SOURCE_RELATION_SET.has(relationType)) {
+        const o = orient({ source: e.source, target: e.target, relationType }, typeOf);
+        if (o === null || typeOf(o.object) !== 'source') continue;
+        out.push(
+          issue(
+            EVIDENCE_EDGE_UNANCHORED,
+            [o.subject, o.object],
+            e.id !== undefined ? [e.id] : [],
+            'No passage anchor',
+            'This literature comparison connector to a source has no passage anchor. Select a passage or evidence item to back it.',
+          ),
+        );
+      }
     }
     return out;
   },

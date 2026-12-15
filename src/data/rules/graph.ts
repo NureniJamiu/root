@@ -24,7 +24,7 @@ import type { GraphView } from '../model/rules';
 import type { UUID } from '../types';
 
 /** Relations that join two cards without one backing the other. */
-const NOT_BACKING: ReadonlySet<RelationId> = new Set<RelationId>(['contradicts']);
+const NOT_BACKING: ReadonlySet<RelationId> = new Set<RelationId>(['contradicts', 'conflicts-with']);
 
 /** The relation a rule reads for a connector: its own when known, `related-to` otherwise. */
 export function relationOf(edge: { readonly relationType?: RelationId | undefined }): RelationId {

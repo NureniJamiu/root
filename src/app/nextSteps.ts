@@ -93,6 +93,18 @@ const ISSUE_TEXT: Record<RuleId, readonly [string, (n: number) => string]> = {
     'An experimental design is missing a control condition or randomization scheme.',
     (n) => `${n} experimental designs are missing a control condition or randomization scheme.`,
   ],
+  'finding-uncompared': [
+    'A finding has not been compared against accepted literature yet.',
+    (n) => `${n} findings have not been compared against accepted literature yet.`,
+  ],
+  'hypothesis-untested': [
+    'A hypothesis has no supporting or contradicting findings linked yet.',
+    (n) => `${n} hypotheses have no supporting or contradicting findings linked yet.`,
+  ],
+  'conclusion-ignores-conflict': [
+    'A conclusion rests on a finding that conflicts with literature without an interpretation.',
+    (n) => `${n} conclusions rest on findings that conflict with literature without an interpretation.`,
+  ],
 };
 
 /** The cards a stage usually starts with, and how to ask for each. */

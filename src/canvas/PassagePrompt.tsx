@@ -29,14 +29,17 @@ import { getEntry } from '../library/api';
 import type { LibraryEntryDetail } from '../library/api';
 import { Button } from '../ui/Button';
 
-/** Evidence relations that require a backing Passage_Anchor when subject is a Source_Card. */
+/** Evidence and literature-comparison relations that require a backing Passage_Anchor with a Source_Card. */
 export const PASSAGE_PROMPT_RELATIONS: readonly RelationId[] = [
   'supports',
   'contradicts',
   'notes-limitation',
+  'consistent-with',
+  'conflicts-with',
 ];
 
 const PASSAGE_PROMPT_RELATION_SET: ReadonlySet<RelationId> = new Set(PASSAGE_PROMPT_RELATIONS);
+const SOURCE_OBJECT_RELATIONS: ReadonlySet<RelationId> = new Set<RelationId>(['consistent-with', 'conflicts-with']);
 
 const DIMENSION_LABELS: Readonly<Record<DimensionId, string>> = {
   publication: 'Publication',
@@ -53,9 +56,10 @@ const DIMENSION_LABELS: Readonly<Record<DimensionId, string>> = {
 };
 
 /**
- * Return the `Source_Card` that is the Validity_Map subject of `edge`, or
- * `null` when `edge` does not have a valid orientation whose subject is a
- * `source` node. Drawn direction does not matter (`orient()` resolves subject
+ * Return the `Source_Card` anchored by `edge`, or `null` when `edge` does not
+ * have a valid orientation involving a `source` node in the anchor-requiring
+ * role (`subject` for M1 evidence relations; `object` for M3 comparison
+ * relations). Drawn direction does not matter (`orient()` resolves subject
  * and object from the Validity_Map).
  */
 export function sourceCardForEvidenceEdge(
@@ -68,8 +72,9 @@ export function sourceCardForEvidenceEdge(
     (id) => byId.get(id)?.type,
   );
   if (oriented === null) return null;
-  const subject = byId.get(oriented.subject);
-  return subject && subject.type === 'source' ? subject : null;
+  const candidateId = SOURCE_OBJECT_RELATIONS.has(edge.relationType) ? oriented.object : oriented.subject;
+  const candidate = byId.get(candidateId);
+  return candidate && candidate.type === 'source' ? candidate : null;
 }
 
 /**

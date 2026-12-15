@@ -12,6 +12,19 @@ import type { Source, UUID } from '../types';
 import type { NodeTypeId } from './nodeTypes';
 import type { Provenance } from './provenance';
 import type { RelationId } from './relations';
+import type { StageId } from './stages';
+
+/** Three-way readiness assessment severity (product-decisions §10g). */
+export const ASSESSMENT_SEVERITIES = ['error', 'weakness', 'needs-human-judgment'] as const;
+export type AssessmentSeverity = (typeof ASSESSMENT_SEVERITIES)[number];
+export type DeterministicSeverity = Extract<AssessmentSeverity, 'error' | 'needs-human-judgment'>;
+export type RuleCategory = 'framing' | 'evidence' | 'methodology' | 'interpretation';
+
+export interface RuleMeta {
+  readonly stage: StageId;
+  readonly severity: DeterministicSeverity;
+  readonly category: RuleCategory;
+}
 
 /** Project-level inclusion status for a Library_Entry. */
 export type LibraryInclusionStatus = 'candidate' | 'accepted' | 'rejected';
@@ -76,6 +89,10 @@ export const RULE_IDS = [
   'objective-without-instrument-item',
   'instrument-without-items',
   'experimental-missing-control',
+  // New in M3 (interpretation loop).
+  'finding-uncompared',
+  'hypothesis-untested',
+  'conclusion-ignores-conflict',
 ] as const;
 
 export type RuleId = (typeof RULE_IDS)[number];
@@ -87,7 +104,39 @@ export type RuleId = (typeof RULE_IDS)[number];
 export const OBSERVATION_ONLY_RULES: ReadonlySet<RuleId> = new Set<RuleId>([
   'finding-unsourced',
   'objective-without-evidence',
+  'finding-uncompared',
+  'hypothesis-untested',
+  'conclusion-ignores-conflict',
 ]);
+
+/** Static stage, severity, and category metadata for every deterministic rule. */
+export const RULE_META: Readonly<Record<RuleId, RuleMeta>> = {
+  'conclusion-unbacked': { stage: 'interpretation', severity: 'error', category: 'evidence' },
+  'conclusion-open-question': { stage: 'interpretation', severity: 'error', category: 'evidence' },
+  'finding-dangling': { stage: 'literature', severity: 'error', category: 'evidence' },
+  'rq-without-objective': { stage: 'problem', severity: 'error', category: 'framing' },
+  'objective-without-rq': { stage: 'problem', severity: 'error', category: 'framing' },
+  'hypothesis-without-variable': { stage: 'problem', severity: 'error', category: 'framing' },
+  'objective-off-problem': { stage: 'problem', severity: 'error', category: 'framing' },
+  'relation-invalid': { stage: 'problem', severity: 'error', category: 'framing' },
+  'evidence-edge-unanchored': { stage: 'literature', severity: 'error', category: 'evidence' },
+  'source-unresolved': { stage: 'literature', severity: 'error', category: 'evidence' },
+  'anchor-unresolved': { stage: 'literature', severity: 'error', category: 'evidence' },
+  'interpretation-underived': { stage: 'interpretation', severity: 'error', category: 'evidence' },
+  'theme-without-evidence': { stage: 'literature', severity: 'error', category: 'evidence' },
+  'finding-unsourced': { stage: 'literature', severity: 'error', category: 'evidence' },
+  'objective-without-evidence': { stage: 'literature', severity: 'error', category: 'evidence' },
+  'methodology-approach-design-mismatch': { stage: 'methodology', severity: 'error', category: 'methodology' },
+  'methodology-design-instrument-mismatch': { stage: 'methodology', severity: 'error', category: 'methodology' },
+  'methodology-analysis-mismatch': { stage: 'methodology', severity: 'error', category: 'methodology' },
+  'instrument-item-unlinked': { stage: 'methodology', severity: 'error', category: 'methodology' },
+  'objective-without-instrument-item': { stage: 'methodology', severity: 'error', category: 'methodology' },
+  'instrument-without-items': { stage: 'methodology', severity: 'error', category: 'methodology' },
+  'experimental-missing-control': { stage: 'methodology', severity: 'error', category: 'methodology' },
+  'finding-uncompared': { stage: 'interpretation', severity: 'error', category: 'interpretation' },
+  'hypothesis-untested': { stage: 'interpretation', severity: 'error', category: 'interpretation' },
+  'conclusion-ignores-conflict': { stage: 'interpretation', severity: 'needs-human-judgment', category: 'interpretation' },
+};
 
 /** A rule's finding: deterministic, so it is a derived result with its own provenance. */
 export interface Issue {

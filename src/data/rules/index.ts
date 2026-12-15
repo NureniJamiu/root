@@ -22,6 +22,11 @@ import {
 } from './evidenceM1';
 import { hypothesisWithoutVariable, objectiveOffProblem, objectiveWithoutRq, rqWithoutObjective } from './framing';
 import {
+  conclusionIgnoresConflict,
+  findingUncompared,
+  hypothesisUntested,
+} from './interpretation';
+import {
   experimentalMissingControl,
   instrumentItemUnlinked,
   instrumentWithoutItems,
@@ -56,6 +61,9 @@ export const RULES: readonly Rule[] = [
   objectiveWithoutInstrumentItem,
   instrumentWithoutItems,
   experimentalMissingControl,
+  findingUncompared,
+  hypothesisUntested,
+  conclusionIgnoresConflict,
 ];
 
 const NONE: readonly Issue[] = [];
