@@ -37,6 +37,8 @@ export interface AppHeaderProps {
   readonly readerSlot?: ReactNode;
   /** The Observations panel toggle, before the AI menu. */
   readonly observationsSlot?: ReactNode;
+  /** The Research Readiness Assessment lens toggle, before the AI menu. */
+  readonly readinessSlot?: ReactNode;
   /** The Literature Discovery (Suggest papers) control, before the AI menu. */
   readonly discoverSlot?: ReactNode;
   /** The Stage 5 Methodology workspace & diagnostic toggle. */
@@ -86,6 +88,7 @@ export function AppHeader({
   aiSlot,
   readerSlot,
   observationsSlot,
+  readinessSlot,
   discoverSlot,
   methodologySlot,
 }: AppHeaderProps): JSX.Element {
@@ -276,6 +279,8 @@ export function AppHeader({
         {readerSlot}
 
         {observationsSlot}
+
+        {readinessSlot}
 
         {methodologySlot}
 

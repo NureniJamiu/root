@@ -55,6 +55,7 @@ import type { IntakeAnswer, NodeType, PassageAnchor, Position, Source, StageId, 
 import { IntakeDialog } from './IntakeDialog';
 import type { IntakeResult } from './IntakeDialog';
 import { MethodologyDrawer } from './MethodologyDrawer';
+import { ReadinessDrawer } from './ReadinessDrawer';
 import { StagePanel } from './StagePanel';
 import { DocumentEditorContext } from '../editor/context';
 import type { DocumentEditorServices } from '../editor/context';
@@ -498,6 +499,7 @@ export function AppShell(): JSX.Element {
   const [isAiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiPanel, setAiPanel] = useState<{ open: boolean; tab: AiPanelTab }>({ open: false, tab: 'ask' });
   const [isObservationsOpen, setIsObservationsOpen] = useState(false);
+  const [isReadinessOpen, setIsReadinessOpen] = useState(false);
   const [selectedLibraryEntryId, setSelectedLibraryEntryId] = useState<string | null>(null);
   const [reader, setReader] = useState<{
     open: boolean;
@@ -507,7 +509,14 @@ export function AppShell(): JSX.Element {
   }>({ open: false, url: null, paperTextTarget: null, passageEdgeId: null });
   const [passagePromptEdgeId, setPassagePromptEdgeId] = useState<UUID | null>(null);
 
-  const { currentCount: observationCount } = useProjectObservations(activeProjectId || null);
+  const {
+    currentCount: observationCount,
+    deterministic: deterministicObservations,
+  } = useProjectObservations(activeProjectId || null);
+  const readinessErrorCount = useMemo(
+    () => deterministicObservations.filter((o) => o.severity === 'error').length,
+    [deterministicObservations],
+  );
 
   // Load persisted observation dismissals for the active project without opening the panel (Reqs 17.1, 17.10).
   useEffect(() => {
@@ -521,11 +530,34 @@ export function AppShell(): JSX.Element {
     setIsObservationsOpen((prev) => {
       const next = !prev;
       if (next) {
+        setIsReadinessOpen(false);
+        setMethodologyOpen(false);
         setAiPanel((p) => ({ ...p, open: false }));
         setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
       }
       return next;
     });
+  }, []);
+
+  const handleToggleReadiness = useCallback(() => {
+    setIsReadinessOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsObservationsOpen(false);
+        setMethodologyOpen(false);
+        setAiPanel((p) => ({ ...p, open: false }));
+        setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
+      }
+      return next;
+    });
+  }, []);
+
+  const openReadiness = useCallback(() => {
+    setIsObservationsOpen(false);
+    setMethodologyOpen(false);
+    setAiPanel((p) => ({ ...p, open: false }));
+    setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
+    setIsReadinessOpen(true);
   }, []);
 
   const handleOpenLibraryEntry = useCallback(
@@ -538,11 +570,15 @@ export function AppShell(): JSX.Element {
 
   const openAiPanel = useCallback((tab: AiPanelTab) => {
     setIsObservationsOpen(false);
+    setIsReadinessOpen(false);
+    setMethodologyOpen(false);
     setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setAiPanel({ open: true, tab });
   }, []);
   const openReader = useCallback((url: string | null = null) => {
     setIsObservationsOpen(false);
+    setIsReadinessOpen(false);
+    setMethodologyOpen(false);
     setAiPanel((p) => ({ ...p, open: false }));
     setReader((r) => ({ open: true, url: url ?? r.url, paperTextTarget: null, passageEdgeId: null }));
   }, []);
@@ -986,11 +1022,45 @@ export function AppShell(): JSX.Element {
                 disabled={!isReady}
               />
             }
+            readinessSlot={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleToggleReadiness}
+                aria-expanded={isReadinessOpen}
+                aria-pressed={isReadinessOpen}
+                disabled={!isReady}
+                className={`text-[11px] px-2 ${isReadinessOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                title="Open Research Readiness Assessment"
+                data-testid="readiness-toggle"
+              >
+                <span>Readiness</span>
+                {!isReadinessOpen && readinessErrorCount > 0 && (
+                  <span
+                    className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger-fill text-white font-mono text-[10px] leading-none"
+                    data-testid="readiness-error-count"
+                    aria-label={`${readinessErrorCount} active ${readinessErrorCount === 1 ? 'error' : 'errors'}`}
+                  >
+                    {readinessErrorCount}
+                  </span>
+                )}
+              </Button>
+            }
             methodologySlot={
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setMethodologyOpen((prev) => !prev)}
+                onClick={() =>
+                  setMethodologyOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setIsObservationsOpen(false);
+                      setIsReadinessOpen(false);
+                      setAiPanel((p) => ({ ...p, open: false }));
+                    }
+                    return next;
+                  })
+                }
                 aria-pressed={isMethodologyOpen}
                 disabled={!isReady}
                 className={`text-[11px] px-2 ${isMethodologyOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
@@ -1173,6 +1243,36 @@ export function AppShell(): JSX.Element {
                 onFocusNode={focusIdea}
                 onOpenEntry={handleOpenLibraryEntry}
                 onOpenAnchor={handleOpenPassageAnchor}
+                onOpenReadiness={openReadiness}
+              />
+            )}
+
+            {isReady && (
+              <ReadinessDrawer
+                key={`readiness:${activeProjectId}`}
+                projectId={activeProjectId}
+                projectTitle={canvas.title}
+                open={isReadinessOpen}
+                onClose={() => setIsReadinessOpen(false)}
+                onFocusNode={(id) => {
+                  if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
+                  focusIdea(id);
+                }}
+                onSelectEdge={(edgeId) => {
+                  if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
+                  canvasActions.selectEdge(edgeId);
+                }}
+                onFocusStage={(stage) => {
+                  if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
+                  canvasActions.setWorkspace({ focusStage: stage ?? undefined });
+                }}
+                onOpenEntry={handleOpenLibraryEntry}
+                onOpenAnchor={handleOpenPassageAnchor}
+                onOpenDocument={sourceNav.onPassage}
+                onOpenMethodology={() => {
+                  setIsReadinessOpen(false);
+                  setMethodologyOpen(true);
+                }}
               />
             )}
 
@@ -1185,6 +1285,7 @@ export function AppShell(): JSX.Element {
                 onTabChange={(tab) => setAiPanel({ open: true, tab })}
                 onClose={() => setAiPanel((p) => ({ ...p, open: false }))}
                 nav={sourceNav}
+                onOpenReadiness={openReadiness}
               />
             )}
           </div>
