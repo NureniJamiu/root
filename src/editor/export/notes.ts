@@ -10,9 +10,9 @@
 import type { JSONContent } from '@tiptap/core';
 
 import { nodeTypeLabel } from '../../data';
-import type { Node, Source } from '../../data';
+import type { Node } from '../../data';
 import { CITATION_STYLES, formatReference, sortKey } from '../../lib/citation';
-import type { CitationStyle, Run } from '../../lib/citation';
+import type { CitationStyle, ReferenceSource, Run } from '../../lib/citation';
 import { markdownToPlainText, parseMarkdown } from '../../lib/markdown';
 import { IDEA_CARD, IDEA_REF } from '../links';
 
@@ -29,7 +29,7 @@ export interface Footnote {
   readonly excerpt: string;
   readonly links: readonly string[];
   /** The idea's recorded source, when it has one. */
-  readonly source?: Source;
+  readonly source?: ReferenceSource;
 }
 
 /**
@@ -45,10 +45,10 @@ export function footnoteRuns(note: Footnote, mode: CitationMode = 'notes'): Run[
   return [{ text: footnoteText(note) }];
 }
 
-/** The reference list for `notes` in `style`: each source once, sorted. */
+/** The reference list for `notes` in `style`: each source once, sorted (or appearance-ordered for IEEE). */
 export function referenceList(notes: readonly Footnote[], style: CitationStyle): { title: string; entries: Run[][] } {
   const seen = new Set<string>();
-  const sources: Source[] = [];
+  const sources: ReferenceSource[] = [];
   for (const n of notes) {
     if (!n.source) continue;
     const key = JSON.stringify(n.source);
@@ -56,8 +56,15 @@ export function referenceList(notes: readonly Footnote[], style: CitationStyle):
     seen.add(key);
     sources.push(n.source);
   }
+  const styleDef = CITATION_STYLES.find((s) => s.style === style);
+  const title = styleDef?.listTitle ?? 'References';
+  if (styleDef?.ordered) {
+    return {
+      title,
+      entries: sources.map((s, i) => formatReference(s, style, { index: i + 1 })),
+    };
+  }
   sources.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-  const title = CITATION_STYLES.find((s) => s.style === style)?.listTitle ?? 'References';
   return { title, entries: sources.map((s) => formatReference(s, style)) };
 }
 

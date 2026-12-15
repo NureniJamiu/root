@@ -2,7 +2,15 @@ import { describe, expect, test } from 'vitest';
 
 import { SOURCE_AUTHORS_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../../data';
 import type { Source } from '../../data';
-import { bibKey, bibtexEntry, citationFromMetadata, formatReference, parseName, referenceText } from '../citation';
+import {
+  bibKey,
+  bibtexEntry,
+  citationFromMetadata,
+  formatReference,
+  parseName,
+  referenceSourceFromMetadata,
+  referenceText,
+} from '../citation';
 
 const article: Source = {
   kind: 'article',
@@ -86,6 +94,79 @@ describe('Chicago', () => {
 
   test('book', () => {
     expect(referenceText(book, 'chicago')).toBe('Walker, Matthew. Why We Sleep. Scribner, 2017.');
+  });
+});
+
+describe('Harvard', () => {
+  test('journal article with DOI and volume/issue/pages', () => {
+    const rich = referenceSourceFromMetadata({
+      title: 'Sleep and memory consolidation',
+      authors: ['Matthew Walker', 'Stickgold, Robert'],
+      year: 2004,
+      container: 'Neuron',
+      volume: '44',
+      issue: '1',
+      pages: '121-133',
+      doi: '10.1016/j.neuron.2004.08.031',
+    });
+    expect(formatReference(rich, 'harvard')).toEqual([
+      { text: "Walker, M. and Stickgold, R. (2004) 'Sleep and memory consolidation', " },
+      { text: 'Neuron', italic: true },
+      { text: ', 44(1), pp. 121-133. doi: 10.1016/j.neuron.2004.08.031.' },
+    ]);
+  });
+
+  test('four or more authors collapse to et al.', () => {
+    expect(
+      referenceText(
+        {
+          kind: 'article',
+          title: 'Multi-author study',
+          authors: ['Ada Lovelace', 'Charles Babbage', 'Grace Hopper', 'Alan Turing'],
+          published: '2025',
+          container: 'Nature',
+        },
+        'harvard',
+      ),
+    ).toBe("Lovelace, A. et al. (2025) 'Multi-author study', Nature.");
+  });
+
+  test('book and web source with accessed date', () => {
+    expect(referenceText(book, 'harvard')).toBe('Walker, M. (2017) Why We Sleep. Scribner.');
+    expect(
+      referenceText(
+        { kind: 'web', title: 'Sleep tips', authors: ['NHS'], url: 'https://nhs.uk/sleep', accessed: '2026-10-15' },
+        'harvard',
+      ),
+    ).toBe("NHS (no date) 'Sleep tips'. Available at: https://nhs.uk/sleep (Accessed: 15 October 2026).");
+  });
+});
+
+describe('IEEE', () => {
+  test('numbered journal article with volume, issue, pages and DOI', () => {
+    const rich = referenceSourceFromMetadata({
+      title: 'Sleep and memory consolidation',
+      authors: ['Matthew Walker', 'Stickgold, Robert'],
+      year: 2004,
+      container: 'Neuron',
+      volume: '44',
+      issue: '1',
+      pages: '121-133',
+      doi: '10.1016/j.neuron.2004.08.031',
+    });
+    expect(referenceText(rich, 'ieee', { index: 1 })).toBe(
+      '[1] M. Walker and R. Stickgold, “Sleep and memory consolidation,” Neuron, vol. 44, no. 1, pp. 121-133, 2004, doi: 10.1016/j.neuron.2004.08.031.',
+    );
+  });
+
+  test('book and online resource', () => {
+    expect(referenceText(book, 'ieee', { index: 2 })).toBe('[2] M. Walker, Why We Sleep, Scribner, 2017.');
+    expect(
+      referenceText(
+        { kind: 'web', title: 'Sleep tips', authors: ['World Health Organization'], published: '2023-03-18', url: 'https://www.who.int/sleep' },
+        'ieee',
+      ),
+    ).toBe('World Health Organization, “Sleep tips,” Mar. 18, 2023. [Online]. Available: https://www.who.int/sleep');
   });
 });
 

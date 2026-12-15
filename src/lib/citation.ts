@@ -1,9 +1,9 @@
 /**
- * Formatting a source as a reference in APA (7th), MLA (9th) or Chicago
- * (17th, bibliography form), and as a BibTeX entry.
+ * Formatting a source as a reference in APA (7th), Harvard, MLA (9th), IEEE or
+ * Chicago (17th, bibliography form), and as a BibTeX entry.
  *
- * A reference is a list of runs, some italic, so the Word export can set
- * titles in italics and the Markdown export can wrap them in `*`. Fields a
+ * A reference is a list of runs, some italic, so the Word and PDF exports can
+ * set titles in italics and the Markdown export can wrap them in `*`. Fields a
  * source lacks are left out rather than guessed, so a source that is only a
  * link still gives a usable reference. Pure.
  */
@@ -11,16 +11,34 @@
 import { SOURCE_AUTHORS_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../data';
 import type { Source } from '../data';
 
-export type CitationStyle = 'apa' | 'mla' | 'chicago';
+export type CitationStyle = 'apa' | 'harvard' | 'mla' | 'ieee' | 'chicago';
+
+/**
+ * A citation source enriched with optional scholarly publication locator fields
+ * (`volume`, `issue`, `pages`) resolved from an Evidence Library entry.
+ */
+export interface ReferenceSource extends Source {
+  readonly volume?: string;
+  readonly issue?: string;
+  readonly pages?: string;
+}
 
 export interface Run {
   readonly text: string;
   readonly italic?: true;
 }
 
-export const CITATION_STYLES: ReadonlyArray<{ readonly style: CitationStyle; readonly label: string; readonly listTitle: string }> = [
+export const CITATION_STYLES: ReadonlyArray<{
+  readonly style: CitationStyle;
+  readonly label: string;
+  readonly listTitle: string;
+  /** True when the reference list is numbered in order of appearance rather than sorted alphabetically. */
+  readonly ordered?: true;
+}> = [
   { style: 'apa', label: 'APA', listTitle: 'References' },
+  { style: 'harvard', label: 'Harvard', listTitle: 'Reference List' },
   { style: 'mla', label: 'MLA', listTitle: 'Works Cited' },
+  { style: 'ieee', label: 'IEEE', listTitle: 'References', ordered: true },
   { style: 'chicago', label: 'Chicago', listTitle: 'Bibliography' },
 ];
 
@@ -134,7 +152,7 @@ function apaAuthors(names: readonly Name[]): string {
   return `${list.slice(0, 19).join(', ')}, … ${list[list.length - 1]}`;
 }
 
-function apa(s: Source): Run[] {
+function apa(s: ReferenceSource): Run[] {
   const names = (s.authors ?? []).map(parseName);
   const d = dateParts(s.published);
   const date =
@@ -152,11 +170,90 @@ function apa(s: Source): Run[] {
   if (names.length > 0 && title) runs.push(italicTitle(s) || s.kind === 'web' ? { text: title, italic: true } : { text: title }, { text: ' ' });
   if (s.container) {
     const sameAsAuthor = names.length === 1 && names[0]!.organisation && names[0]!.family === s.container;
-    if (s.kind === 'article') runs.push({ text: s.container, italic: true }, { text: '. ' });
-    else if (!sameAsAuthor) runs.push({ text: `${close(s.container)} ` });
+    if (s.kind === 'article') {
+      runs.push({ text: s.container, italic: true });
+      if (s.volume) {
+        runs.push({ text: ', ' }, { text: s.volume, italic: true });
+        if (s.issue) runs.push({ text: `(${s.issue})` });
+      } else if (s.issue) {
+        runs.push({ text: `, (${s.issue})` });
+      }
+      if (s.pages) runs.push({ text: `, ${s.pages}` });
+      runs.push({ text: '. ' });
+    } else if (!sameAsAuthor) runs.push({ text: `${close(s.container)} ` });
   }
   const url = link(s);
   if (url) runs.push({ text: url });
+  return tidy(runs).map((r, i, all) => (i === all.length - 1 && !r.italic ? { text: r.text.trimEnd() } : r));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Harvard (Cite Them Right)                                                  */
+/* -------------------------------------------------------------------------- */
+
+function harvardName(n: Name): string {
+  return n.organisation || !n.given ? n.family : `${n.family}, ${initials(n.given)}`;
+}
+
+function harvardAuthors(names: readonly Name[]): string {
+  const list = names.map(harvardName);
+  if (list.length === 1) return list[0]!;
+  if (list.length <= 3) return joinList(list, 'and', false);
+  return `${list[0]!} et al.`;
+}
+
+function harvardDate(d: DateParts): string {
+  return `${d.day ? `${d.day} ` : ''}${d.month ? `${MONTHS[d.month - 1]} ` : ''}${d.year}`;
+}
+
+function harvard(s: ReferenceSource): Run[] {
+  const names = (s.authors ?? []).map(parseName);
+  const d = dateParts(s.published);
+  const year = d ? `(${d.year})` : '(no date)';
+  const runs: Run[] = [];
+  if (names.length > 0) {
+    runs.push({ text: `${harvardAuthors(names)} ${year} ` });
+  } else if (s.title) {
+    if (italicTitle(s)) runs.push({ text: s.title, italic: true }, { text: ` ${year} ` });
+    else runs.push({ text: `'${s.title}' ${year} ` });
+  } else {
+    runs.push({ text: `${year} ` });
+  }
+
+  if (names.length > 0 && s.title) {
+    if (italicTitle(s)) {
+      runs.push({ text: close(s.title), italic: true }, { text: ' ' });
+    } else {
+      const hasMore = Boolean(s.container || s.volume || s.issue || s.pages);
+      runs.push({ text: `'${s.title.replace(/[.]+$/, '')}'${hasMore ? ', ' : '. '}` });
+    }
+  }
+
+  if (s.container) {
+    if (s.kind === 'article') {
+      runs.push({ text: s.container, italic: true });
+      const loc: string[] = [];
+      if (s.volume && s.issue) loc.push(`${s.volume}(${s.issue})`);
+      else if (s.volume) loc.push(s.volume);
+      else if (s.issue) loc.push(`(${s.issue})`);
+      if (s.pages) loc.push(`pp. ${s.pages}`);
+      runs.push({ text: loc.length > 0 ? `, ${loc.join(', ')}. ` : '. ' });
+    } else {
+      runs.push({ text: `${close(s.container)} ` });
+    }
+  } else if (!italicTitle(s) && (s.volume || s.pages)) {
+    const loc = [s.volume, s.pages ? `pp. ${s.pages}` : undefined].filter(Boolean).join(', ');
+    if (loc) runs.push({ text: `${loc}. ` });
+  }
+
+  if (s.doi) {
+    runs.push({ text: `doi: ${s.doi}.` });
+  } else if (s.url) {
+    const accessed = dateParts(s.accessed);
+    runs.push({
+      text: accessed ? `Available at: ${s.url} (Accessed: ${harvardDate(accessed)}).` : `Available at: ${s.url}.`,
+    });
+  }
   return tidy(runs).map((r, i, all) => (i === all.length - 1 && !r.italic ? { text: r.text.trimEnd() } : r));
 }
 
@@ -179,7 +276,7 @@ function mlaAuthors(names: readonly Name[]): string {
   return `${head}, et al`;
 }
 
-function mla(s: Source): Run[] {
+function mla(s: ReferenceSource): Run[] {
   const names = (s.authors ?? []).map(parseName);
   const d = dateParts(s.published);
   const runs: Run[] = [];
@@ -191,13 +288,91 @@ function mla(s: Source): Run[] {
   const tail: string[] = [];
   if (s.container && s.kind !== 'book') runs.push({ text: s.container, italic: true });
   if (s.container && s.kind === 'book') tail.push(s.container);
+  if (s.volume) tail.push(`vol. ${s.volume}`);
+  if (s.issue) tail.push(`no. ${s.issue}`);
   if (d) tail.push(mlaDate(d));
+  if (s.pages) tail.push(`pp. ${s.pages}`);
   const url = s.doi ? `https://doi.org/${s.doi}` : s.url?.replace(/^https?:\/\//i, '');
   if (url) tail.push(url);
   if (tail.length > 0) runs.push({ text: `${s.container && s.kind !== 'book' ? ', ' : ''}${tail.join(', ')}.` });
   else if (s.container && s.kind !== 'book') runs.push({ text: '.' });
   const accessed = s.kind === 'web' && !d ? dateParts(s.accessed) : null;
   if (accessed) runs.push({ text: ` Accessed ${mlaDate(accessed)}.` });
+  return tidy(runs).map((r, i, all) => (i === all.length - 1 && !r.italic ? { text: r.text.trimEnd() } : r));
+}
+
+/* -------------------------------------------------------------------------- */
+/* IEEE                                                                       */
+/* -------------------------------------------------------------------------- */
+
+const IEEE_MONTHS = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'Jun.', 'Jul.', 'Aug.', 'Sep.', 'Oct.', 'Nov.', 'Dec.'];
+
+function ieeeName(n: Name): string {
+  return n.organisation || !n.given ? n.family : `${initials(n.given)} ${n.family}`;
+}
+
+function ieeeAuthors(names: readonly Name[]): string {
+  const list = names.map(ieeeName);
+  if (list.length > 6) return `${list[0]!} et al.`;
+  return joinList(list, 'and');
+}
+
+function ieeeDate(d: DateParts): string {
+  if (!d.month) return d.year;
+  return `${IEEE_MONTHS[d.month - 1]} ${d.day ? `${d.day}, ` : ''}${d.year}`;
+}
+
+function ieee(s: ReferenceSource, index?: number): Run[] {
+  const names = (s.authors ?? []).map(parseName);
+  const d = dateParts(s.published);
+  const runs: Run[] = [];
+  if (index !== undefined) runs.push({ text: `[${index}] ` });
+  if (names.length > 0) runs.push({ text: `${ieeeAuthors(names)}, ` });
+
+  if (s.title) {
+    const cleanTitle = s.title.replace(/[.]+$/, '');
+    if (s.kind === 'book') {
+      runs.push({ text: cleanTitle, italic: true });
+    } else {
+      runs.push({ text: `“${cleanTitle},” ` });
+    }
+  }
+
+  const parts: string[] = [];
+  if (s.container) {
+    if (s.kind === 'book') {
+      parts.push(s.container);
+    } else {
+      runs.push({ text: s.container, italic: true });
+    }
+  }
+  if (s.volume) parts.push(`vol. ${s.volume}`);
+  if (s.issue) parts.push(`no. ${s.issue}`);
+  if (s.pages) parts.push(`pp. ${s.pages}`);
+  if (d) parts.push(ieeeDate(d));
+  if (s.doi) parts.push(`doi: ${s.doi}`);
+
+  const hasPreceding = Boolean(s.title && s.kind === 'book') || Boolean(s.container && s.kind !== 'book');
+  if (parts.length > 0) {
+    runs.push({ text: `${hasPreceding ? ', ' : ''}${parts.join(', ')}.` });
+  } else if (hasPreceding) {
+    runs.push({ text: '.' });
+  } else if (runs.length > 0 && !s.url) {
+    const last = runs[runs.length - 1]!;
+    runs[runs.length - 1] = {
+      ...last,
+      text: last.text.replace(/,\s*$/, '.').replace(/,”\s*$/, '.”'),
+    };
+  }
+
+  if (!s.doi && s.url) {
+    const accessed = dateParts(s.accessed);
+    const prefix = runs.length > 0 && !/[.”]$/.test(runs[runs.length - 1]!.text.trimEnd()) ? '' : ' ';
+    runs.push({
+      text: `${prefix}[Online]. Available: ${s.url}${accessed ? ` (accessed ${ieeeDate(accessed)})` : ''}`,
+    });
+  }
+
   return tidy(runs).map((r, i, all) => (i === all.length - 1 && !r.italic ? { text: r.text.trimEnd() } : r));
 }
 
@@ -220,7 +395,7 @@ function chicagoDate(d: DateParts): string {
   return `${MONTHS[d.month - 1]}${d.day ? ` ${d.day},` : ''} ${d.year}`;
 }
 
-function chicago(s: Source): Run[] {
+function chicago(s: ReferenceSource): Run[] {
   const names = (s.authors ?? []).map(parseName);
   const d = dateParts(s.published);
   const runs: Run[] = [];
@@ -231,8 +406,15 @@ function chicago(s: Source): Run[] {
   }
   if (s.container) {
     if (s.kind === 'book' || s.kind === 'report') runs.push({ text: `${s.container}${d ? `, ${d.year}` : ''}. ` });
-    else if (s.kind === 'article') runs.push({ text: s.container, italic: true }, { text: d ? ` (${d.year}). ` : '. ' });
-    else runs.push({ text: `${s.container}${d ? `, ${chicagoDate(d)}` : ''}. ` });
+    else if (s.kind === 'article') {
+      const volIssue = [s.volume, s.issue ? `no. ${s.issue}` : undefined].filter(Boolean).join(', ');
+      const yearPart = d ? ` (${d.year})` : '';
+      const pagesPart = s.pages ? `: ${s.pages}` : '';
+      runs.push(
+        { text: s.container, italic: true },
+        { text: `${volIssue ? ` ${volIssue}` : ''}${yearPart}${pagesPart}. ` },
+      );
+    } else runs.push({ text: `${s.container}${d ? `, ${chicagoDate(d)}` : ''}. ` });
   } else if (d) runs.push({ text: `${chicagoDate(d)}. ` });
   const accessed = s.kind === 'web' && !d ? dateParts(s.accessed) : null;
   if (accessed) runs.push({ text: `Accessed ${chicagoDate(accessed)}. ` });
@@ -245,14 +427,30 @@ function chicago(s: Source): Run[] {
 /* Public                                                                     */
 /* -------------------------------------------------------------------------- */
 
+export interface FormatReferenceOptions {
+  /** 1-based reference number for ordered numeric styles such as IEEE. */
+  readonly index?: number;
+}
+
 /** The source as a reference in `style`. */
-export function formatReference(source: Source, style: CitationStyle): Run[] {
-  return style === 'apa' ? apa(source) : style === 'mla' ? mla(source) : chicago(source);
+export function formatReference(source: ReferenceSource, style: CitationStyle, options?: FormatReferenceOptions): Run[] {
+  switch (style) {
+    case 'apa':
+      return apa(source);
+    case 'harvard':
+      return harvard(source);
+    case 'mla':
+      return mla(source);
+    case 'ieee':
+      return ieee(source, options?.index);
+    case 'chicago':
+      return chicago(source);
+  }
 }
 
 /** The reference as plain text (no italics). */
-export function referenceText(source: Source, style: CitationStyle): string {
-  return formatReference(source, style).map((r) => r.text).join('');
+export function referenceText(source: ReferenceSource, style: CitationStyle, options?: FormatReferenceOptions): string {
+  return formatReference(source, style, options).map((r) => r.text).join('');
 }
 
 /** The key a reference list is sorted by: first author's family name, else the title. */
@@ -299,7 +497,7 @@ export function bibKey(source: Source, taken: Set<string>): string {
 }
 
 /** The source as a BibTeX entry. */
-export function bibtexEntry(source: Source, key: string): string {
+export function bibtexEntry(source: ReferenceSource, key: string): string {
   const fields: Array<[string, string]> = [];
   const names = (source.authors ?? []).map(parseName);
   if (names.length > 0) {
@@ -310,6 +508,9 @@ export function bibtexEntry(source: Source, key: string): string {
     const field = source.kind === 'article' ? 'journal' : source.kind === 'book' ? 'publisher' : source.kind === 'report' ? 'institution' : 'organization';
     fields.push([field, bib(source.container)]);
   }
+  if (source.volume) fields.push(['volume', bib(source.volume)]);
+  if (source.issue) fields.push(['number', bib(source.issue)]);
+  if (source.pages) fields.push(['pages', bib(source.pages)]);
   const d = dateParts(source.published);
   if (d) {
     fields.push(['year', d.year]);
@@ -444,5 +645,23 @@ export function citationFromMetadata(meta: PublicationMetadataInput): Source {
     ...(container ? { container } : {}),
     ...(doi ? { doi } : {}),
     ...(url ? { url } : {}),
+  };
+}
+
+/**
+ * Build a full `ReferenceSource` for document reference lists and footnotes
+ * from a `Library_Entry`'s `Publication_Metadata`, preserving `volume`,
+ * `issue`, and `pages` alongside the base `Source` fields.
+ */
+export function referenceSourceFromMetadata(meta: PublicationMetadataInput): ReferenceSource {
+  const base = citationFromMetadata(meta);
+  const volume = citeText(meta.volume ?? (typeof meta.volume === 'number' ? String(meta.volume) : undefined));
+  const issue = citeText(meta.issue ?? (typeof meta.issue === 'number' ? String(meta.issue) : undefined));
+  const pages = citeText(meta.pages);
+  return {
+    ...base,
+    ...(volume ? { volume } : {}),
+    ...(issue ? { issue } : {}),
+    ...(pages ? { pages } : {}),
   };
 }

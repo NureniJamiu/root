@@ -161,4 +161,26 @@ describe('citation styles', () => {
     expect(out.text).toContain('@book{walker2017sleep,');
     expect(documentToBibtex(doc(p(ref(F1, ''))), withSource).count).toBe(0);
   });
+
+  test('Harvard sorts alphabetically while IEEE numbers in order of appearance', () => {
+    const S2 = '00000000-0000-4000-8000-000000000012';
+    const twoSources = new Map<string, Node>([
+      ...withSource,
+      [S2, {
+        ...idea(S2, 'finding', 'Early computing'),
+        source: { kind: 'article', title: 'Analytical engines', authors: ['Ada Lovelace'], published: '1843', container: 'Scientific Memoirs' },
+      }],
+    ]);
+    // Cite Walker (W) first, then Lovelace (L).
+    const content = doc(p(ref(S1, ''), t(' then '), ref(S2, '')));
+
+    const harvardMd = documentToMarkdown({ title: '', ideas: twoSources, content, citations: 'harvard' });
+    expect(harvardMd).toContain('## Reference List');
+    expect(harvardMd.indexOf('Lovelace, A.')).toBeLessThan(harvardMd.indexOf('Walker, M.'));
+
+    const ieeeMd = documentToMarkdown({ title: '', ideas: twoSources, content, citations: 'ieee' });
+    expect(ieeeMd).toContain('## References');
+    expect(ieeeMd).toContain('\\[1\\] M. Walker, *Why We Sleep*, Scribner, 2017.');
+    expect(ieeeMd).toContain('\\[2\\] A. Lovelace, “Analytical engines,” *Scientific Memoirs*, 1843.');
+  });
 });

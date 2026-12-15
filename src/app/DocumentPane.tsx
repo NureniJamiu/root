@@ -50,9 +50,11 @@ const EXPORT_OPTIONS: ReadonlyArray<{ readonly format: ExportFormat; readonly la
 
 const CITATION_MODES: ReadonlyArray<{ readonly mode: CitationMode; readonly label: string; readonly title: string }> = [
   { mode: 'notes', label: 'Idea notes', title: 'Footnotes say what each idea is, with the links in its notes' },
-  { mode: 'apa', label: 'APA', title: 'Footnotes and a reference list in APA style, from each idea’s source' },
-  { mode: 'mla', label: 'MLA', title: 'Footnotes and a Works Cited list in MLA style, from each idea’s source' },
-  { mode: 'chicago', label: 'Chicago', title: 'Footnotes and a bibliography in Chicago style, from each idea’s source' },
+  { mode: 'apa', label: 'APA', title: 'Footnotes and a reference list in APA style' },
+  { mode: 'harvard', label: 'Harvard', title: 'Footnotes and a Reference List in Harvard style' },
+  { mode: 'mla', label: 'MLA', title: 'Footnotes and a Works Cited list in MLA style' },
+  { mode: 'ieee', label: 'IEEE', title: 'Footnotes and a numbered References list in IEEE style' },
+  { mode: 'chicago', label: 'Chicago', title: 'Footnotes and a bibliography in Chicago style' },
 ];
 
 const CITATION_KEY = 'root-ui:export-citations';
@@ -136,12 +138,12 @@ function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1 z-30 w-[260px] bg-panel border border-rule rounded-[2px] shadow-[0_10px_30px_-12px_rgb(var(--shadow)/0.35)] py-1"
+          className="absolute right-0 top-full mt-1 z-30 w-[280px] bg-panel border border-rule rounded-[2px] shadow-[0_10px_30px_-12px_rgb(var(--shadow)/0.35)] py-1"
           data-testid="doc-export-menu"
         >
           <div className="px-3 pt-1.5 pb-2 border-b border-rule">
             <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-faint mb-1.5">Citations</span>
-            <div className="grid grid-cols-4 gap-0.5 p-0.5 bg-sunken rounded-[2px]" role="radiogroup" aria-label="Citation style">
+            <div className="grid grid-cols-3 gap-0.5 p-0.5 bg-sunken rounded-[2px]" role="radiogroup" aria-label="Citation style">
               {CITATION_MODES.map((m) => (
                 <button
                   key={m.mode}
