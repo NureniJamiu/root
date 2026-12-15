@@ -114,6 +114,8 @@ export interface NodeEdits {
 export interface CanvasState {
   canvas: Canvas;
   selection: { nodeId: UUID | null; edgeId: UUID | null };
+  /** Every card selected on the canvas (Ctrl/⌘-click or drag box); `selection.nodeId` is the inspected one. */
+  multiSelectedIds: readonly UUID[];
   /** `isNew` marks an idea that was just added, so Cancel can discard it. */
   editor: { openNodeId: UUID | null; isNew?: boolean };
   deletePrompt: { nodeId: UUID | null };
@@ -134,6 +136,7 @@ function initialState(): CanvasState {
   return {
     canvas: emptyCanvas(),
     selection: { nodeId: null, edgeId: null },
+    multiSelectedIds: [],
     editor: { openNodeId: null },
     deletePrompt: { nodeId: null },
     viewport: { x: 0, y: 0, zoom: 1 },
@@ -1058,6 +1061,13 @@ export const canvasActions = {
    */
   select(nodeId: UUID | null): void {
     useCanvasStore.setState({ selection: { nodeId, edgeId: null } });
+  },
+
+  /** Mirror the canvas's multi-selection (UI state only; never touches `canvas`). */
+  setMultiSelection(ids: readonly UUID[]): void {
+    const current = useCanvasStore.getState().multiSelectedIds;
+    if (current.length === ids.length && current.every((id, i) => id === ids[i])) return;
+    useCanvasStore.setState({ multiSelectedIds: [...ids] });
   },
 
   /**

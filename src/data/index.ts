@@ -144,6 +144,21 @@ export {
 export { cleanSource, sameSource } from './source';
 
 export {
+  affectedDownstream,
+  buildNodeSnapshots,
+  evaluateRegionSync,
+  nodeFingerprint,
+  stableFingerprintHash,
+} from './propagation';
+export type {
+  AffectedGraphObject,
+  PropagationRegionInput,
+  RegionNodeSnapshot,
+  RegionSyncIssue,
+  RegionSyncIssueKind,
+} from './propagation';
+
+export {
   RULES,
   badgeIssuesByEdge,
   badgeIssuesByNode,

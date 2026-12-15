@@ -61,8 +61,9 @@ import { StagePanel } from './StagePanel';
 import { DocumentEditorContext } from '../editor/context';
 import type { DocumentEditorServices } from '../editor/context';
 import { insertIdeaIntoDocument, revealBlockInDocument, revealIdeaInDocument } from '../editor/bridge';
-import { aiDraftToDocument } from '../editor/aiDraft';
+import { aiDraftToDocument, aiSelectionDraftToDocument } from '../editor/aiDraft';
 import { draftFromBranch } from '../editor/draftFromBranch';
+import { draftFromSelection } from '../editor/draftFromSelection';
 import { uploadAsset } from '../lib/documents-api';
 import {
   AppHeader,
@@ -467,6 +468,15 @@ export function AppShell(): JSX.Element {
     [createDocument, showDocuments],
   );
 
+  const multiSelectedIds = useCanvasStore((s) => s.multiSelectedIds);
+  const handleDraftFromSelection = useCallback(() => {
+    const { canvas: current, multiSelectedIds: ids } = useCanvasStore.getState();
+    const draft = draftFromSelection(current, ids, { expandBranchIfSingle: false });
+    if (!draft) return;
+    showDocuments();
+    void createDocument({ title: draft.title, content: draft.content, structure: draft.structure });
+  }, [createDocument, showDocuments]);
+
   /* ------------------------------- AI ---------------------------------- */
 
   const aiBusy = useAiProposalStore((s) => s.pending !== null || s.proposal !== null);
@@ -766,7 +776,7 @@ export function AppShell(): JSX.Element {
         const doc = aiDraftToDocument(useCanvasStore.getState().canvas, nodeId, res.draft);
         if (!doc) return;
         showDocuments();
-        await createDocument({ title: doc.title, content: doc.content });
+        await createDocument({ title: doc.title, content: doc.content, structure: doc.structure });
       } catch (error) {
         showNotice(error instanceof AiRequestError ? error.message : 'The AI draft failed.');
       } finally {
@@ -775,6 +785,24 @@ export function AppShell(): JSX.Element {
     },
     [createDocument, draftingWithAi, showDocuments],
   );
+
+  const handleDraftSelectionWithAi = useCallback(async () => {
+    if (draftingWithAi) return;
+    const ids = useCanvasStore.getState().multiSelectedIds;
+    if (ids.length === 0) return;
+    setDraftingWithAi(true);
+    try {
+      const res = await aiActions.draftSelection(ids);
+      const doc = aiSelectionDraftToDocument(useCanvasStore.getState().canvas, ids, res.draft);
+      if (!doc) return;
+      showDocuments();
+      await createDocument({ title: doc.title, content: doc.content, structure: doc.structure });
+    } catch (error) {
+      showNotice(error instanceof AiRequestError ? error.message : 'The AI draft failed.');
+    } finally {
+      setDraftingWithAi(false);
+    }
+  }, [createDocument, draftingWithAi, showDocuments]);
 
   const handleInsertInDocument = useCallback((nodeId: UUID) => {
     const idea = useCanvasStore.getState().canvas.nodes.find((n) => n.id === nodeId);
@@ -1216,6 +1244,11 @@ export function AppShell(): JSX.Element {
                     docs={docs}
                     selectedIdeaTitle={selectedIdea ? selectedIdea.title : null}
                     onDraftFromSelected={() => selectedIdea && handleDraftFromBranch(selectedIdea.id)}
+                    selectedCount={multiSelectedIds.length}
+                    onDraftFromSelection={handleDraftFromSelection}
+                    onDraftWithAiFromSelection={
+                      aiEnabled && multiSelectedIds.length > 1 ? () => void handleDraftSelectionWithAi() : undefined
+                    }
                     onDraftWithAiFromSelected={
                       aiEnabled && selectedIdea ? () => void handleDraftWithAi(selectedIdea.id) : undefined
                     }

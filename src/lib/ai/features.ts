@@ -23,7 +23,7 @@ import { ANCHORED_DIMENSION_IDS, DIMENSION_REASON_MAX } from '../evidence-record
 import type { DimensionId } from '../evidence-record';
 import type { RegistryRecord, ScholarlyRegistry } from '../scholarly-registry';
 import { resolveRefs } from './citations';
-import { describeBranch, describeExpandContext, describeOverview } from './context';
+import { describeBranch, describeExpandContext, describeOverview, describeSelection } from './context';
 import {
   DISCOVER_REASON_MAX,
   DISCOVER_WORKS_MAX,
@@ -368,30 +368,41 @@ export async function draftDocument(
   req: DraftRequest,
   signal?: AbortSignal,
 ): Promise<AiCallResult<DraftOutput>> {
-  const branch = describeBranch(req.canvas, req.rootId);
-  if (branch === null) throw new AiInputError('That idea is not on the canvas.');
+  const isMultiSelect = Boolean(req.nodeIds && req.nodeIds.length > 1);
+  const selectionOutline = isMultiSelect && req.nodeIds ? describeSelection(req.canvas, req.nodeIds) : null;
+  const singleRootId = req.rootId ?? req.nodeIds?.[0];
+  const branch = !isMultiSelect && singleRootId ? describeBranch(req.canvas, singleRootId) : null;
+
+  const outlineText = selectionOutline?.text ?? branch?.text ?? null;
+  const outlineIds = selectionOutline?.ids ?? branch?.ids ?? null;
+  if (outlineText === null || outlineIds === null) {
+    throw new AiInputError('That idea is not on the canvas.');
+  }
+
   const result = await generateText({
     model,
     output: Output.object({ schema: draftOutputSchema }),
     system: `You turn a researcher's map of connected ideas into the prose of a research document.
-You are given an outline: each line is an idea with its id, type, title and notes, indented under the idea it follows from.
+You are given an outline: each line is a research object with its id, type, title, structured fields, notes, and typed relationships.
 Return:
 - title: a clear document title.
-- intro: one or two paragraphs that introduce the root idea and say what the document covers.
-- sections: for each idea in the outline below the root that deserves prose, its id and one to three paragraphs about it.
+- intro: one or two paragraphs that introduce the selection and say what the document covers.
+- sections: for each object in the outline${isMultiSelect ? '' : ' below the root'} that deserves prose, its id and one to three paragraphs about it.
 Use only what the outline says. Where it gives no evidence, say what remains to be found instead of inventing facts, numbers, quotes or sources.
-Cite an idea inline by writing [[<its id>]] right after the words that rely on it. Only cite ids from the outline.
+Cite an object inline by writing [[<its id>]] right after the words that rely on it. Only cite ids from the outline.
 Write plain Markdown paragraphs: no headings (the document adds them), no lists unless the notes are a list.
 Write in the same language as the outline.`,
-    prompt: `Outline:\n${branch.text}${req.guidance ? `\n\nThe researcher asks for:\n${req.guidance}` : ''}`,
+    prompt: `Outline:\n${outlineText}${req.guidance ? `\n\nThe researcher asks for:\n${req.guidance}` : ''}`,
     maxRetries: 1,
     reasoning: DRAFT_REASONING,
     ...(signal ? { abortSignal: signal } : {}),
   });
-  const known = new Set(branch.ids);
+  const known = new Set(outlineIds);
   const seen = new Set<string>();
   const sections = result.output.sections.filter((s) => {
-    if (!known.has(s.ideaId) || s.ideaId === branch.root.id || seen.has(s.ideaId) || !s.text.trim()) return false;
+    if (!known.has(s.ideaId) || (!isMultiSelect && branch && s.ideaId === branch.root.id) || seen.has(s.ideaId) || !s.text.trim()) {
+      return false;
+    }
     seen.add(s.ideaId);
     return true;
   });

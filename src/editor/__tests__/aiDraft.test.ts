@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { addChild, addNode, emptyCanvas, updateNode } from '../../data';
-import { aiDraftToDocument, linkCitations } from '../aiDraft';
+import { aiDraftToDocument, aiSelectionDraftToDocument, linkCitations } from '../aiDraft';
 import { IDEA_REF } from '../links';
 
 function branch() {
@@ -50,6 +50,23 @@ describe('AI drafts', () => {
       [3, grandchild],
     ]);
     expect(JSON.stringify(doc.content)).toContain('Drafted with AI from');
+    expect(doc.structure.regions).toHaveLength(2);
+    expect(doc.structure.regions[0]?.origin).toBe('ai');
     expect(aiDraftToDocument(canvas, '00000000-0000-4000-8000-000000000000', { title: '', intro: '', sections: [] })).toBeNull();
+  });
+
+  it('drafts across an arbitrary multi-selection and stamps anchored AI regions', () => {
+    const { canvas, root, grandchild } = branch();
+    const doc = aiSelectionDraftToDocument(canvas, [root, grandchild], {
+      title: 'Multi-select AI draft',
+      intro: 'Overview.',
+      sections: [
+        { ideaId: root, text: `Root prose [[${root}]].` },
+        { ideaId: grandchild, text: `Grandchild prose [[${grandchild}]].` },
+      ],
+    })!;
+    expect(doc.title).toBe('Multi-select AI draft');
+    expect(doc.structure.regions).toHaveLength(2);
+    expect(doc.structure.regions.map((r) => r.sourceNodeIds[0])).toEqual([root, grandchild]);
   });
 });

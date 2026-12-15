@@ -92,11 +92,16 @@ export const expandRequestSchema = z.object({
 });
 export type ExpandRequest = z.infer<typeof expandRequestSchema>;
 
-export const draftRequestSchema = z.object({
-  rootId: z.string().uuid(),
-  canvas: promptCanvasSchema,
-  guidance: z.string().max(500).optional(),
-});
+export const draftRequestSchema = z
+  .object({
+    rootId: z.string().uuid().optional(),
+    nodeIds: z.array(z.string().uuid()).min(1).max(80).optional(),
+    canvas: promptCanvasSchema,
+    guidance: z.string().max(500).optional(),
+  })
+  .refine((d) => Boolean(d.rootId || (d.nodeIds && d.nodeIds.length > 0)), {
+    message: 'rootId or nodeIds is required',
+  });
 export type DraftRequest = z.infer<typeof draftRequestSchema>;
 
 export const REWRITE_ACTIONS = ['improve', 'shorten', 'expand', 'continue'] as const;

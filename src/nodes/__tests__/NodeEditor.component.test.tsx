@@ -38,6 +38,7 @@ function stateWithOneNode(): { state: CanvasState; nodeId: string } {
   const state: CanvasState = {
     canvas,
     selection: { nodeId: null, edgeId: null },
+    multiSelectedIds: [],
     editor: { openNodeId: nodeId },
     deletePrompt: { nodeId: null },
     viewport: { x: 0, y: 0, zoom: 1 },

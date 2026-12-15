@@ -181,6 +181,11 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
     }
   }, [selectedNodeId]);
 
+  // Publish every selected card so the document pane can draft from them all.
+  useEffect(() => {
+    canvasActions.setMultiSelection([...multiSelected]);
+  }, [multiSelected]);
+
   // Card sizes measured by React Flow. React Flow keeps width/height on the
   // node objects it is given, so they are merged back in below.
   const [sizes, setSizes] = useState<ReadonlyMap<UUID, NodeSize>>(() => new Map());

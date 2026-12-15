@@ -10,8 +10,9 @@
 
 import type { JSONContent } from '@tiptap/core';
 
-import { outgoingIndex } from '../data';
+import { buildNodeSnapshots, nodeTypeLabel, outgoingIndex } from '../data';
 import type { Canvas, Node, UUID } from '../data';
+import { now } from '../data/time';
 import { parseSourceMarker } from '../lib/ai/citations';
 import type { DraftOutput } from '../lib/ai/contracts';
 import type { PublicationMetadataInput } from '../lib/citation';
@@ -19,6 +20,8 @@ import type { PublicationMetadataInput } from '../lib/citation';
 import { notesToBlocks } from './draftFromBranch';
 import { IDEA_REF, SOURCE_REF } from './links';
 import { formatLibraryChipLabel } from './nodeViews';
+import { computeRegionProseHash, emptyDocumentStructure } from './structure';
+import type { AnchoredRegion, DocumentStructure } from './structure';
 
 const CITATION = /\[\[([^\]\s]{1,4096})\]\]/g;
 
@@ -121,11 +124,17 @@ export function aiDraftToDocument(
   canvas: Canvas,
   rootId: UUID,
   draft: DraftOutput,
-): { title: string; content: JSONContent } | null {
+  options: {
+    readonly libraryById?: ReadonlyMap<string, DraftLibrarySource>;
+    readonly aiModel?: string;
+  } = {},
+): { title: string; content: JSONContent; structure: DocumentStructure } | null {
   const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
   const root = byId.get(rootId);
   if (!root) return null;
   const depth = depths(canvas, rootId);
+  const timestamp = now();
+  const regions: AnchoredRegion[] = [];
   const content: JSONContent[] = [
     {
       type: 'paragraph',
@@ -136,14 +145,136 @@ export function aiDraftToDocument(
       ],
     },
   ];
-  content.push(...linkCitations(notesToBlocks(draft.intro), byId));
-  for (const section of draft.sections) {
+  content.push(...linkCitations(notesToBlocks(draft.intro), byId, options.libraryById));
+  draft.sections.forEach((section, index) => {
     const idea = byId.get(section.ideaId);
-    if (!idea) continue;
+    if (!idea) return;
     const level = (depth.get(idea.id) ?? 2) <= 1 ? 2 : 3;
-    content.push({ type: 'heading', attrs: { level }, content: [mention(idea)] });
-    content.push(...linkCitations(notesToBlocks(section.text), byId));
-  }
+    const headingId = `ai-reg-${idea.id.slice(0, 8)}-${index}`;
+    const blockIds: string[] = [headingId];
+    content.push({ type: 'heading', attrs: { level, id: headingId }, content: [mention(idea)] });
+    const secBlocks = linkCitations(notesToBlocks(section.text), byId, options.libraryById).map((b, bIdx) => {
+      const bid = `${headingId}-b${bIdx}`;
+      blockIds.push(bid);
+      return { ...b, attrs: { ...(b.attrs ?? {}), id: bid } };
+    });
+    content.push(...secBlocks);
+
+    const scopeIds = new Set<UUID>([idea.id, root.id]);
+    for (const e of canvas.edges) {
+      if (e.source === idea.id) scopeIds.add(e.target);
+      if (e.target === idea.id) scopeIds.add(e.source);
+    }
+    regions.push({
+      id: `region-${idea.id.slice(0, 8)}-${index}`,
+      headingBlockId: headingId,
+      blockIds,
+      sourceNodeIds: [idea.id],
+      sourceLibraryEntryIds: [],
+      nodeSnapshots: buildNodeSnapshots(canvas, [...scopeIds]),
+      proseBaselineHash: 'pending',
+      ownership: 'generated',
+      origin: 'ai',
+      ...(options.aiModel ? { aiModel: options.aiModel } : {}),
+      syncedAt: timestamp,
+    });
+  });
   content.push({ type: 'paragraph' });
-  return { title: draft.title || root.title || 'Untitled draft', content: { type: 'doc', content } };
+  const finalContent: JSONContent = { type: 'doc', content };
+  const structure: DocumentStructure = {
+    ...emptyDocumentStructure(),
+    regions: regions.map((r) => ({ ...r, proseBaselineHash: computeRegionProseHash(finalContent, r) })),
+  };
+  return { title: draft.title || root.title || 'Untitled draft', content: finalContent, structure };
+}
+
+/**
+ * Turn an AI multi-select draft into a document with anchored `AnchoredRegion`
+ * records for every drafted section.
+ */
+export function aiSelectionDraftToDocument(
+  canvas: Canvas,
+  selectedIds: readonly UUID[],
+  draft: DraftOutput,
+  options: {
+    readonly libraryById?: ReadonlyMap<string, DraftLibrarySource>;
+    readonly aiModel?: string;
+  } = {},
+): { title: string; content: JSONContent; structure: DocumentStructure } | null {
+  const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
+  const selected = [...new Set(selectedIds)].map((id) => byId.get(id)).filter((n): n is Node => Boolean(n));
+  if (selected.length === 0) return null;
+
+  const timestamp = now();
+  const regions: AnchoredRegion[] = [];
+  const content: JSONContent[] = [
+    {
+      type: 'paragraph',
+      content: [
+        {
+          type: 'text',
+          text: `Drafted with AI from ${selected.length} selected objects (`,
+          marks: [{ type: 'italic' }],
+        },
+        ...selected.slice(0, 4).flatMap((n, i) =>
+          i === 0 ? [mention(n)] : [{ type: 'text', text: ', ', marks: [{ type: 'italic' }] }, mention(n)],
+        ),
+        {
+          type: 'text',
+          text: '). Check each claim against your sources before you rely on it.',
+          marks: [{ type: 'italic' }],
+        },
+      ],
+    },
+  ];
+  content.push(...linkCitations(notesToBlocks(draft.intro), byId, options.libraryById));
+
+  draft.sections.forEach((section, index) => {
+    const idea = byId.get(section.ideaId);
+    if (!idea) return;
+    const headingId = `ai-sel-${idea.id.slice(0, 8)}-${index}`;
+    const blockIds: string[] = [headingId];
+    content.push({
+      type: 'heading',
+      attrs: { level: 2, id: headingId },
+      content: [{ type: 'text', text: `${nodeTypeLabel(idea.type)}: ` }, mention(idea)],
+    });
+    const secBlocks = linkCitations(notesToBlocks(section.text), byId, options.libraryById).map((b, bIdx) => {
+      const bid = `${headingId}-b${bIdx}`;
+      blockIds.push(bid);
+      return { ...b, attrs: { ...(b.attrs ?? {}), id: bid } };
+    });
+    content.push(...secBlocks);
+
+    const scopeIds = new Set<UUID>([idea.id]);
+    for (const e of canvas.edges) {
+      if (e.source === idea.id) scopeIds.add(e.target);
+      if (e.target === idea.id) scopeIds.add(e.source);
+    }
+    regions.push({
+      id: `region-${idea.id.slice(0, 8)}-${index}`,
+      headingBlockId: headingId,
+      blockIds,
+      sourceNodeIds: [idea.id],
+      sourceLibraryEntryIds: [],
+      nodeSnapshots: buildNodeSnapshots(canvas, [...scopeIds]),
+      proseBaselineHash: 'pending',
+      ownership: 'generated',
+      origin: 'ai',
+      ...(options.aiModel ? { aiModel: options.aiModel } : {}),
+      syncedAt: timestamp,
+    });
+  });
+
+  content.push({ type: 'paragraph' });
+  const finalContent: JSONContent = { type: 'doc', content };
+  const structure: DocumentStructure = {
+    ...emptyDocumentStructure(),
+    regions: regions.map((r) => ({ ...r, proseBaselineHash: computeRegionProseHash(finalContent, r) })),
+  };
+  return {
+    title: draft.title || selected[0]!.title || 'Untitled draft',
+    content: finalContent,
+    structure,
+  };
 }

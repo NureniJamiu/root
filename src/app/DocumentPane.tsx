@@ -188,6 +188,10 @@ export interface DocumentPaneProps {
   /** Title of the selected idea, when one is selected (offers "Draft from"). */
   readonly selectedIdeaTitle: string | null;
   readonly onDraftFromSelected: () => void;
+  /** Cards selected on the canvas (Ctrl/⌘-click or drag box). */
+  readonly selectedCount?: number;
+  readonly onDraftFromSelection?: (() => void) | undefined;
+  readonly onDraftWithAiFromSelection?: (() => void) | undefined;
   /** Have AI write a draft from the selected idea; absent when AI drafting is unavailable. */
   readonly onDraftWithAiFromSelected?: (() => void) | undefined;
   readonly isDraftingWithAi?: boolean;
@@ -198,6 +202,9 @@ export function DocumentPane({
   docs,
   selectedIdeaTitle,
   onDraftFromSelected,
+  selectedCount = 0,
+  onDraftFromSelection,
+  onDraftWithAiFromSelection,
   onDraftWithAiFromSelected,
   isDraftingWithAi = false,
   onClosePane,
@@ -364,6 +371,9 @@ export function DocumentPane({
             }
             selectedIdeaTitle={selectedIdeaTitle}
             onDraftFromSelected={onDraftFromSelected}
+            selectedCount={selectedCount}
+            onDraftFromSelection={onDraftFromSelection}
+            onDraftWithAiFromSelection={onDraftWithAiFromSelection}
             onDraftWithAiFromSelected={onDraftWithAiFromSelected}
             isDraftingWithAi={isDraftingWithAi}
           />
@@ -380,6 +390,9 @@ function StartPage({
   onCreate,
   selectedIdeaTitle,
   onDraftFromSelected,
+  selectedCount,
+  onDraftFromSelection,
+  onDraftWithAiFromSelection,
   onDraftWithAiFromSelected,
   isDraftingWithAi,
 }: {
@@ -393,6 +406,9 @@ function StartPage({
   ) => void;
   readonly selectedIdeaTitle: string | null;
   readonly onDraftFromSelected: () => void;
+  readonly selectedCount: number;
+  readonly onDraftFromSelection: (() => void) | undefined;
+  readonly onDraftWithAiFromSelection: (() => void) | undefined;
   readonly onDraftWithAiFromSelected: (() => void) | undefined;
   readonly isDraftingWithAi: boolean;
 }): JSX.Element {
@@ -417,6 +433,39 @@ function StartPage({
             <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">Draft from the canvas</span>
             <span className="block mt-1 font-serif text-[17px] text-ink-strong">
               Outline a document from “{selectedIdeaTitle || 'Untitled idea'}” and the ideas below it
+            </span>
+          </button>
+        )}
+
+        {selectedCount > 1 && onDraftFromSelection && (
+          <button
+            type="button"
+            onClick={onDraftFromSelection}
+            className="text-left p-4 rounded-[2px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
+            data-testid="btn-start-draft-from-selection"
+          >
+            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+              Draft from {selectedCount} selected objects
+            </span>
+            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+              One section per card, grouped by type, linked to the canvas so edits there flag these sections
+            </span>
+          </button>
+        )}
+
+        {selectedCount > 1 && onDraftWithAiFromSelection && (
+          <button
+            type="button"
+            onClick={onDraftWithAiFromSelection}
+            disabled={isDraftingWithAi}
+            className="text-left p-4 rounded-[2px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            data-testid="btn-start-draft-selection-with-ai"
+          >
+            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+              {isDraftingWithAi ? 'Drafting…' : `✦ Draft with AI (${selectedCount} selected)`}
+            </span>
+            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+              Have AI write a first draft across your {selectedCount} selected objects, citing each object
             </span>
           </button>
         )}
