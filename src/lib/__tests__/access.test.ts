@@ -127,13 +127,13 @@ describe('resolveAccess', () => {
     expect(access!.can('comment', { kind: 'node', id: 'objective-1' })).toBe(false);
   });
 
-  it('keeps a trashed project readable and restorable by its owner, nothing more', async () => {
+  it('keeps a trashed project restorable by its owner, nothing more', async () => {
     await sql.run('UPDATE project SET deletedAt = ? WHERE id = ?', NOW, PROJECT);
     await addMember(sql, SUPERVISOR, 'supervisor');
     const owner = await resolveAccess(sql, OWNER, PROJECT);
     expect(owner).not.toBeNull();
     expect(owner!.deleted).toBe(true);
-    expect(owner!.can('view')).toBe(true);
+    expect(owner!.can('view')).toBe(false);
     expect(owner!.can('manage')).toBe(true);
     expect(owner!.can('edit')).toBe(false);
     expect(owner!.can('comment')).toBe(false);

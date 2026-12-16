@@ -29,7 +29,7 @@ export interface Access {
   readonly ownerId: string;
   readonly role: ProjectRole;
   readonly scopeKind: ScopeKind;
-  /** A project in the trash is readable and restorable by its owner, nothing more. */
+  /** A project in the trash can only be restored or purged by its owner. */
   readonly deleted: boolean;
   can(capability: Capability, target?: AccessTarget): boolean;
 }
@@ -68,7 +68,7 @@ function makeAccess(
 
   function can(capability: Capability, target?: AccessTarget): boolean {
     if (role === 'owner') {
-      return deleted ? capability === 'view' || capability === 'manage' : true;
+      return deleted ? capability === 'manage' : true;
     }
     if (deleted) return false;
     // Editing the graph, documents or inclusions is the owner's alone. The
