@@ -220,3 +220,13 @@ Components follow desktop-first information density, featuring sharp hairline fr
 
 ### Inspector Panels & Document Drawers
 - Docked flush against the window edges. Structured via header ribbons containing breadcrumb coordinates in `label-md` and segmented by continuous `1px solid #ebebeb` horizontal and vertical lines.
+
+### Collaboration & Governance Surfaces
+- **Role badge:** Shared projects carry a quiet mono label in the project rail (`SUPERVISOR`, `VIEWER`); the owner's own projects carry none. Access is legible from the list, not from a modal.
+- **Feedback thread:** The inspector's Feedback section sits below the card's properties, headed in mono and listing each comment as a flat row with its author, age, and open/resolved state. Replies indent by a single hairline; nothing nests deeper. The composer is a plain bordered textarea and one primary button. A comment that touches other objects lists them as small muted rows, never as links that move the canvas.
+- **Read-only mode:** A supervisor or viewer sees the same layout with editing controls absent rather than disabled: no Add Idea, no library, no project menu. The canvas still pans, selects, and opens the inspector, because reading is the point.
+- **Drawers:** History, export, and integrity share the right-side drawer shell: a 44px header ribbon, a mono eyebrow, a title in the serif, and a ghost Close. Content scrolls, never the header.
+- **History:** Events are one line each, grouped by day, with the actor in mono and the change in serif. Restoring a checkpoint is a secondary button that names what it will replace.
+- **Integrity:** Five stacked sections (A–E) separated by hairline rules. Counts are set in mono at the same size as their labels, lists are flat sunken rows, and the non-goal sentence sits at the top in a bordered note. There is deliberately no gauge, percentage, or score.
+- **Trash:** The rail's Trash section is collapsed by default and expands in place. A trashed row shows its purge date in mono; Restore is a text button and Purge needs a second confirmation. The destructive colour appears only on the confirming control.
+- **Privacy:** `/privacy` uses the public page layout: a serif headline, short serif paragraphs, and one bordered zone for account erasure that requires typing the phrase before the button enables.

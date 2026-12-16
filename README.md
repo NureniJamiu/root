@@ -8,6 +8,9 @@ A visual canvas for research. Connect topics, findings, questions and conclusion
 - **Documents**: a TipTap editor next to the canvas. Type `@` to cite an idea, `/` for blocks, drag a card in to embed it, select text and choose *Make idea* to send it to the canvas, or draft a whole document from a branch. Cards show which documents cite them.
 - **AI (optional)**: map a topic into a starting tree of ideas, suggest ideas connected to one idea, draft a document from a branch with citations, and rewrite selected text. Suggestions appear as dashed cards you accept or discard. Runs on Google Gemini by default (free tier), or Claude, OpenRouter or a local Ollama; people can add their own keys.
 - **Accounts**: email and password (Better Auth), with password reset by email. Everything is saved to the server per user.
+- **Collaboration**: invite a supervisor to read a project, comment on individual cards, and see what a comment touches; invite a viewer to read without commenting. Roles are shown in the project rail. Invites are email-bound and expire after seven days.
+- **History, export and trash**: the owner gets an append-only change history with checkpoints to restore, a JSON or ZIP export of the project, and a 30-day trash with restore and permanent purge.
+- **Integrity**: one drawer that counts where cards came from, lists each AI contribution, checks citations, collects contradictions and limitations, and says plainly that it detects neither plagiarism nor AI authorship.
 
 Stack: React 18, Vite, Tailwind, React Flow, Zustand, TipTap 3; Express 5, Better Auth, SQLite (better-sqlite3).
 
@@ -22,7 +25,7 @@ npm run auth:migrate        # create the database tables
 npm run dev:full            # API on :3001 and the app on http://localhost:5173
 ```
 
-Without Resend keys, password reset links are printed in the API server's log.
+Without Resend keys, password reset links and project invitations are printed in the API server's log.
 
 ### AI
 
@@ -76,6 +79,7 @@ Set these in the host's environment (see `.env.example`):
 | `GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_BASE_URL` | Optional. Any of these turns AI on; see `.env.example`. |
 | `AI_KEY_SECRET` | Encrypts the API keys people save. Defaults to `BETTER_AUTH_SECRET`; set it once and keep it, or saved keys stop working. |
 | `AI_DEFAULT_PLAN` | `free` (default in production) or `pro`. |
+| `PROJECT_RETENTION_DAYS` | Days a deleted project stays restorable. Defaults to 30. |
 
 SQLite needs a host with a persistent disk (Render, Railway or Fly.io with a volume, or a small VPS). Back up the database file. Never commit `.env` or the database.
 
