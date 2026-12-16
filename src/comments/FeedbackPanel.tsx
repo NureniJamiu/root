@@ -27,7 +27,8 @@ export function NodeCommentBadge({ nodeId }: { readonly nodeId: UUID }): JSX.Ele
           comment.objectKind === 'node' &&
           comment.objectId === nodeId &&
           comment.status === 'open' &&
-          !comment.parentId,
+          !comment.parentId &&
+          !comment.deletedAt,
       ).length ?? 0
     );
   });
@@ -68,16 +69,26 @@ function CommentRow({
   readonly onResolve?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
 }): JSX.Element {
+  const deleted = comment.deletedAt !== null;
   return (
-    <li className="flex flex-col gap-1 py-2" data-testid={`comment-${comment.id}`}>
+    <li
+      className="flex flex-col gap-1 py-2"
+      data-testid={deleted ? `comment-deleted-${comment.id}` : `comment-${comment.id}`}
+    >
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-serif text-[12.5px] font-medium text-ink-strong truncate">
           {comment.authorName || comment.authorEmail || 'Someone'}
         </span>
         <span className="font-mono text-[9px] text-muted shrink-0">{formatWhen(comment.createdAt)}</span>
       </div>
-      <p className="m-0 whitespace-pre-wrap font-serif text-[13px] leading-[19px] text-ink-read">{comment.body}</p>
-      <div className="flex items-center gap-3">
+      {deleted ? (
+        <p className="m-0 font-serif text-[12.5px] italic leading-[18px] text-muted">
+          Deleted{comment.deletedByName ? ` by ${comment.deletedByName}` : ''}
+        </p>
+      ) : (
+        <p className="m-0 whitespace-pre-wrap font-serif text-[13px] leading-[19px] text-ink-read">{comment.body}</p>
+      )}
+      {!deleted && <div className="flex items-center gap-3">
         {onReply && (
           <button type="button" onClick={onReply} className="font-mono text-[9.5px] text-topic hover:underline cursor-pointer">
             Reply
@@ -94,7 +105,7 @@ function CommentRow({
           </button>
         )}
         {comment.status === 'resolved' && <span className="font-mono text-[9px] uppercase text-muted">Resolved</span>}
-      </div>
+      </div>}
     </li>
   );
 }
@@ -180,7 +191,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
         <h3 className="m-0 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-faint">Feedback</h3>
         {roots.length > 0 && (
           <span className="font-mono text-[9px] text-muted">
-            {roots.filter((comment) => comment.status === 'open').length} open
+            {roots.filter((comment) => comment.status === 'open' && !comment.deletedAt).length} open
           </span>
         )}
       </div>
@@ -196,14 +207,14 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
               <ul className="m-0 p-0 list-none">
                 <CommentRow
                   comment={comment}
-                  onReply={canComment ? () => setReplyTo(comment.id) : undefined}
+                  onReply={canComment && !comment.deletedAt ? () => setReplyTo(comment.id) : undefined}
                   onResolve={
-                    canComment && (isOwner || currentUserId === comment.authorId)
+                    canComment && !comment.deletedAt && (isOwner || currentUserId === comment.authorId)
                       ? () => void run(() => resolve(projectId, comment.id, comment.status !== 'resolved'))
                       : undefined
                   }
                   onDelete={
-                    isOwner || currentUserId === comment.authorId
+                    !comment.deletedAt && (isOwner || currentUserId === comment.authorId)
                       ? () => void run(() => remove(projectId, comment.id))
                       : undefined
                   }
@@ -214,7 +225,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
                       <CommentRow
                         comment={reply}
                         onDelete={
-                          currentUserId === reply.authorId
+                          !reply.deletedAt && (isOwner || currentUserId === reply.authorId)
                             ? () => void run(() => remove(projectId, reply.id))
                             : undefined
                         }

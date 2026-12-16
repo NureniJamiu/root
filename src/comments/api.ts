@@ -30,6 +30,10 @@ export interface ObjectComment {
   readonly status: 'open' | 'resolved';
   readonly resolvedBy: string | null;
   readonly resolvedAt: string | null;
+  /** Set on a deleted comment; its body is withheld and replies stay visible. */
+  readonly deletedAt: string | null;
+  readonly deletedBy: string | null;
+  readonly deletedByName: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -121,14 +125,15 @@ export async function setCommentStatus(
 export async function deleteComment(
   projectId: string,
   commentId: string,
-): Promise<{ readonly ok: boolean; readonly error?: string }> {
+): Promise<{ readonly ok: boolean; readonly comment?: ObjectComment; readonly error?: string }> {
   try {
     const res = await fetch(`${base(projectId)}/${encodeURIComponent(commentId)}`, {
       method: 'DELETE',
       credentials: 'include',
     });
     if (!res.ok) return { ok: false, error: await readError(res, 'Could not delete the comment') };
-    return { ok: true };
+    const body = (await res.json()) as { comment?: ObjectComment };
+    return body.comment ? { ok: true, comment: body.comment } : { ok: true };
   } catch {
     return { ok: false, error: 'Could not reach the server' };
   }

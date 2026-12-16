@@ -37,6 +37,10 @@ export interface ObjectComment {
   readonly status: 'open' | 'resolved';
   readonly resolvedBy: string | null;
   readonly resolvedAt: string | null;
+  /** Set on a deleted comment; the body is withheld and replies stay readable. */
+  readonly deletedAt: string | null;
+  readonly deletedBy: string | null;
+  readonly deletedByName: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -64,6 +68,9 @@ export interface CommentRow {
   status: string;
   resolvedBy: string | null;
   resolvedAt: string | null;
+  deletedAt: string | null;
+  deletedBy: string | null;
+  deletedByName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -93,12 +100,16 @@ function toComment(row: CommentRow): ObjectComment {
     authorId: row.authorId,
     authorName: row.authorName ?? '',
     authorEmail: row.authorEmail ?? '',
-    body: row.body,
+    // A tombstone keeps the thread readable but not its text.
+    body: row.deletedAt === null ? row.body : '',
     objectFingerprint: row.objectFingerprint,
     objectSnapshot: parseSnapshot(row.objectSnapshot, kind),
     status: row.status === 'resolved' ? 'resolved' : 'open',
     resolvedBy: row.resolvedBy,
     resolvedAt: row.resolvedAt,
+    deletedAt: row.deletedAt,
+    deletedBy: row.deletedBy,
+    deletedByName: row.deletedByName ?? '',
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -108,8 +119,11 @@ const SELECT = `
   SELECT c.id, c.projectId, c.objectKind, c.objectId, c.parentId, c.authorId,
          u.name AS authorName, u.email AS authorEmail,
          c.body, c.objectFingerprint, c.objectSnapshot, c.status,
-         c.resolvedBy, c.resolvedAt, c.createdAt, c.updatedAt
-    FROM object_comment c LEFT JOIN "user" u ON u.id = c.authorId`;
+         c.resolvedBy, c.resolvedAt, c.deletedAt, c.deletedBy,
+         d.name AS deletedByName, c.createdAt, c.updatedAt
+    FROM object_comment c
+    LEFT JOIN "user" u ON u.id = c.authorId
+    LEFT JOIN "user" d ON d.id = c.deletedBy`;
 
 export interface CreateCommentInput {
   readonly projectId: string;
@@ -156,7 +170,7 @@ export function createCommentStore(sql: Sql, options: CommentStoreOptions = {}) 
       const rows = await sql.all<{ objectKind: string; objectId: string; count: number }>(
         `SELECT objectKind, objectId, COUNT(*) AS count
            FROM object_comment
-          WHERE projectId = ? AND status = 'open'
+          WHERE projectId = ? AND status = 'open' AND deletedAt IS NULL AND parentId IS NULL
           GROUP BY objectKind, objectId`,
         projectId,
       );
@@ -171,7 +185,9 @@ export function createCommentStore(sql: Sql, options: CommentStoreOptions = {}) 
       if (body.length > 10_000) throw new CommentError(400, 'invalid', 'Comments are limited to 10,000 characters.');
       if (input.parentId) {
         const parent = await get(input.projectId, input.parentId);
-        if (!parent) throw new CommentError(404, 'not-found', 'The comment being replied to no longer exists.');
+        if (!parent || parent.deletedAt !== null) {
+          throw new CommentError(404, 'not-found', 'The comment being replied to no longer exists.');
+        }
         if (parent.parentId) throw new CommentError(400, 'invalid', 'Replies are one level deep.');
         if (parent.objectKind !== input.object.kind || parent.objectId !== input.object.id) {
           throw new CommentError(400, 'invalid', 'A reply must stay on the same object.');
@@ -215,14 +231,26 @@ export function createCommentStore(sql: Sql, options: CommentStoreOptions = {}) 
       return get(projectId, id);
     },
 
-    async remove(projectId: string, id: string): Promise<boolean> {
+    /**
+     * Delete a comment as a tombstone: the API no longer returns its body, but
+     * the row, its author and its replies stay so a thread never disappears.
+     */
+    async remove(projectId: string, id: string, by: string): Promise<ObjectComment | null> {
       const existing = await get(projectId, id);
-      if (!existing) return false;
-      await sql.batch([
-        stmt('DELETE FROM object_comment WHERE projectId = ? AND parentId = ?', projectId, id),
-        stmt('DELETE FROM object_comment WHERE projectId = ? AND id = ?', projectId, id),
-      ]);
-      return true;
+      if (!existing) return null;
+      if (existing.deletedAt !== null) return existing;
+      const at = now();
+      await sql.run(
+        `UPDATE object_comment
+            SET deletedAt = ?, deletedBy = ?, updatedAt = ?
+          WHERE projectId = ? AND id = ?`,
+        at,
+        by,
+        at,
+        projectId,
+        id,
+      );
+      return get(projectId, id);
     },
 
     /** Statements that remove a project's comments (and any snapshots) with it. */

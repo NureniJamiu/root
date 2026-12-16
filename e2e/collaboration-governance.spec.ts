@@ -79,18 +79,43 @@ test('a supervisor reads, cannot edit, and comments on a shared project', async 
     await supervisor.getByTestId('comment-composer').fill('This objective needs a measurable outcome.');
     await supervisor.getByTestId('comment-submit').click();
     await expect(
-      supervisor.locator('[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
+      supervisor.locator('li[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
     ).toBeVisible();
-  } finally {
-    await context.close();
-  }
-
   // The owner sees the same thread on the same card.
   await owner.reload();
   await openDashboard(owner);
   await expect(owner.locator('[data-testid="node-title"]').filter({ hasText: 'Shared objective' })).toHaveCount(1);
   await owner.locator('[data-testid^="node-card-"]').first().click();
-  await expect(
-    owner.locator('[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
-  ).toBeVisible();
+  const ownerComment = owner
+    .locator('li[data-testid^="comment-"]')
+    .filter({ hasText: 'This objective needs a measurable outcome.' });
+  await expect(ownerComment).toBeVisible();
+
+  // The owner moderates by tombstoning the comment, not by erasing the thread,
+  // and the deletion is recorded in project history with its author.
+  await ownerComment.getByRole('button', { name: 'Delete' }).click();
+  await expect(owner.getByTestId('feedback-panel').getByText(/Deleted by/)).toBeVisible();
+  await expect(owner.getByTestId('feedback-panel')).not.toContainText('This objective needs a measurable outcome.');
+
+  await owner.getByTestId('btn-history').click();
+  await expect(owner.getByTestId('history-drawer')).toContainText('Deleted a comment by');
+  await expect(owner.getByTestId('history-drawer')).toContainText('This objective needs a measurable outcome.');
+  await owner.getByTestId('history-close').click();
+
+  // The supervisor sees the same tombstone on reload, with the thread intact.
+  await supervisor.reload();
+  await expect(supervisor.getByTestId('canvas-view')).toBeVisible();
+  await supervisor.waitForFunction(
+    () => (window as unknown as { __ROOT_INITIALIZED__?: boolean }).__ROOT_INITIALIZED__ === true,
+    undefined,
+    { timeout: 15_000 },
+  );
+  await supervisor.locator('[data-testid^="node-card-"]').first().click();
+  await expect(supervisor.getByTestId('feedback-panel').getByText(/Deleted by/)).toBeVisible();
+  await expect(supervisor.getByTestId('feedback-panel')).not.toContainText(
+    'This objective needs a measurable outcome.',
+  );
+  } finally {
+    await context.close();
+  }
 });
