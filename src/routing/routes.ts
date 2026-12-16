@@ -23,7 +23,10 @@ export interface RouteMatch {
  * Normalizes browser pathname to a supported AppRoute or fallback.
  */
 export function matchRoute(pathname: string): AppRoute {
-  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  // Callers may pass a full URL path with a query string or hash; only the path
+  // picks the route.
+  const pathOnly = pathname.split('?')[0]!.split('#')[0]!;
+  const cleanPath = pathOnly.replace(/\/+$/, '') || '/';
 
   switch (cleanPath) {
     case '':

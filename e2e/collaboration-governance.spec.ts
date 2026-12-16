@@ -94,3 +94,35 @@ test('a supervisor reads, cannot edit, and comments on a shared project', async 
     owner.locator('[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
   ).toBeVisible();
 });
+
+test('an invitation link sends a signed-out visitor to the auth pages', async ({ dashboard: owner, browser, baseURL }) => {
+  const list = await owner.request.get('/api/projects');
+  const [project] = (await list.json()) as Array<{ id: string }>;
+  const email = `invitee-${Date.now()}@example.com`;
+  const invited = await owner.request.post(`/api/projects/${project!.id}/invites`, {
+    data: { email, role: 'viewer' },
+    headers: { Origin: appOrigin(baseURL) },
+  });
+  expect(invited.ok()).toBeTruthy();
+  const { url } = (await invited.json()) as { url: string };
+
+  const context = await browser.newContext({ baseURL: baseURL ?? 'http://localhost:5273' });
+  const page = await context.newPage();
+  try {
+    await page.goto(url);
+    await expect(page.getByTestId('invite-signed-out')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await page.waitForURL(/\/auth\/login\?next=/);
+    await expect(page.getByRole('heading', { name: 'Sign In' })).toBeVisible();
+    expect(page.url()).toContain(encodeURIComponent('/invite?token='));
+
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Create an Account' }).click();
+    await page.waitForURL(/\/auth\/register\?next=/);
+    await expect(page.getByRole('heading', { name: 'Create Account' })).toBeVisible();
+    expect(page.url()).toContain(encodeURIComponent('/invite?token='));
+  } finally {
+    await context.close();
+  }
+});
