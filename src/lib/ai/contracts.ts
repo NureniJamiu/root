@@ -92,11 +92,16 @@ export const expandRequestSchema = z.object({
 });
 export type ExpandRequest = z.infer<typeof expandRequestSchema>;
 
-export const draftRequestSchema = z.object({
-  rootId: z.string().uuid(),
-  canvas: promptCanvasSchema,
-  guidance: z.string().max(500).optional(),
-});
+export const draftRequestSchema = z
+  .object({
+    rootId: z.string().uuid().optional(),
+    nodeIds: z.array(z.string().uuid()).min(1).max(80).optional(),
+    canvas: promptCanvasSchema,
+    guidance: z.string().max(500).optional(),
+  })
+  .refine((d) => Boolean(d.rootId || (d.nodeIds && d.nodeIds.length > 0)), {
+    message: 'rootId or nodeIds is required',
+  });
 export type DraftRequest = z.infer<typeof draftRequestSchema>;
 
 export const REWRITE_ACTIONS = ['improve', 'shorten', 'expand', 'continue'] as const;
@@ -284,6 +289,38 @@ export const draftOutputSchema = z.object({
   sections: z.array(z.object({ ideaId: z.string(), text: z.string() })),
 });
 export type DraftOutput = z.infer<typeof draftOutputSchema>;
+
+export const CHAPTER_SLOT_IDS = [
+  'abstract',
+  'introduction',
+  'literature-review',
+  'methodology',
+  'results-discussion',
+  'conclusion',
+] as const;
+export const chapterSlotSchema = z.enum(CHAPTER_SLOT_IDS);
+
+export const draftChapterRequestSchema = z.object({
+  projectId: z.string().uuid(),
+  slot: chapterSlotSchema,
+  reviewStyle: z.enum(['narrative', 'systematic', 'scoping', 'integrative']).optional(),
+  guidance: z.string().max(800).optional(),
+});
+export type DraftChapterRequest = z.infer<typeof draftChapterRequestSchema>;
+
+export const draftChapterOutputSchema = z.object({
+  heading: z.string().min(1).max(200),
+  subsections: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(200),
+        prose: z.string().min(1),
+      }),
+    )
+    .min(1)
+    .max(12),
+});
+export type DraftChapterOutput = z.infer<typeof draftChapterOutputSchema>;
 
 /**
  * What a gap check finds. `refs` name ideas ("I3") and document passages
@@ -550,6 +587,17 @@ export interface DescribeResponse extends AiResultMeta {
 
 export interface DraftResponse extends AiResultMeta {
   readonly draft: DraftOutput;
+}
+
+export interface DraftChapterResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly slot: (typeof CHAPTER_SLOT_IDS)[number];
+  readonly chapter: DraftChapterOutput;
+  readonly includedNodeIds: readonly string[];
+  readonly includedLibraryEntryIds: readonly string[];
+  readonly activeWarnings: readonly string[];
+  readonly systematicScreeningMissing: boolean;
+  readonly empiricalFindingsPending: boolean;
 }
 
 /** Something an answer or a finding points at: an idea, a document passage, or an anchored library passage. */

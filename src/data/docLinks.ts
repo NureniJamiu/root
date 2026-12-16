@@ -10,19 +10,44 @@ import { create } from 'zustand';
 
 import type { UUID } from './types';
 
+export interface StoredDocRegion {
+  readonly documentId: string;
+  readonly regionId: string;
+  readonly nodeId: UUID;
+  readonly headingBlockId: string | null;
+  readonly nodeFingerprint: string;
+  readonly ownership: 'generated' | 'researcher-owned';
+}
+
 export interface DocLinksState {
   /** idea id → ids of the documents that point at it. */
   readonly byIdea: Readonly<Record<UUID, readonly string[]>>;
   /** document id → its title, for lists. */
   readonly titles: Readonly<Record<string, string>>;
+  /** document id → anchored regions recorded in that document. */
+  readonly regionsByDoc: Readonly<Record<string, readonly StoredDocRegion[]>>;
 }
 
-export const useDocLinksStore = create<DocLinksState>(() => ({ byIdea: {}, titles: {} }));
+export const useDocLinksStore = create<DocLinksState>(() => ({ byIdea: {}, titles: {}, regionsByDoc: {} }));
 
 export const docLinksActions = {
   /** Replace everything (a project was opened or the server sent fresh links). */
-  reset(byIdea: Readonly<Record<UUID, readonly string[]>>, titles: Readonly<Record<string, string>>): void {
-    useDocLinksStore.setState({ byIdea, titles });
+  reset(
+    byIdea: Readonly<Record<UUID, readonly string[]>>,
+    titles: Readonly<Record<string, string>>,
+    regions: readonly StoredDocRegion[] = [],
+  ): void {
+    const regionsByDoc: Record<string, StoredDocRegion[]> = {};
+    for (const r of regions) {
+      (regionsByDoc[r.documentId] ??= []).push(r);
+    }
+    useDocLinksStore.setState({ byIdea, titles, regionsByDoc });
+  },
+
+  /** Replace the indexed anchored regions for one document. */
+  setDocumentRegions(documentId: string, regions: readonly StoredDocRegion[]): void {
+    const prev = useDocLinksStore.getState().regionsByDoc;
+    useDocLinksStore.setState({ regionsByDoc: { ...prev, [documentId]: regions } });
   },
 
   /** Record the ideas one document points at now, replacing what it pointed at before. */
@@ -61,6 +86,7 @@ export const docLinksActions = {
   removeDocument(documentId: string): void {
     docLinksActions.setDocumentLinks(documentId, []);
     const { [documentId]: _gone, ...titles } = useDocLinksStore.getState().titles;
-    useDocLinksStore.setState({ titles });
+    const { [documentId]: _goneReg, ...regionsByDoc } = useDocLinksStore.getState().regionsByDoc;
+    useDocLinksStore.setState({ titles, regionsByDoc });
   },
 };

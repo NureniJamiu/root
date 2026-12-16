@@ -13,10 +13,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useCanvasStore } from '../data';
 import type { RewriteAction } from '../lib/ai/contracts';
+import type { PublicationMetadataInput } from '../lib/citation';
+import { useLibraryStore } from '../library';
 
 import { linkCitations } from './aiDraft';
+import type { DraftLibrarySource } from './aiDraft';
 import { useDocumentEditorServices } from './context';
-import { IDEA_REF } from './links';
+import { IDEA_REF, SOURCE_REF } from './links';
 
 export const REWRITE_LABELS: Record<RewriteAction, string> = {
   improve: 'Improve',
@@ -28,7 +31,11 @@ export const REWRITE_LABELS: Record<RewriteAction, string> = {
 /** How much surrounding text goes with a request, for tone and continuity. */
 const CONTEXT_CHARS = 1_500;
 
-const leafText = (leaf: PMNode): string => (leaf.type.name === IDEA_REF ? `[[${String(leaf.attrs.id)}]]` : '');
+const leafText = (leaf: PMNode): string => {
+  if (leaf.type.name === IDEA_REF) return `[[${String(leaf.attrs.id)}]]`;
+  if (leaf.type.name === SOURCE_REF) return `[[entry:${String(leaf.attrs.entryId)}]]`;
+  return '';
+};
 
 export interface RewriteJob {
   readonly action: RewriteAction;
@@ -54,6 +61,18 @@ export function readSelection(editor: Editor): { job: Omit<RewriteJob, 'action'>
 /** Model text as document content: inline when it is one paragraph, paragraphs otherwise. */
 export function rewriteToContent(text: string): { inline: boolean; content: JSONContent[] } {
   const byId = new Map(useCanvasStore.getState().canvas.nodes.map((n) => [n.id, n]));
+  const libState = useLibraryStore.getState();
+  const acceptedIds = new Set<string>();
+  if (libState.activeProjectId) {
+    for (const inc of libState.inclusionsByProject[libState.activeProjectId] ?? []) {
+      if (inc.status === 'accepted') acceptedIds.add(inc.entryId);
+    }
+  }
+  const libraryById = new Map<string, DraftLibrarySource>(
+    libState.entries
+      .filter((e) => !libState.activeProjectId || acceptedIds.has(e.id))
+      .map((e) => [e.id, { id: e.id, metadata: e.metadata as PublicationMetadataInput }]),
+  );
   const paragraphs = text
     .replace(/\r/g, '')
     .split(/\n\s*\n/)
@@ -62,6 +81,7 @@ export function rewriteToContent(text: string): { inline: boolean; content: JSON
   const blocks = linkCitations(
     paragraphs.map((p) => ({ type: 'paragraph', content: [{ type: 'text', text: p }] })),
     byId,
+    libraryById,
   );
   if (blocks.length === 1) return { inline: true, content: blocks[0]!.content ?? [] };
   return { inline: false, content: blocks };

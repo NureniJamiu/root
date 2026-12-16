@@ -72,6 +72,7 @@ function seedState(type: NodeType): { state: CanvasState; nodeId: string } {
   const state: CanvasState = {
     canvas: patchedCanvas,
     selection: { nodeId: null, edgeId: null },
+    multiSelectedIds: [],
     editor: { openNodeId: null },
     deletePrompt: { nodeId: null },
     viewport: { x: 0, y: 0, zoom: 1 },

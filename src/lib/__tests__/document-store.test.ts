@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { JSONContent } from '@tiptap/core';
 import Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -191,5 +192,87 @@ describe('document store', () => {
       await store.removeProjectBlobs(projectId);
       expect(blobs.keys()).toEqual([]);
     });
+  });
+
+  it('persists structured chapters and anchored regions, indexes projectRegions, and guards against v1 downgrade', async () => {
+    const headingId = 'sec-ch1';
+    const content = doc(
+      { type: 'heading', attrs: { level: 1, id: headingId }, content: [text('Chapter 1: Introduction')] },
+      { type: 'paragraph', attrs: { id: 'p-1' }, content: [text('Initial generated prose '), cite(IDEA_A)] },
+    );
+    const { computeRegionProseHash } = await import('../../editor/structure');
+    const baseline = computeRegionProseHash(content as JSONContent, {
+      headingBlockId: headingId,
+      blockIds: [headingId, 'p-1'],
+    });
+    const created = await store.create(USER, projectId, {
+      title: 'Thesis',
+      content,
+      structure: {
+        kind: 'academic',
+        templateId: 'dissertation',
+        sections: [
+          {
+            id: 'ch1',
+            kind: 'chapter',
+            slot: 'introduction',
+            number: 'Chapter 1',
+            title: 'Introduction',
+            required: true,
+            headingBlockId: headingId,
+          },
+        ],
+        regions: [
+          {
+            id: 'reg-1',
+            sectionId: 'ch1',
+            headingBlockId: headingId,
+            blockIds: [headingId, 'p-1'],
+            sourceNodeIds: [IDEA_A],
+            sourceLibraryEntryIds: [],
+            nodeSnapshots: { [IDEA_A]: { fingerprint: 'fp-a1', updatedAt: '2026-01-01T00:00:00.000Z' } },
+            proseBaselineHash: baseline,
+            ownership: 'generated',
+            origin: 'ai',
+            syncedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        formattingProfileId: null,
+      },
+    });
+
+    expect(created.schemaVersion).toBe(2);
+    expect(created.structure.regions[0]?.ownership).toBe('generated');
+    expect(await store.projectRegions(USER, projectId)).toEqual([
+      {
+        documentId: created.id,
+        regionId: 'reg-1',
+        nodeId: IDEA_A,
+        headingBlockId: headingId,
+        nodeFingerprint: 'fp-a1',
+        ownership: 'generated',
+      },
+    ]);
+
+    const downgrade = await errorOf(() =>
+      store.update(USER, projectId, created.id, {
+        title: 'Stale tab',
+        schemaVersion: 1,
+        baseRevision: 1,
+      }),
+    );
+    expect(downgrade.status).toBe(409);
+
+    const editedContent = doc(
+      { type: 'heading', attrs: { level: 1, id: headingId }, content: [text('Chapter 1: Introduction')] },
+      { type: 'paragraph', attrs: { id: 'p-1' }, content: [text('Hand-refined academic prose '), cite(IDEA_A)] },
+    );
+    await store.update(USER, projectId, created.id, {
+      content: editedContent,
+      baseRevision: 1,
+    });
+    const reloaded = await store.get(USER, projectId, created.id);
+    expect(reloaded?.structure.regions[0]?.ownership).toBe('researcher-owned');
+    expect((await store.projectRegions(USER, projectId))[0]?.ownership).toBe('researcher-owned');
   });
 });

@@ -16,11 +16,19 @@ import { useRef, useState } from 'react';
 
 import { nodeTypeLabel, useCanvasStore } from '../data';
 import type { Node } from '../data';
+import { passageAnchorSchema } from '../data/anchor';
+import type { PassageAnchor } from '../data/anchor';
+import { formatLibraryChipLabel } from '../lib/citation';
+import type { PublicationMetadataInput } from '../lib/citation';
+import { useLibraryStore } from '../library';
+import type { LibraryEntrySummary } from '../library/api';
 import { MarkdownText, typeColor } from '../nodes';
 
 import { useDocumentEditorServices } from './context';
 import { notesToBlocks } from './draftFromBranch';
 import { IDEA_REF } from './schema';
+
+export { formatLibraryChipLabel };
 
 function useIdea(id: unknown): Node | undefined {
   return useCanvasStore((s) => (typeof id === 'string' ? s.canvas.nodes.find((n) => n.id === id) : undefined));
@@ -79,6 +87,125 @@ export function IdeaRefView({ node, selected }: ReactNodeViewProps): JSX.Element
       <span className="idea-ref-dot" aria-hidden="true" />
       {label}
       {hover && idea && <IdeaPreview idea={idea} />}
+    </NodeViewWrapper>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Evidence Library citation                                                  */
+/* -------------------------------------------------------------------------- */
+
+function SourcePreview({
+  entry,
+  page,
+  quote,
+}: {
+  readonly entry: LibraryEntrySummary;
+  readonly page: number | null;
+  readonly quote: string | null;
+}): JSX.Element {
+  const meta = entry.metadata as PublicationMetadataInput;
+  const title = typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : 'Untitled source';
+  const authors = Array.isArray(meta.authors)
+    ? meta.authors.filter((a): a is string => typeof a === 'string' && a.trim() !== '').slice(0, 3).join(', ')
+    : '';
+  const container = typeof meta.container === 'string' ? meta.container.trim() : '';
+  const year =
+    typeof meta.year === 'number'
+      ? String(meta.year)
+      : typeof meta.date === 'string'
+        ? meta.date.slice(0, 4)
+        : '';
+  const subtitle = [authors, year, container].filter(Boolean).join(' · ');
+
+  return (
+    <span className="idea-preview" role="tooltip" contentEditable={false}>
+      <span className="idea-preview-type" style={{ color: 'rgb(var(--evidence))' }}>
+        EVIDENCE LIBRARY{page !== null ? ` · P. ${page}` : ''}
+      </span>
+      <span className="idea-preview-title">{title}</span>
+      {subtitle && <span className="font-mono text-[10px] text-muted">{subtitle}</span>}
+      {quote && (
+        <span className="idea-preview-body italic text-ink-read">
+          “{quote.length > 180 ? `${quote.slice(0, 180).trimEnd()}…` : quote}”
+        </span>
+      )}
+      <span className="idea-preview-hint">
+        {quote ? 'Click to inspect passage in reader' : 'Click to inspect in Evidence Library'}
+      </span>
+    </span>
+  );
+}
+
+export function SourceRefView({ node, selected }: ReactNodeViewProps): JSX.Element {
+  const services = useDocumentEditorServices();
+  const entryId = typeof node.attrs.entryId === 'string' ? node.attrs.entryId : '';
+  const entry = useLibraryStore((s) => s.entries.find((e) => e.id === entryId));
+  const accepted = useLibraryStore((s) => {
+    if (!entryId) return false;
+    if (!s.activeProjectId) return Boolean(entry);
+    const inc = s.inclusionsByProject[s.activeProjectId]?.find((i) => i.entryId === entryId);
+    return inc ? inc.status === 'accepted' : Boolean(entry);
+  });
+  const [hover, setHover] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const page = typeof node.attrs.page === 'number' ? node.attrs.page : null;
+  const quote = typeof node.attrs.quote === 'string' && node.attrs.quote.trim() ? node.attrs.quote : null;
+
+  const anchor: PassageAnchor | null = (() => {
+    if (!entryId || node.attrs.version === null || page === null || node.attrs.start === null || node.attrs.end === null || !quote) {
+      return null;
+    }
+    const parsed = passageAnchorSchema.safeParse({
+      libraryEntryId: entryId,
+      version: node.attrs.version,
+      page,
+      start: node.attrs.start,
+      end: node.attrs.end,
+      quote,
+    });
+    return parsed.success ? parsed.data : null;
+  })();
+
+  const savedLabel = typeof node.attrs.label === 'string' ? node.attrs.label : '';
+  const baseLabel = entry && accepted ? formatLibraryChipLabel(entry.metadata as PublicationMetadataInput, savedLabel) : savedLabel || 'Removed source';
+  const displayLabel = page !== null && entry && accepted ? `${baseLabel}, p. ${page}` : baseLabel;
+
+  const show = (): void => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setHover(true), 250);
+  };
+  const hide = (): void => {
+    if (timer.current) clearTimeout(timer.current);
+    setHover(false);
+  };
+
+  const valid = Boolean(entry && accepted);
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      className={`idea-ref ${valid ? 'idea-ref--evidence' : 'idea-ref--missing'} ${selected ? 'is-selected' : ''}`}
+      data-source-ref=""
+      data-entry-id={entryId}
+      data-testid="source-ref"
+      title={valid ? undefined : 'This library source is not included in the project'}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onClick={() => {
+        hide();
+        if (!valid) return;
+        if (anchor && services.focusPassageAnchor) {
+          services.focusPassageAnchor(anchor);
+        } else if (entryId && services.focusLibraryEntry) {
+          services.focusLibraryEntry(entryId);
+        }
+      }}
+    >
+      <span className="idea-ref-dot" aria-hidden="true" />
+      {displayLabel}
+      {hover && entry && valid && <SourcePreview entry={entry} page={page} quote={quote} />}
     </NodeViewWrapper>
   );
 }

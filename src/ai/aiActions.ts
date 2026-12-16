@@ -250,4 +250,13 @@ export const aiActions = {
     aiConfigActions.setAllowance(res.allowance);
     return res;
   },
+
+  /** Draft a document from an arbitrary multi-selection of canvas objects. Throws `AiRequestError`. */
+  async draftSelection(nodeIds: readonly UUID[], signal?: AbortSignal): Promise<DraftResponse> {
+    const canvas = useCanvasStore.getState().canvas;
+    const unique = [...new Set(nodeIds)];
+    const res = await aiApi.draft({ nodeIds: unique, canvas: toPromptCanvas(canvas, unique) }, signal);
+    aiConfigActions.setAllowance(res.allowance);
+    return res;
+  },
 };

@@ -18,13 +18,17 @@ import type { JSONContent } from '@tiptap/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { docLinksActions } from '../data';
+import type { StoredDocRegion } from '../data';
 import { countWords, extractLinks } from '../editor/links';
+import { emptyDocumentStructure, reconcileStructureWithContent } from '../editor/structure';
+import type { DocumentStructure } from '../editor/structure';
 import {
   createDocumentApi,
   deleteDocumentApi,
   fetchBacklinks,
   fetchDocument,
   fetchDocuments,
+  fetchProjectDocumentRegions,
   updateDocumentApi,
 } from '../lib/documents-api';
 import type { DocumentDetail, DocumentSummary } from '../lib/documents-api';
@@ -55,6 +59,7 @@ interface Snapshot {
   readonly projectId: string;
   readonly title: string;
   readonly content: JSONContent;
+  readonly structure: DocumentStructure;
 }
 
 export interface DocumentConflict {
@@ -67,6 +72,7 @@ export interface OpenDocument {
   readonly id: string;
   readonly title: string;
   readonly content: JSONContent;
+  readonly structure: DocumentStructure;
   /** Changes whenever the editor must start over from `content` (open, load latest). */
   readonly version: number;
 }
@@ -80,20 +86,48 @@ export interface UseDocuments {
   readonly conflict: DocumentConflict | null;
   readonly open: (id: string) => Promise<boolean>;
   readonly close: () => void;
-  readonly create: (input?: { title?: string; content?: JSONContent }) => Promise<string | null>;
+  readonly create: (input?: {
+    title?: string;
+    content?: JSONContent;
+    structure?: DocumentStructure;
+  }) => Promise<string | null>;
   readonly rename: (title: string) => void;
   readonly changeContent: (content: JSONContent) => void;
+  readonly changeStructure: (structure: DocumentStructure) => void;
+  /** Atomically replace content + structure and remount the editor (used by diff-regeneration / chapter insertion). */
+  readonly replaceContentAndStructure: (content: JSONContent, structure: DocumentStructure) => void;
   readonly remove: (id: string) => Promise<boolean>;
   readonly resolveConflict: (choice: 'stored' | 'mine') => void;
   /** Send pending edits now. */
   readonly flush: () => Promise<void>;
   /** The open document as it stands, unsaved edits included (for export). */
-  readonly current: () => { readonly title: string; readonly content: JSONContent } | null;
+  readonly current: () => {
+    readonly title: string;
+    readonly content: JSONContent;
+    readonly structure: DocumentStructure;
+  } | null;
 }
 
 function linkedIdeas(content: JSONContent): string[] {
-  const { mentions, embeds } = extractLinks(content);
-  return [...new Set([...mentions, ...embeds])];
+  const { mentions, embeds, libraryMentions } = extractLinks(content);
+  return [...new Set([...mentions, ...embeds, ...libraryMentions])];
+}
+
+function storedRegionsOf(documentId: string, structure: DocumentStructure): StoredDocRegion[] {
+  const rows: StoredDocRegion[] = [];
+  for (const reg of structure.regions) {
+    for (const nodeId of reg.sourceNodeIds) {
+      rows.push({
+        documentId,
+        regionId: reg.id,
+        nodeId,
+        headingBlockId: reg.headingBlockId || null,
+        nodeFingerprint: reg.nodeSnapshots[nodeId]?.fingerprint ?? 'unknown',
+        ownership: reg.ownership,
+      });
+    }
+  }
+  return rows;
 }
 
 export function useDocuments(projectId: string): UseDocuments {
@@ -109,7 +143,7 @@ export function useDocuments(projectId: string): UseDocuments {
   /** Revision each document's next save is based on. */
   const revisionsRef = useRef(new Map<string, number>());
   /** Latest local state of the open document. */
-  const latestRef = useRef<{ id: string; title: string; content: JSONContent } | null>(null);
+  const latestRef = useRef<{ id: string; title: string; content: JSONContent; structure: DocumentStructure } | null>(null);
   const versionRef = useRef(0);
   const openSeqRef = useRef(0);
   const errorShownRef = useRef(false);
@@ -124,13 +158,14 @@ export function useDocuments(projectId: string): UseDocuments {
         const result = await updateDocumentApi(
           snap.projectId,
           documentId,
-          { title: snap.title, content: snap.content, baseRevision },
+          { title: snap.title, content: snap.content, structure: snap.structure, baseRevision },
           { keepalive },
         );
         if (result.ok) {
           revisionsRef.current.set(documentId, result.summary.revision);
           setDocuments((list) => list.map((d) => (d.id === documentId ? result.summary : d)));
           docLinksActions.setDocumentLinks(documentId, linkedIdeas(snap.content));
+          docLinksActions.setDocumentRegions(documentId, storedRegionsOf(documentId, snap.structure));
           docLinksActions.setTitle(documentId, result.summary.title);
           return { ok: true };
         }
@@ -161,16 +196,28 @@ export function useDocuments(projectId: string): UseDocuments {
   const scheduleSave = useCallback(() => {
     const latest = latestRef.current;
     if (!latest || !projectRef.current) return;
-    queue.schedule(latest.id, { projectId: projectRef.current, title: latest.title, content: latest.content });
+    queue.schedule(latest.id, {
+      projectId: projectRef.current,
+      title: latest.title,
+      content: latest.content,
+      structure: latest.structure,
+    });
   }, [queue]);
 
   /* ------------------------------ open / close --------------------------- */
 
   const show = useCallback((detail: DocumentDetail) => {
+    const structure = detail.structure ?? emptyDocumentStructure();
     revisionsRef.current.set(detail.id, detail.revision);
-    latestRef.current = { id: detail.id, title: detail.title, content: detail.content };
+    latestRef.current = { id: detail.id, title: detail.title, content: detail.content, structure };
     versionRef.current += 1;
-    setActive({ id: detail.id, title: detail.title, content: detail.content, version: versionRef.current });
+    setActive({
+      id: detail.id,
+      title: detail.title,
+      content: detail.content,
+      structure,
+      version: versionRef.current,
+    });
     setWordCount(detail.wordCount);
     writeStored(ACTIVE_DOC_KEY(detail.projectId), detail.id);
   }, []);
@@ -216,11 +263,15 @@ export function useDocuments(projectId: string): UseDocuments {
     if (!projectId) return undefined;
 
     void (async () => {
-      const [list, links] = await Promise.all([fetchDocuments(projectId), fetchBacklinks(projectId)]);
+      const [list, links, regions] = await Promise.all([
+        fetchDocuments(projectId),
+        fetchBacklinks(projectId),
+        fetchProjectDocumentRegions(projectId),
+      ]);
       if (cancelled) return;
       if (list) {
         setDocuments(list);
-        docLinksActions.reset(links ?? {}, Object.fromEntries(list.map((d) => [d.id, d.title])));
+        docLinksActions.reset(links ?? {}, Object.fromEntries(list.map((d) => [d.id, d.title])), regions ?? []);
         for (const d of list) revisionsRef.current.set(d.id, d.revision);
         const stored = readStored(ACTIVE_DOC_KEY(projectId));
         if (stored && list.some((d) => d.id === stored)) {
@@ -260,7 +311,41 @@ export function useDocuments(projectId: string): UseDocuments {
     (content: JSONContent) => {
       const latest = latestRef.current;
       if (!latest) return;
-      latestRef.current = { ...latest, content };
+      const nextStructure = reconcileStructureWithContent(content, latest.structure);
+      latestRef.current = { ...latest, content, structure: nextStructure };
+      if (nextStructure !== latest.structure) {
+        setActive((a) => (a && a.id === latest.id ? { ...a, content, structure: nextStructure } : a));
+      }
+      setWordCount(countWords(content));
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  const changeStructure = useCallback(
+    (structure: DocumentStructure) => {
+      const latest = latestRef.current;
+      if (!latest) return;
+      const nextStructure = reconcileStructureWithContent(latest.content, structure);
+      latestRef.current = { ...latest, structure: nextStructure };
+      setActive((a) => (a && a.id === latest.id ? { ...a, structure: nextStructure } : a));
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  const replaceContentAndStructure = useCallback(
+    (content: JSONContent, structure: DocumentStructure) => {
+      const latest = latestRef.current;
+      if (!latest) return;
+      const nextStructure = reconcileStructureWithContent(content, structure);
+      latestRef.current = { ...latest, content, structure: nextStructure };
+      versionRef.current += 1;
+      setActive((a) =>
+        a && a.id === latest.id
+          ? { ...a, content, structure: nextStructure, version: versionRef.current }
+          : a,
+      );
       setWordCount(countWords(content));
       scheduleSave();
     },
@@ -281,7 +366,7 @@ export function useDocuments(projectId: string): UseDocuments {
   );
 
   const create = useCallback(
-    async (input: { title?: string; content?: JSONContent } = {}): Promise<string | null> => {
+    async (input: { title?: string; content?: JSONContent; structure?: DocumentStructure } = {}): Promise<string | null> => {
       const pid = projectRef.current;
       if (!pid) return null;
       await queue.flush();
@@ -294,6 +379,7 @@ export function useDocuments(projectId: string): UseDocuments {
       setDocuments((list) => [detail, ...list.filter((d) => d.id !== detail.id)]);
       docLinksActions.setTitle(detail.id, detail.title);
       docLinksActions.setDocumentLinks(detail.id, linkedIdeas(detail.content));
+      docLinksActions.setDocumentRegions(detail.id, storedRegionsOf(detail.id, detail.structure));
       openSeqRef.current += 1;
       setIsOpening(false);
       show(detail);
@@ -342,7 +428,9 @@ export function useDocuments(projectId: string): UseDocuments {
       }
       const latest = latestRef.current;
       const snap =
-        latest && latest.id === c.documentId ? { ...c.mine, title: latest.title, content: latest.content } : c.mine;
+        latest && latest.id === c.documentId
+          ? { ...c.mine, title: latest.title, content: latest.content, structure: latest.structure }
+          : c.mine;
       queue.schedule(c.documentId, snap);
     },
     [queue, show],
@@ -363,6 +451,8 @@ export function useDocuments(projectId: string): UseDocuments {
     create,
     rename,
     changeContent,
+    changeStructure,
+    replaceContentAndStructure,
     remove,
     resolveConflict,
     flush,

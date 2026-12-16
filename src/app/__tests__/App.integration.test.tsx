@@ -59,6 +59,7 @@ vi.mock('reactflow/dist/style.css', () => ({}));
 vi.mock('../../lib/documents-api', () => ({
   fetchDocuments: async () => [],
   fetchBacklinks: async () => ({}),
+  fetchProjectDocumentRegions: async () => [],
   fetchDocument: async () => null,
   createDocumentApi: async () => null,
   updateDocumentApi: async () => ({ ok: false, status: 0, message: 'offline' }),
@@ -92,6 +93,7 @@ function cleanState(): CanvasState {
   return {
     canvas: emptyCanvas(),
     selection: { nodeId: null, edgeId: null },
+    multiSelectedIds: [],
     editor: { openNodeId: null },
     deletePrompt: { nodeId: null },
     viewport: { x: 0, y: 0, zoom: 1 },

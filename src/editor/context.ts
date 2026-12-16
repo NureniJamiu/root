@@ -1,11 +1,16 @@
 import { createContext, useContext } from 'react';
 
+import type { PassageAnchor } from '../data/anchor';
 import type { RewriteRequest } from '../lib/ai/contracts';
 
 /** What the document editor needs from the app around it. */
 export interface DocumentEditorServices {
   /** Select an idea on the canvas and bring it into view. */
   readonly focusIdea: (nodeId: string) => void;
+  /** Open an Evidence Library entry for inspection. */
+  readonly focusLibraryEntry?: ((entryId: string) => void) | undefined;
+  /** Open the source reader pinned to an exact `PassageAnchor`. */
+  readonly focusPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
   /**
    * Add an idea to the canvas from document text, connected from `parentId`
    * when given. Resolves to the new idea, or `null` when nothing was added.

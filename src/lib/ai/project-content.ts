@@ -227,6 +227,9 @@ function inlineText(node: JSONContent, ideaIds: string[]): string {
     if (typeof id === 'string') ideaIds.push(id);
     return `@${String(node.attrs?.label ?? 'idea')}`;
   }
+  if (node.type === 'sourceRef') {
+    return `@${String(node.attrs?.label ?? 'source')}`;
+  }
   if (node.type === 'hardBreak') return '\n';
   return (node.content ?? []).map((child) => inlineText(child, ideaIds)).join('');
 }

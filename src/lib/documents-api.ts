@@ -1,5 +1,8 @@
 import type { JSONContent } from '@tiptap/core';
 
+import { DOCUMENT_SCHEMA_VERSION, emptyDocumentStructure } from '../editor/structure';
+import type { DocumentStructure } from '../editor/structure';
+
 /** A document as listed in the sidebar. */
 export interface DocumentSummary {
   readonly id: string;
@@ -7,12 +10,23 @@ export interface DocumentSummary {
   readonly title: string;
   readonly wordCount: number;
   readonly revision: number;
+  readonly schemaVersion?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
 
 export interface DocumentDetail extends DocumentSummary {
   readonly content: JSONContent;
+  readonly structure: DocumentStructure;
+}
+
+export interface ProjectDocumentRegion {
+  readonly documentId: string;
+  readonly regionId: string;
+  readonly nodeId: string;
+  readonly headingBlockId: string | null;
+  readonly nodeFingerprint: string;
+  readonly ownership: 'generated' | 'researcher-owned';
 }
 
 /** idea id → ids of the documents that mention or embed it. */
@@ -55,9 +69,13 @@ export function fetchBacklinks(projectId: string): Promise<Backlinks | null> {
   return getJson<Backlinks>(`${base(projectId)}/backlinks`);
 }
 
+export function fetchProjectDocumentRegions(projectId: string): Promise<ProjectDocumentRegion[] | null> {
+  return getJson<ProjectDocumentRegion[]>(`${base(projectId)}/document-regions`);
+}
+
 export async function createDocumentApi(
   projectId: string,
-  payload: { id?: string; title?: string; content?: JSONContent },
+  payload: { id?: string; title?: string; content?: JSONContent; structure?: DocumentStructure },
 ): Promise<DocumentDetail | null> {
   try {
     const res = await fetch(`${base(projectId)}/documents`, {
@@ -67,7 +85,8 @@ export async function createDocumentApi(
       body: JSON.stringify(payload),
     });
     if (!res.ok) return null;
-    return (await res.json()) as DocumentDetail;
+    const detail = (await res.json()) as DocumentDetail;
+    return { ...detail, structure: detail.structure ?? emptyDocumentStructure() };
   } catch (err) {
     console.warn('createDocument failed:', err);
     return null;
@@ -78,7 +97,13 @@ export async function createDocumentApi(
 export async function updateDocumentApi(
   projectId: string,
   id: string,
-  payload: { title?: string; content?: JSONContent; baseRevision: number },
+  payload: {
+    title?: string;
+    content?: JSONContent;
+    structure?: DocumentStructure;
+    schemaVersion?: number;
+    baseRevision: number;
+  },
   options: { keepalive?: boolean } = {},
 ): Promise<DocumentSaveResult> {
   try {
@@ -86,7 +111,7 @@ export async function updateDocumentApi(
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ schemaVersion: DOCUMENT_SCHEMA_VERSION, ...payload }),
       ...(options.keepalive ? { keepalive: true } : {}),
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;

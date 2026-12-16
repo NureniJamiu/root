@@ -23,14 +23,16 @@ import Suggestion from '@tiptap/suggestion';
 import { createElement } from 'react';
 
 import { nodeTypeLabel, useCanvasStore } from '../data';
+import type { PublicationMetadataInput } from '../lib/citation';
+import { useLibraryStore } from '../library';
 import { typeColor } from '../nodes';
 
 import { placeCursorAfterBlock } from './bridge';
 import type { DocumentEditorServices } from './context';
-import { IdeaCardView, IdeaRefView } from './nodeViews';
+import { IdeaCardView, IdeaRefView, SourceRefView, formatLibraryChipLabel } from './nodeViews';
 import { popupRenderer } from './suggestionMenu';
 import type { MenuItem } from './suggestionMenu';
-import { IDEA_CARD, IDEA_REF, IdeaCard, IdeaRef, schemaExtensions } from './schema';
+import { IDEA_CARD, IDEA_REF, SOURCE_REF, IdeaCard, IdeaRef, SourceRef, schemaExtensions } from './schema';
 
 export const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
@@ -38,16 +40,48 @@ export const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/
 /* @ ideas                                                                    */
 /* -------------------------------------------------------------------------- */
 
-interface IdeaItem extends MenuItem {
+interface CitationItem extends MenuItem {
+  readonly targetKind: 'idea' | 'library';
   readonly id: string;
   readonly title: string;
 }
 
-/** Ideas whose title matches `query`, best matches first. */
-export function matchIdeas(query: string, limit = 8): IdeaItem[] {
+/** Accepted Evidence Library sources and canvas ideas matching `query`, best matches first. */
+export function matchIdeas(query: string, limit = 10): CitationItem[] {
   const q = query.trim().toLowerCase();
+  const libState = useLibraryStore.getState();
+  const acceptedEntryIds = new Set<string>();
+  if (libState.activeProjectId) {
+    for (const inc of libState.inclusionsByProject[libState.activeProjectId] ?? []) {
+      if (inc.status === 'accepted') acceptedEntryIds.add(inc.entryId);
+    }
+  }
+
+  const libraryMatches = libState.entries
+    .filter((e) => acceptedEntryIds.has(e.id))
+    .map((e) => {
+      const meta = e.metadata as PublicationMetadataInput;
+      const fullTitle = typeof meta.title === 'string' ? meta.title.trim() : '';
+      const shortLabel = formatLibraryChipLabel(meta, fullTitle || 'Untitled source');
+      const searchTarget = `${shortLabel} ${fullTitle}`.toLowerCase();
+      const rank = q === '' ? 1 : searchTarget.startsWith(q) ? 0 : searchTarget.includes(q) ? 1 : -1;
+      return { e, shortLabel, fullTitle, rank };
+    })
+    .filter((m) => m.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || a.shortLabel.localeCompare(b.shortLabel))
+    .slice(0, Math.max(4, Math.floor(limit / 2)))
+    .map(({ e, shortLabel, fullTitle }): CitationItem => ({
+      key: `lib:${e.id}`,
+      targetKind: 'library',
+      id: e.id,
+      title: shortLabel,
+      label: fullTitle ? `${shortLabel} — ${fullTitle.slice(0, 48)}${fullTitle.length > 48 ? '…' : ''}` : shortLabel,
+      hint: 'Library source',
+      color: 'rgb(var(--evidence))',
+    }));
+
   const nodes = useCanvasStore.getState().canvas.nodes;
-  return nodes
+  const ideaMatches = nodes
     .map((n) => {
       const title = n.title.trim();
       const lower = title.toLowerCase();
@@ -56,19 +90,31 @@ export function matchIdeas(query: string, limit = 8): IdeaItem[] {
     })
     .filter((m) => m.rank >= 0)
     .sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title))
-    .slice(0, limit)
-    .map(({ n, title }) => ({
+    .slice(0, limit - libraryMatches.length)
+    .map(({ n, title }): CitationItem => ({
       key: n.id,
+      targetKind: 'idea',
       id: n.id,
       title: title || 'Untitled idea',
       label: title || 'Untitled idea',
       hint: nodeTypeLabel(n.type),
       color: typeColor(n.type),
     }));
+
+  return [...libraryMatches, ...ideaMatches];
 }
 
-function insertIdea(editor: Editor, range: Range, item: { id: string; title: string }, embed: boolean): void {
+function insertCitation(editor: Editor, range: Range, item: CitationItem, embed: boolean): void {
   const chain = editor.chain().focus().deleteRange(range);
+  if (item.targetKind === 'library') {
+    chain
+      .insertContent([
+        { type: SOURCE_REF, attrs: { entryId: item.id, label: item.title } },
+        { type: 'text', text: ' ' },
+      ])
+      .run();
+    return;
+  }
   if (embed) {
     chain.insertContent({ type: IDEA_CARD, attrs: { nodeId: item.id, label: item.title } }).run();
     placeCursorAfterBlock(editor);
@@ -91,12 +137,12 @@ const EditorIdeaRef = IdeaRef.extend({
     char: '@',
     allowSpaces: true,
     items: ({ query }: { query: string }) => matchIdeas(query),
-    command: ({ editor, range, props }: { editor: Editor; range: Range; props: IdeaItem & { embed?: boolean } }) =>
-      insertIdea(editor, range, props, props.embed === true),
-    render: popupRenderer<IdeaItem>({
-      heading: 'Cite an idea',
-      empty: 'No idea with that title on the canvas',
-      footer: 'Enter cites · Shift+Enter embeds the card',
+    command: ({ editor, range, props }: { editor: Editor; range: Range; props: CitationItem & { embed?: boolean } }) =>
+      insertCitation(editor, range, props, props.embed === true),
+    render: popupRenderer<CitationItem>({
+      heading: 'Cite a library source or canvas idea',
+      empty: 'No matching library source or canvas idea',
+      footer: 'Enter cites inline · Shift+Enter embeds canvas card',
       allowEmbed: true,
     }),
   } as never,
@@ -105,6 +151,12 @@ const EditorIdeaRef = IdeaRef.extend({
 const EditorIdeaCard = IdeaCard.extend({
   addNodeView() {
     return ReactNodeViewRenderer(IdeaCardView);
+  },
+});
+
+const EditorSourceRef = SourceRef.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(SourceRefView, { as: 'span' });
   },
 });
 
@@ -210,7 +262,7 @@ export async function uploadAndInsert(
 
 export function editorExtensions({ services, pickImage }: EditorExtensionOptions): AnyExtension[] {
   return [
-    ...schemaExtensions({ ideaRef: EditorIdeaRef, ideaCard: EditorIdeaCard }),
+    ...schemaExtensions({ ideaRef: EditorIdeaRef, ideaCard: EditorIdeaCard, sourceRef: EditorSourceRef }),
     Placeholder.configure({
       placeholder: ({ node, pos }) => {
         if (node.type.name === 'heading') return `Heading ${node.attrs.level as number}`;

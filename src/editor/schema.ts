@@ -20,9 +20,9 @@ import Image from '@tiptap/extension-image';
 import Mention from '@tiptap/extension-mention';
 import UniqueID from '@tiptap/extension-unique-id';
 
-import { IDEA_CARD, IDEA_REF } from './links';
+import { IDEA_CARD, IDEA_REF, SOURCE_REF } from './links';
 
-export { IDEA_CARD, IDEA_REF, emptyDocument } from './links';
+export { IDEA_CARD, IDEA_REF, SOURCE_REF, emptyDocument } from './links';
 
 /** Block types that carry a stable `id` (jump-to-mention, deep links). */
 export const BLOCK_ID_TYPES = ['heading', 'paragraph', 'blockquote', 'listItem', 'taskItem', IDEA_CARD];
@@ -87,11 +87,59 @@ export const IdeaCard = Node.create({
 });
 
 /**
+ * An inline citation of an accepted Evidence Library publication, optionally
+ * pinned to a verbatim `PassageAnchor` (`version`, `page`, `start`, `end`, `quote`).
+ */
+export const SourceRef = Node.create({
+  name: SOURCE_REF,
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    const parseNum = (attr: string) => (el: HTMLElement): number | null => {
+      const raw = el.getAttribute(attr);
+      if (raw === null || raw === '') return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    };
+    return {
+      entryId: { default: null, parseHTML: (el) => el.getAttribute('data-entry-id') },
+      label: { default: '', parseHTML: (el) => el.getAttribute('data-label') ?? '' },
+      version: { default: null, parseHTML: parseNum('data-version') },
+      page: { default: null, parseHTML: parseNum('data-page') },
+      start: { default: null, parseHTML: parseNum('data-start') },
+      end: { default: null, parseHTML: parseNum('data-end') },
+      quote: { default: null, parseHTML: (el) => el.getAttribute('data-quote') },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'span[data-source-ref]' }];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return [
+      'span',
+      mergeAttributes(HTMLAttributes, {
+        'data-source-ref': '',
+        'data-entry-id': node.attrs.entryId,
+        'data-label': node.attrs.label,
+        ...(node.attrs.version !== null ? { 'data-version': String(node.attrs.version) } : {}),
+        ...(node.attrs.page !== null ? { 'data-page': String(node.attrs.page) } : {}),
+        ...(node.attrs.start !== null ? { 'data-start': String(node.attrs.start) } : {}),
+        ...(node.attrs.end !== null ? { 'data-end': String(node.attrs.end) } : {}),
+        ...(node.attrs.quote !== null ? { 'data-quote': String(node.attrs.quote) } : {}),
+      }),
+      `@${node.attrs.label ?? 'Source'}`,
+    ];
+  },
+});
+
+/**
  * The extensions that define what a document may contain. The browser passes
- * its own `ideaRef` / `ideaCard` (the same nodes plus menus and node views).
+ * its own `ideaRef` / `ideaCard` / `sourceRef` (the same nodes plus menus and node views).
  */
 export function schemaExtensions(
-  overrides: { ideaRef?: AnyExtension; ideaCard?: AnyExtension } = {},
+  overrides: { ideaRef?: AnyExtension; ideaCard?: AnyExtension; sourceRef?: AnyExtension } = {},
 ): AnyExtension[] {
   return [
     StarterKit.configure({
@@ -109,6 +157,7 @@ export function schemaExtensions(
     Image.configure({ inline: false, allowBase64: false }),
     overrides.ideaRef ?? IdeaRef,
     overrides.ideaCard ?? IdeaCard,
+    overrides.sourceRef ?? SourceRef,
     UniqueID.configure({ types: BLOCK_ID_TYPES }),
   ];
 }

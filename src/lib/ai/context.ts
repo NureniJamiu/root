@@ -133,3 +133,49 @@ export function describeBranch(canvas: PromptCanvas, rootId: string): BranchOutl
   visit(root, 0);
   return { text: lines.join('\n'), ids, root };
 }
+
+export interface SelectionOutline {
+  readonly text: string;
+  readonly ids: string[];
+  readonly lead: PromptNode;
+}
+
+/**
+ * An arbitrary multi-selection of typed research objects as a structured
+ * outline, including per-type `fields` and typed relationships among the
+ * selected objects.
+ */
+export function describeSelection(canvas: PromptCanvas, nodeIds: readonly string[]): SelectionOutline | null {
+  const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
+  const selected = [...new Set(nodeIds)].map((id) => byId.get(id)).filter((n): n is PromptNode => Boolean(n));
+  if (selected.length === 0) return null;
+  const selectedSet = new Set(selected.map((n) => n.id));
+
+  const lines: string[] = [];
+  for (const node of selected.slice(0, BRANCH_NODES_MAX)) {
+    lines.push(`- id=${node.id} [${node.type}] ${titleOf(node)}`);
+    if (node.fields && Object.keys(node.fields).length > 0) {
+      const pairs = Object.entries(node.fields)
+        .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+        .map(([k, v]) => `${k}=${String(v)}`);
+      if (pairs.length > 0) lines.push(`  Fields: ${pairs.join(', ')}`);
+    }
+    const notes = node.body.trim();
+    if (notes) lines.push(`  Notes: ${oneLine(notes, 1_500)}`);
+    const rels = canvas.edges.filter(
+      (e) => e.source === node.id && selectedSet.has(e.target) && (e.relationType ?? 'related-to') !== 'related-to',
+    );
+    for (const rel of rels.slice(0, 8)) {
+      const target = byId.get(rel.target);
+      if (target) {
+        lines.push(`  Relation: --[${rel.relationType ?? 'related-to'}]--> id=${target.id} (${titleOf(target)})`);
+      }
+    }
+  }
+
+  return {
+    text: lines.join('\n'),
+    ids: selected.slice(0, BRANCH_NODES_MAX).map((n) => n.id),
+    lead: selected[0]!,
+  };
+}

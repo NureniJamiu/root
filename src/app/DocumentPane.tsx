@@ -10,11 +10,22 @@
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
-import { emitSaveError } from '../persistence';
+import { useCanvasStore } from '../data';
+import { ChapterGeneratorDrawer } from '../editor/ChapterGeneratorDrawer';
+import { placeChapterInDocument } from '../editor/chapterInsertion';
+import type { ChapterBuildPayload } from '../editor/chapterInsertion';
 import type { CitationMode, ExportFormat } from '../editor/export';
+import { FormattingDrawer } from '../editor/FormattingDrawer';
+import type { FormattingProfile, FormattingRules } from '../editor/formattingProfile';
+import { applyRegionDiffPreview } from '../editor/reverseSync';
+import type { RegionDiffPreview } from '../editor/reverseSync';
+import { SectionDiffModal } from '../editor/SectionSyncPanel';
+import type { DocumentStructure } from '../editor/structure';
 import { DOCUMENT_TEMPLATES } from '../editor/templates';
 import type { DocumentSummary } from '../lib/documents-api';
+import { fetchFormattingProfiles } from '../lib/formatting-api';
 import type { SaveStatus } from '../lib/save-queue';
+import { emitSaveError } from '../persistence';
 
 import type { UseDocuments } from './useDocuments';
 
@@ -44,15 +55,18 @@ function formatUpdated(iso: string): string {
 
 const EXPORT_OPTIONS: ReadonlyArray<{ readonly format: ExportFormat; readonly label: string; readonly hint: string }> = [
   { format: 'docx', label: 'Word (.docx)', hint: 'Citations become footnotes' },
+  { format: 'pdf', label: 'PDF (.pdf)', hint: 'Paginated print-ready document with notes' },
   { format: 'markdown', label: 'Markdown (.md)', hint: 'Citations become [^1] footnotes' },
   { format: 'bibtex', label: 'BibTeX (.bib)', hint: 'The sources this document cites' },
 ];
 
 const CITATION_MODES: ReadonlyArray<{ readonly mode: CitationMode; readonly label: string; readonly title: string }> = [
   { mode: 'notes', label: 'Idea notes', title: 'Footnotes say what each idea is, with the links in its notes' },
-  { mode: 'apa', label: 'APA', title: 'Footnotes and a reference list in APA style, from each idea’s source' },
-  { mode: 'mla', label: 'MLA', title: 'Footnotes and a Works Cited list in MLA style, from each idea’s source' },
-  { mode: 'chicago', label: 'Chicago', title: 'Footnotes and a bibliography in Chicago style, from each idea’s source' },
+  { mode: 'apa', label: 'APA', title: 'Footnotes and a reference list in APA style' },
+  { mode: 'harvard', label: 'Harvard', title: 'Footnotes and a Reference List in Harvard style' },
+  { mode: 'mla', label: 'MLA', title: 'Footnotes and a Works Cited list in MLA style' },
+  { mode: 'ieee', label: 'IEEE', title: 'Footnotes and a numbered References list in IEEE style' },
+  { mode: 'chicago', label: 'Chicago', title: 'Footnotes and a bibliography in Chicago style' },
 ];
 
 const CITATION_KEY = 'root-ui:export-citations';
@@ -67,11 +81,23 @@ function readCitationPref(): CitationMode {
 }
 
 /** "Export" and its menu of formats. Exporters load only when one is picked. */
-function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
+function ExportMenu({
+  docs,
+  formattingRules,
+}: {
+  readonly docs: UseDocuments;
+  readonly formattingRules?: FormattingRules | null;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [citations, setCitations] = useState<CitationMode>(readCitationPref);
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (formattingRules?.citationStyle) {
+      setCitations(formattingRules.citationStyle);
+    }
+  }, [formattingRules?.citationStyle]);
 
   const pickCitations = (mode: CitationMode): void => {
     setCitations(mode);
@@ -106,7 +132,7 @@ function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
     try {
       const { exportDocument, NothingToExport } = await import('../editor/export');
       try {
-        await exportDocument(format, doc, citations);
+        await exportDocument(format, doc, citations, formattingRules ?? null);
       } catch (err) {
         emitSaveError({ message: err instanceof NothingToExport ? err.message : 'Export failed. Try again.' });
       }
@@ -136,12 +162,12 @@ function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1 z-30 w-[260px] bg-panel border border-rule rounded-[2px] shadow-[0_10px_30px_-12px_rgb(var(--shadow)/0.35)] py-1"
+          className="absolute right-0 top-full mt-1 z-30 w-[280px] bg-panel border border-rule rounded-[2px] shadow-[0_10px_30px_-12px_rgb(var(--shadow)/0.35)] py-1"
           data-testid="doc-export-menu"
         >
           <div className="px-3 pt-1.5 pb-2 border-b border-rule">
             <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-faint mb-1.5">Citations</span>
-            <div className="grid grid-cols-4 gap-0.5 p-0.5 bg-sunken rounded-[2px]" role="radiogroup" aria-label="Citation style">
+            <div className="grid grid-cols-3 gap-0.5 p-0.5 bg-sunken rounded-[2px]" role="radiogroup" aria-label="Citation style">
               {CITATION_MODES.map((m) => (
                 <button
                   key={m.mode}
@@ -180,10 +206,15 @@ function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
 }
 
 export interface DocumentPaneProps {
+  readonly projectId?: string | null;
   readonly docs: UseDocuments;
   /** Title of the selected idea, when one is selected (offers "Draft from"). */
   readonly selectedIdeaTitle: string | null;
   readonly onDraftFromSelected: () => void;
+  /** Cards selected on the canvas (Ctrl/⌘-click or drag box). */
+  readonly selectedCount?: number;
+  readonly onDraftFromSelection?: (() => void) | undefined;
+  readonly onDraftWithAiFromSelection?: (() => void) | undefined;
   /** Have AI write a draft from the selected idea; absent when AI drafting is unavailable. */
   readonly onDraftWithAiFromSelected?: (() => void) | undefined;
   readonly isDraftingWithAi?: boolean;
@@ -191,16 +222,77 @@ export interface DocumentPaneProps {
 }
 
 export function DocumentPane({
+  projectId,
   docs,
   selectedIdeaTitle,
   onDraftFromSelected,
+  selectedCount = 0,
+  onDraftFromSelection,
+  onDraftWithAiFromSelection,
   onDraftWithAiFromSelected,
   isDraftingWithAi = false,
   onClosePane,
 }: DocumentPaneProps): JSX.Element {
   const { active, conflict } = docs;
   const [showOutline, setShowOutline] = useState(readOutlinePref);
+  const [showChapters, setShowChapters] = useState(false);
+  const [showFormatting, setShowFormatting] = useState(false);
+  const [activeFormattingProfile, setActiveFormattingProfile] = useState<FormattingProfile | null>(null);
+  const [chapterDiff, setChapterDiff] = useState<{
+    readonly preview: RegionDiffPreview;
+    readonly pendingStructure: DocumentStructure;
+  } | null>(null);
   const [titleDraft, setTitleDraft] = useState(active?.title ?? '');
+
+  useEffect(() => {
+    const profileId = active?.structure.formattingProfileId ?? null;
+    if (!projectId || !profileId) {
+      setActiveFormattingProfile(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchFormattingProfiles(projectId).then((list) => {
+      if (cancelled) return;
+      const found = list.find((p) => p.id === profileId && p.status === 'confirmed') ?? null;
+      setActiveFormattingProfile(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.id, active?.structure.formattingProfileId, projectId]);
+
+  const handleSelectFormattingProfile = (profile: FormattingProfile | null): void => {
+    setActiveFormattingProfile(profile?.status === 'confirmed' ? profile : null);
+    if (active) {
+      docs.changeStructure({
+        ...active.structure,
+        formattingProfileId: profile?.status === 'confirmed' ? profile.id : null,
+      });
+    }
+  };
+
+  const handleApplyChapter = (payload: ChapterBuildPayload): void => {
+    const current = docs.current();
+    if (!current) return;
+    const canvas = useCanvasStore.getState().canvas;
+    const outcome = placeChapterInDocument(canvas, current.content, current.structure, payload);
+    if (outcome.kind === 'applied') {
+      docs.replaceContentAndStructure(outcome.content, outcome.structure);
+      setShowChapters(false);
+    } else {
+      setChapterDiff({ preview: outcome.preview, pendingStructure: outcome.pendingStructure });
+    }
+  };
+
+  const handleAcceptChapterDiff = (): void => {
+    const current = docs.current();
+    if (!current || !chapterDiff) return;
+    const canvas = useCanvasStore.getState().canvas;
+    const applied = applyRegionDiffPreview(canvas, current.content, chapterDiff.pendingStructure, chapterDiff.preview);
+    docs.replaceContentAndStructure(applied.content, applied.structure);
+    setChapterDiff(null);
+    setShowChapters(false);
+  };
 
   useEffect(() => {
     setTitleDraft(active?.title ?? '');
@@ -273,6 +365,36 @@ export function DocumentPane({
             </span>
             <button
               type="button"
+              onClick={() => {
+                setShowChapters((v) => !v);
+                setShowFormatting(false);
+              }}
+              aria-pressed={showChapters}
+              className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+                showChapters ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
+              }`}
+              title="Generate or update chapters from your research graph"
+              data-testid="btn-doc-chapters"
+            >
+              Chapters
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowFormatting((v) => !v);
+                setShowChapters(false);
+              }}
+              aria-pressed={showFormatting}
+              className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+                showFormatting ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
+              }`}
+              title="Institutional formatting profile and compliance checks"
+              data-testid="btn-doc-formatting"
+            >
+              Format
+            </button>
+            <button
+              type="button"
               onClick={toggleOutline}
               aria-pressed={showOutline}
               className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
@@ -283,7 +405,12 @@ export function DocumentPane({
             >
               Outline
             </button>
-            <ExportMenu docs={docs} />
+            <ExportMenu
+              docs={docs}
+              formattingRules={
+                activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.rules : null
+              }
+            />
           </>
         ) : (
           <span className="flex-1 font-mono text-[11px] font-medium tracking-[0.04em] uppercase text-ink">Documents</span>
@@ -332,6 +459,33 @@ export function DocumentPane({
         </div>
       )}
 
+      {active && showChapters && projectId && (
+        <ChapterGeneratorDrawer
+          projectId={projectId}
+          onClose={() => setShowChapters(false)}
+          onApplyChapter={handleApplyChapter}
+        />
+      )}
+
+      {active && showFormatting && projectId && (
+        <FormattingDrawer
+          projectId={projectId}
+          content={active.content}
+          structure={active.structure}
+          activeProfile={activeFormattingProfile}
+          onSelectProfile={handleSelectFormattingProfile}
+          onClose={() => setShowFormatting(false)}
+        />
+      )}
+
+      {chapterDiff && (
+        <SectionDiffModal
+          preview={chapterDiff.preview}
+          onAccept={handleAcceptChapterDiff}
+          onCancel={() => setChapterDiff(null)}
+        />
+      )}
+
       <div className="flex-1 min-h-0">
         {active ? (
           <Suspense fallback={<div className="p-8 font-mono text-[11px] text-muted">Opening the editor…</div>}>
@@ -339,7 +493,10 @@ export function DocumentPane({
               key={`${active.id}:${active.version}`}
               documentId={active.id}
               initialContent={active.content}
+              structure={active.structure}
               onChange={docs.changeContent}
+              onChangeStructure={docs.changeStructure}
+              onReplaceDocument={docs.replaceContentAndStructure}
               showOutline={showOutline}
             />
           </Suspense>
@@ -348,9 +505,18 @@ export function DocumentPane({
             documents={docs.documents}
             isOpening={docs.isOpening}
             onOpen={(id) => void docs.open(id)}
-            onCreate={(title, content) => void docs.create({ ...(title ? { title } : {}), content })}
+            onCreate={(title, content, structure) =>
+              void docs.create({
+                ...(title ? { title } : {}),
+                content,
+                ...(structure ? { structure } : {}),
+              })
+            }
             selectedIdeaTitle={selectedIdeaTitle}
             onDraftFromSelected={onDraftFromSelected}
+            selectedCount={selectedCount}
+            onDraftFromSelection={onDraftFromSelection}
+            onDraftWithAiFromSelection={onDraftWithAiFromSelection}
             onDraftWithAiFromSelected={onDraftWithAiFromSelected}
             isDraftingWithAi={isDraftingWithAi}
           />
@@ -367,15 +533,25 @@ function StartPage({
   onCreate,
   selectedIdeaTitle,
   onDraftFromSelected,
+  selectedCount,
+  onDraftFromSelection,
+  onDraftWithAiFromSelection,
   onDraftWithAiFromSelected,
   isDraftingWithAi,
 }: {
   readonly documents: readonly DocumentSummary[];
   readonly isOpening: boolean;
   readonly onOpen: (id: string) => void;
-  readonly onCreate: (title: string | null, content: ReturnType<(typeof DOCUMENT_TEMPLATES)[number]['content']>) => void;
+  readonly onCreate: (
+    title: string | null,
+    content: ReturnType<(typeof DOCUMENT_TEMPLATES)[number]['content']>,
+    structure?: DocumentStructure,
+  ) => void;
   readonly selectedIdeaTitle: string | null;
   readonly onDraftFromSelected: () => void;
+  readonly selectedCount: number;
+  readonly onDraftFromSelection: (() => void) | undefined;
+  readonly onDraftWithAiFromSelection: (() => void) | undefined;
   readonly onDraftWithAiFromSelected: (() => void) | undefined;
   readonly isDraftingWithAi: boolean;
 }): JSX.Element {
@@ -404,6 +580,39 @@ function StartPage({
           </button>
         )}
 
+        {selectedCount > 1 && onDraftFromSelection && (
+          <button
+            type="button"
+            onClick={onDraftFromSelection}
+            className="text-left p-4 rounded-[2px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
+            data-testid="btn-start-draft-from-selection"
+          >
+            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+              Draft from {selectedCount} selected objects
+            </span>
+            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+              One section per card, grouped by type, linked to the canvas so edits there flag these sections
+            </span>
+          </button>
+        )}
+
+        {selectedCount > 1 && onDraftWithAiFromSelection && (
+          <button
+            type="button"
+            onClick={onDraftWithAiFromSelection}
+            disabled={isDraftingWithAi}
+            className="text-left p-4 rounded-[2px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            data-testid="btn-start-draft-selection-with-ai"
+          >
+            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+              {isDraftingWithAi ? 'Drafting…' : `✦ Draft with AI (${selectedCount} selected)`}
+            </span>
+            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+              Have AI write a first draft across your {selectedCount} selected objects, citing each object
+            </span>
+          </button>
+        )}
+
         {selectedIdeaTitle !== null && onDraftWithAiFromSelected && (
           <button
             type="button"
@@ -428,11 +637,21 @@ function StartPage({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => onCreate(t.id === 'blank' ? null : t.name, t.content())}
+                onClick={() => {
+                  const built = t.build();
+                  onCreate(t.id === 'blank' ? null : t.name, built.content, built.structure);
+                }}
                 className="text-left p-3 rounded-[2px] border border-rule-2 bg-panel hover:border-ink transition-colors cursor-pointer"
                 data-testid={`doc-template-${t.id}`}
               >
-                <span className="block font-serif text-[16px] text-ink-strong">{t.name}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block font-serif text-[16px] text-ink-strong">{t.name}</span>
+                  {t.academic && (
+                    <span className="font-mono text-[9px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[2px] bg-sunken text-accent shrink-0">
+                      Structured
+                    </span>
+                  )}
+                </div>
                 <span className="block mt-0.5 font-serif text-[13px] leading-[18px] text-ink-3">{t.description}</span>
               </button>
             ))}

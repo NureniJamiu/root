@@ -318,6 +318,37 @@ function buildExtractResponse(version: number, blocks: readonly ParsedPaperBlock
 }
 
 function buildFallbackJson(promptText: string): unknown {
+  if (/VERIFIED CANVAS OBJECTS/i.test(promptText) && /Target Chapter:/i.test(promptText)) {
+    const targetMatch = promptText.match(/Target Chapter:\s*(.+)/);
+    const heading = targetMatch?.[1]?.trim() || 'Generated Chapter';
+    const nodeIds = [...promptText.matchAll(/- id=([0-9a-f-]{36})\s+\[([^\]]+)\]\s+(.+)/gi)].map((m) => ({
+      id: m[1]!,
+      type: m[2]!,
+      title: m[3]!.trim(),
+    }));
+    const entryMarkers = [...promptText.matchAll(/marker=(\[\[entry:[0-9a-f-]{36}\]\])/gi)].map((m) => m[1]!);
+    const anchorMarkers = [...promptText.matchAll(/marker=(\[\[anchor:[^\s]+\]\])/gi)].map((m) => m[1]!);
+    const cites = [
+      ...nodeIds.slice(0, 3).map((n) => `${n.title} [[${n.id}]]`),
+      ...entryMarkers.slice(0, 2),
+      ...anchorMarkers.slice(0, 1),
+    ];
+    const limitationNote = /STUDY & LITERATURE LIMITATIONS/i.test(promptText)
+      ? ' Key methodological and evidence limitations identified in the project graph are preserved for review.'
+      : '';
+    const pendingNote = /MANDATORY EMPIRICAL DATA GUARD/i.test(promptText)
+      ? ' Empirical results remain pending completion of data collection.'
+      : '';
+    return {
+      heading,
+      subsections: [
+        {
+          title: 'Synthesis from Research Graph',
+          prose: `This section synthesizes ${cites.length > 0 ? cites.join(', ') : 'the current stage structure'}.${limitationNote}${pendingNote}`,
+        },
+      ],
+    };
+  }
   if (/citedAnchors|AI Observation|observations/i.test(promptText)) {
     return { observations: [] };
   }

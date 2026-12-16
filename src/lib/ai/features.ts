@@ -23,12 +23,15 @@ import { ANCHORED_DIMENSION_IDS, DIMENSION_REASON_MAX } from '../evidence-record
 import type { DimensionId } from '../evidence-record';
 import type { RegistryRecord, ScholarlyRegistry } from '../scholarly-registry';
 import { resolveRefs } from './citations';
-import { describeBranch, describeExpandContext, describeOverview } from './context';
+import { CHAPTER_SLOT_META } from './chapter-context';
+import type { AssembledChapterContext } from './chapter-context';
+import { describeBranch, describeExpandContext, describeOverview, describeSelection } from './context';
 import {
   DISCOVER_REASON_MAX,
   DISCOVER_WORKS_MAX,
   describeOutputSchema,
   discoverOutputSchema,
+  draftChapterOutputSchema,
   draftOutputSchema,
   extractOutputSchema,
   ideaSuggestionsSchemaFor,
@@ -43,6 +46,7 @@ import {
 import type {
   AskRequest,
   CaptureRequest,
+  DraftChapterOutput,
   DescribeRequest,
   ExtractOutput,
   ImageDescription,
@@ -368,35 +372,92 @@ export async function draftDocument(
   req: DraftRequest,
   signal?: AbortSignal,
 ): Promise<AiCallResult<DraftOutput>> {
-  const branch = describeBranch(req.canvas, req.rootId);
-  if (branch === null) throw new AiInputError('That idea is not on the canvas.');
+  const isMultiSelect = Boolean(req.nodeIds && req.nodeIds.length > 1);
+  const selectionOutline = isMultiSelect && req.nodeIds ? describeSelection(req.canvas, req.nodeIds) : null;
+  const singleRootId = req.rootId ?? req.nodeIds?.[0];
+  const branch = !isMultiSelect && singleRootId ? describeBranch(req.canvas, singleRootId) : null;
+
+  const outlineText = selectionOutline?.text ?? branch?.text ?? null;
+  const outlineIds = selectionOutline?.ids ?? branch?.ids ?? null;
+  if (outlineText === null || outlineIds === null) {
+    throw new AiInputError('That idea is not on the canvas.');
+  }
+
   const result = await generateText({
     model,
     output: Output.object({ schema: draftOutputSchema }),
     system: `You turn a researcher's map of connected ideas into the prose of a research document.
-You are given an outline: each line is an idea with its id, type, title and notes, indented under the idea it follows from.
+You are given an outline: each line is a research object with its id, type, title, structured fields, notes, and typed relationships.
 Return:
 - title: a clear document title.
-- intro: one or two paragraphs that introduce the root idea and say what the document covers.
-- sections: for each idea in the outline below the root that deserves prose, its id and one to three paragraphs about it.
+- intro: one or two paragraphs that introduce the selection and say what the document covers.
+- sections: for each object in the outline${isMultiSelect ? '' : ' below the root'} that deserves prose, its id and one to three paragraphs about it.
 Use only what the outline says. Where it gives no evidence, say what remains to be found instead of inventing facts, numbers, quotes or sources.
-Cite an idea inline by writing [[<its id>]] right after the words that rely on it. Only cite ids from the outline.
+Cite an object inline by writing [[<its id>]] right after the words that rely on it. Only cite ids from the outline.
 Write plain Markdown paragraphs: no headings (the document adds them), no lists unless the notes are a list.
 Write in the same language as the outline.`,
-    prompt: `Outline:\n${branch.text}${req.guidance ? `\n\nThe researcher asks for:\n${req.guidance}` : ''}`,
+    prompt: `Outline:\n${outlineText}${req.guidance ? `\n\nThe researcher asks for:\n${req.guidance}` : ''}`,
     maxRetries: 1,
     reasoning: DRAFT_REASONING,
     ...(signal ? { abortSignal: signal } : {}),
   });
-  const known = new Set(branch.ids);
+  const known = new Set(outlineIds);
   const seen = new Set<string>();
   const sections = result.output.sections.filter((s) => {
-    if (!known.has(s.ideaId) || s.ideaId === branch.root.id || seen.has(s.ideaId) || !s.text.trim()) return false;
+    if (!known.has(s.ideaId) || (!isMultiSelect && branch && s.ideaId === branch.root.id) || seen.has(s.ideaId) || !s.text.trim()) {
+      return false;
+    }
     seen.add(s.ideaId);
     return true;
   });
   return {
     output: { title: result.output.title.trim().slice(0, 200), intro: result.output.intro.trim(), sections },
+    usage: toUsage(result.usage),
+  };
+}
+
+/**
+ * Draft an academic chapter from an `AssembledChapterContext` grounded in the
+ * project's semantic research graph and accepted Evidence Library entries.
+ */
+export async function draftProjectChapter(
+  model: LanguageModel,
+  ctx: AssembledChapterContext,
+  signal?: AbortSignal,
+): Promise<AiCallResult<DraftChapterOutput>> {
+  if (ctx.emptyReason && !ctx.empiricalFindingsPending) {
+    throw new AiInputError(ctx.emptyReason);
+  }
+  const slotMeta = CHAPTER_SLOT_META[ctx.slot];
+  const result = await generateText({
+    model,
+    output: Output.object({ schema: draftChapterOutputSchema }),
+    system: `You render a verified research graph and Evidence Library into academic prose for "${slotMeta.label}".
+Rules (non-negotiable):
+1. Ground every statement in the VERIFIED CANVAS OBJECTS, TYPED RELATIONSHIPS, ACCEPTED EVIDENCE LIBRARY SOURCES, and VERIFIED ANCHORED EVIDENCE PASSAGES below.
+2. Cite canvas objects inline right after the words relying on them as [[<id>]]. Cite library entries and anchored passages using the exact marker=[[entry:...]] or marker=[[anchor:...]] strings given in the context. Never invent an id, author, year, DOI, quote, statistic, sample size, or screening count.
+3. Never suppress limitations: incorporate every item in STUDY & LITERATURE LIMITATIONS and acknowledge ACTIVE DETERMINISTIC STRUCTURAL GAPS honestly rather than papering over missing evidence.
+4. Return:
+   - heading: "${slotMeta.defaultHeading}" (or an appropriate scholarly chapter title).
+   - subsections: 1 to 5 coherent academic subsections, each with a concise title and plain Markdown paragraphs (no top-level # headings).`,
+    prompt: ctx.promptText,
+    maxRetries: 1,
+    reasoning: DRAFT_REASONING,
+    ...(signal ? { abortSignal: signal } : {}),
+  });
+
+  const subsections = result.output.subsections
+    .map((s) => ({ title: s.title.trim().slice(0, 200), prose: s.prose.trim() }))
+    .filter((s) => s.title.length > 0 && s.prose.length > 0);
+  if (subsections.length === 0) {
+    throw new AiInputError('The model returned an empty chapter.');
+  }
+
+  return {
+    output: {
+      heading: result.output.heading.trim().slice(0, 200) || slotMeta.defaultHeading,
+      subsections,
+    },
     usage: toUsage(result.usage),
   };
 }

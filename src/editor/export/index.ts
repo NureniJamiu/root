@@ -10,17 +10,22 @@ import type { JSONContent } from '@tiptap/core';
 
 import { useCanvasStore } from '../../data';
 import type { Node } from '../../data';
+import type { PublicationMetadataInput } from '../../lib/citation';
+import { useLibraryStore } from '../../library';
 
 import { documentToBibtex } from './bibtex';
 import type { LoadedImage } from './docx';
+import { rulesToPdfLayout } from '../formattingProfile';
+import type { FormattingRules } from '../formattingProfile';
 import { documentToMarkdown } from './markdown';
-import type { CitationMode } from './notes';
+import type { CitationMode, LibraryCitationEntry } from './notes';
 
 export type { CitationMode } from './notes';
+export type { PdfLayoutConfig } from './pdf';
 
-export type ExportFormat = 'markdown' | 'docx' | 'bibtex';
+export type ExportFormat = 'markdown' | 'docx' | 'pdf' | 'bibtex';
 
-const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', bibtex: 'bib' };
+const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', pdf: 'pdf', bibtex: 'bib' };
 
 /** Thrown when there is nothing to export; its message is meant for the reader. */
 export class NothingToExport extends Error {}
@@ -30,6 +35,21 @@ const DOCX_IMAGE_MAX_WIDTH = 600;
 
 function canvasIdeas(): Map<string, Node> {
   return new Map(useCanvasStore.getState().canvas.nodes.map((n) => [n.id, n]));
+}
+
+function projectLibraryEntries(): Map<string, LibraryCitationEntry> {
+  const libState = useLibraryStore.getState();
+  const accepted = new Set<string>();
+  if (libState.activeProjectId) {
+    for (const inc of libState.inclusionsByProject[libState.activeProjectId] ?? []) {
+      if (inc.status === 'accepted') accepted.add(inc.entryId);
+    }
+  }
+  return new Map(
+    libState.entries
+      .filter((e) => !libState.activeProjectId || accepted.has(e.id))
+      .map((e) => [e.id, { id: e.id, metadata: e.metadata as PublicationMetadataInput }]),
+  );
 }
 
 function absolute(src: string): string {
@@ -85,19 +105,40 @@ export async function exportDocument(
   format: ExportFormat,
   doc: { readonly title: string; readonly content: JSONContent },
   citations: CitationMode = 'notes',
+  formatting: FormattingRules | null = null,
 ): Promise<void> {
   const ideas = canvasIdeas();
+  const library = projectLibraryEntries();
   let blob: Blob;
   if (format === 'markdown') {
-    const text = documentToMarkdown({ title: doc.title, content: doc.content, ideas, resolveSrc: absolute, citations });
+    const text = documentToMarkdown({ title: doc.title, content: doc.content, ideas, library, resolveSrc: absolute, citations });
     blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
   } else if (format === 'bibtex') {
-    const { text, count } = documentToBibtex(doc.content, ideas);
-    if (count === 0) throw new NothingToExport('None of the ideas this document cites has a source yet.');
+    const { text, count } = documentToBibtex(doc.content, ideas, library);
+    if (count === 0) throw new NothingToExport('None of the ideas or library entries this document cites has a source yet.');
     blob = new Blob([text], { type: 'application/x-bibtex;charset=utf-8' });
+  } else if (format === 'pdf') {
+    const { documentToPdf } = await import('./pdf');
+    blob = await documentToPdf({
+      title: doc.title,
+      content: doc.content,
+      ideas,
+      library,
+      loadImage,
+      citations,
+      ...(formatting ? { layout: rulesToPdfLayout(formatting) } : {}),
+    });
   } else {
     const { documentToDocx } = await import('./docx');
-    blob = await documentToDocx({ title: doc.title, content: doc.content, ideas, loadImage, citations });
+    blob = await documentToDocx({
+      title: doc.title,
+      content: doc.content,
+      ideas,
+      library,
+      loadImage,
+      citations,
+      formatting,
+    });
   }
   save(blob, exportFileName(doc.title, format));
 }
