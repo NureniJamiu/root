@@ -2,7 +2,7 @@
 import Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { blobKeys, memoryBlobStore, sqliteBlobStore } from '../blob-store';
+import { blobKeys, memoryBlobStore, sqliteBlobStore, sqliteProjectBlobStore } from '../blob-store';
 import type { BlobStore } from '../blob-store';
 import { ensureSchema } from '../schema';
 import { sqliteSql } from '../sql';
@@ -145,5 +145,51 @@ describe('sqliteBlobStore ownership isolation', () => {
 
   it('rejects a key that is not a library key', async () => {
     await expect(store.put('projects/p1/images/i1', bytes(1), 'image/png')).rejects.toThrow();
+  });
+});
+
+describe('sqliteProjectBlobStore (Node project snapshots)', () => {
+  let store: BlobStore;
+
+  beforeEach(() => {
+    const db = new Database(':memory:');
+    ensureSchema(db);
+    store = sqliteProjectBlobStore(sqliteSql(db));
+  });
+
+  it('round-trips a snapshot and overwrites the same version', async () => {
+    const key = blobKeys.projectSnapshot('project-1', 1);
+    await store.put(key, bytes(1, 2, 3), 'application/json');
+    expect([...(await store.get(key))!.bytes]).toEqual([1, 2, 3]);
+    expect((await store.get(key))!.mime).toBe('application/json');
+
+    await store.put(key, bytes(4), 'application/json');
+    expect([...(await store.get(key))!.bytes]).toEqual([4]);
+  });
+
+  it('deletes a single version without touching the others', async () => {
+    const first = blobKeys.projectSnapshot('project-1', 1);
+    const second = blobKeys.projectSnapshot('project-1', 2);
+    await store.put(first, bytes(1), 'application/json');
+    await store.put(second, bytes(2), 'application/json');
+
+    await store.delete([first]);
+    expect(await store.get(first)).toBeNull();
+    expect(await store.get(second)).not.toBeNull();
+  });
+
+  it('purges every blob of one project and leaves another project alone', async () => {
+    await store.put(blobKeys.projectSnapshot('project-1', 1), bytes(1), 'application/json');
+    await store.put(blobKeys.projectSnapshot('project-1', 2), bytes(2), 'application/json');
+    await store.put(blobKeys.projectSnapshot('project-2', 1), bytes(3), 'application/json');
+
+    await store.deletePrefix(blobKeys.project('project-1'));
+    expect(await store.get(blobKeys.projectSnapshot('project-1', 1))).toBeNull();
+    expect(await store.get(blobKeys.projectSnapshot('project-1', 2))).toBeNull();
+    expect(await store.get(blobKeys.projectSnapshot('project-2', 1))).not.toBeNull();
+  });
+
+  it('rejects a key that is not a project key', async () => {
+    await expect(store.put('library/u1/e1/original', bytes(1), 'application/pdf')).rejects.toThrow();
   });
 });
