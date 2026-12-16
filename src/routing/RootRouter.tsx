@@ -8,6 +8,7 @@ import { ForgotPasswordPage, InvitePage, LoginPage, RegisterPage, ResetPasswordP
 const LandingPage = lazy(() => import('../pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
 const AboutPage = lazy(() => import('../pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 const PricingPage = lazy(() => import('../pages/public/PricingPage').then((m) => ({ default: m.PricingPage })));
+const PrivacyPage = lazy(() => import('../pages/public/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
 const DashboardPage = lazy(() => import('../pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 
 function RouteFallback(): JSX.Element {
@@ -24,6 +25,8 @@ function Route(): JSX.Element {
       return <AboutPage />;
     case '/pricing':
       return <PricingPage />;
+    case '/privacy':
+      return <PrivacyPage />;
     case '/auth/login':
       return <LoginPage />;
     case '/auth/register':

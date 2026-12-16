@@ -138,7 +138,18 @@ export function SiteFooter(): JSX.Element {
         <span className="text-ink">©{new Date().getFullYear()} Root</span>
         <span>Research, mapped and written up</span>
         <span className="md:text-center">Set in EB Garamond &amp; JetBrains Mono</span>
-        <span className="md:text-right">Made for thinking out loud</span>
+        <a
+          href="/privacy"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('/privacy');
+            window.scrollTo(0, 0);
+          }}
+          className="md:text-right text-ink hover:underline"
+          data-testid="footer-privacy"
+        >
+          Privacy
+        </a>
       </div>
     </footer>
   );

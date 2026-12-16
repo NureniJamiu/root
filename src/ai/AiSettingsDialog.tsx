@@ -10,6 +10,7 @@ import { KEYED_PROVIDERS, PROVIDER_LABELS } from '../lib/ai/models';
 import type { KeyedProvider } from '../lib/ai/models';
 import type { AiTestResult } from '../lib/ai/contracts';
 import { BillingSection } from '../billing';
+import { useRouter } from '../routing';
 import { Button } from '../ui/Button';
 import { aiConfigActions, useAiConfigStore } from './aiConfig';
 import { Allowance } from './AiMenu';
@@ -26,6 +27,7 @@ export interface AiSettingsDialogProps {
 }
 
 export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Element {
+  const { navigate } = useRouter();
   const config = useAiConfigStore((s) => s.config);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -165,6 +167,34 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
                 Free tiers may use what you send to improve the provider&apos;s models. Keep sensitive research on a
                 paid key.
               </p>
+            </Section>
+
+            <Section title="What the AI sees">
+              <ul className="m-0 pl-4 flex flex-col gap-1.5 font-serif text-[13px] leading-[19px] text-ink-2">
+                <li>
+                  <span className="text-ink">Sent:</span> the topic, card, selection or question a feature needs, plus
+                  the nearby context or matching passages. Nothing is sent until you ask.
+                </li>
+                <li>
+                  <span className="text-ink">Kept:</span> only a usage row — feature, provider, model and time — so
+                  your monthly actions count. Prompts and answers are not stored.
+                </li>
+                <li>
+                  <span className="text-ink">Export or delete:</span> download a project any time from its Export
+                  menu, or erase the account from the privacy page.
+                </li>
+              </ul>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate('/privacy');
+                }}
+                className="mt-2 self-start font-serif text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
+                data-testid="ai-privacy-link"
+              >
+                Read the privacy page
+              </button>
             </Section>
 
             <Section title="Connection">

@@ -6,6 +6,7 @@ export type AppRoute =
   | '/'
   | '/about'
   | '/pricing'
+  | '/privacy'
   | '/auth/login'
   | '/auth/register'
   | '/auth/forgot-password'
@@ -32,6 +33,8 @@ export function matchRoute(pathname: string): AppRoute {
       return '/about';
     case '/pricing':
       return '/pricing';
+    case '/privacy':
+      return '/privacy';
     case '/auth/login':
     case '/login':
       return '/auth/login';
