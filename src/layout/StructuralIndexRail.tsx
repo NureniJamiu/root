@@ -3,11 +3,15 @@ import { Button } from '../ui/Button';
 import { RootLogo } from './Logo';
 import { PanelLeftIcon } from './panelIcons';
 
+export type ProjectRole = 'owner' | 'supervisor' | 'viewer';
+
 export interface ProjectItem {
   readonly id: string;
   readonly title: string;
   readonly nodeCount: number;
   readonly updatedAt?: string;
+  /** The signed-in person's role in this project; owners have no badge. */
+  readonly role?: ProjectRole;
 }
 
 export interface DocumentItem {
@@ -28,7 +32,7 @@ export interface StructuralIndexRailProps {
   readonly activeProjectId?: string;
   readonly onSelectProject?: (id: string) => void;
   readonly onNewProject?: () => void;
-  readonly onDeleteProject?: (id: string) => void;
+  readonly onDeleteProject?: ((id: string) => void) | undefined;
   /** Run the intake for the open project again ("where are you with this research?"). */
   readonly onSetStartingPoint?: ((id: string) => void) | undefined;
   readonly onNavigateHome?: () => void;
@@ -39,7 +43,7 @@ export interface StructuralIndexRailProps {
   readonly activeDocumentId?: string | null;
   readonly onOpenDocument?: (id: string) => void;
   readonly onNewDocument?: (() => void) | undefined;
-  readonly onDeleteDocument?: (id: string) => void;
+  readonly onDeleteDocument?: ((id: string) => void) | undefined;
 }
 
 function initialsFor(user: RailUser): string {
@@ -82,6 +86,103 @@ export function StructuralIndexRail({
       ];
 
   const currentActiveId = activeProjectId ?? projectList[0]?.id ?? 'default';
+
+  const ownedProjects = projectList.filter((project) => (project.role ?? 'owner') === 'owner');
+  const sharedProjects = projectList.filter((project) => (project.role ?? 'owner') !== 'owner');
+
+  const renderProjectRow = (project: ProjectItem, idx: number): JSX.Element => {
+    const isActive = project.id === currentActiveId;
+    const isConfirmingDelete = pendingDeleteId === project.id;
+    const title = project.title || `Project ${idx + 1}`;
+    const isOwner = (project.role ?? 'owner') === 'owner';
+    return (
+      <div
+        key={project.id}
+        onClick={() => onSelectProject?.(project.id)}
+        onMouseLeave={() => isConfirmingDelete && setPendingDeleteId(null)}
+        // Rows sit flat on the rail: no box, just a soft tint for the
+        // open project and on hover, so the list reads as part of the nav.
+        className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-[4px] text-left transition-colors cursor-pointer ${
+          isActive ? 'bg-sunken-2 text-ink-strong' : 'text-ink-3 hover:bg-subtle hover:text-ink-strong'
+        }`}
+        data-testid={`project-item-${project.id}`}
+      >
+        {isActive && (
+          <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" aria-hidden="true" />
+        )}
+        {/* The row's one real control: Enter/Space on it bubbles up to the row's click handler. */}
+        <button
+          type="button"
+          aria-current={isActive ? 'page' : undefined}
+          className="flex flex-col min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
+        >
+          <span className={`font-serif text-[14px] leading-[20px] truncate ${isActive ? 'font-medium' : ''}`}>{title}</span>
+        </button>
+
+        {!isOwner && (
+          <span
+            className="shrink-0 font-mono text-[9px] uppercase tracking-[0.06em] text-muted"
+            data-testid={`project-role-${project.id}`}
+          >
+            {project.role}
+          </span>
+        )}
+
+        {isOwner && isActive && onSetStartingPoint && !isConfirmingDelete && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSetStartingPoint(project.id);
+            }}
+            className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-ink-strong hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+            title="Set where you are with this research"
+            aria-label={`Set the starting point of ${title}`}
+            data-testid={`btn-starting-point-${project.id}`}
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="m15.5 8.5-2 5-5 2 2-5z" />
+            </svg>
+          </button>
+        )}
+        {isOwner &&
+          onDeleteProject &&
+          (isConfirmingDelete ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPendingDeleteId(null);
+                onDeleteProject(project.id);
+              }}
+              className="shrink-0 h-6 px-2 font-mono text-[9.5px] font-medium rounded-[2px] bg-danger-fill text-on-accent hover:bg-danger-strong transition-colors cursor-pointer"
+              data-testid={`btn-confirm-delete-project-${project.id}`}
+            >
+              Delete?
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPendingDeleteId(project.id);
+              }}
+              className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+              title={`Delete ${title}`}
+              aria-label={`Delete ${title}`}
+              data-testid={`btn-delete-project-${project.id}`}
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M3 6h18" />
+                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+              </svg>
+            </button>
+          ))}
+      </div>
+    );
+  };
 
   return (
     <aside
@@ -141,88 +242,17 @@ export function StructuralIndexRail({
 
       {/* Project list */}
       <nav className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 flex flex-col gap-px" aria-label="Projects">
-        {projectList.map((project, idx) => {
-          const isActive = project.id === currentActiveId;
-          const isConfirmingDelete = pendingDeleteId === project.id;
-          const title = project.title || `Project ${idx + 1}`;
-          return (
-            <div
-              key={project.id}
-              onClick={() => onSelectProject?.(project.id)}
-              onMouseLeave={() => isConfirmingDelete && setPendingDeleteId(null)}
-              // Rows sit flat on the rail: no box, just a soft tint for the
-              // open project and on hover, so the list reads as part of the nav.
-              className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-[4px] text-left transition-colors cursor-pointer ${
-                isActive ? 'bg-sunken-2 text-ink-strong' : 'text-ink-3 hover:bg-subtle hover:text-ink-strong'
-              }`}
-              data-testid={`project-item-${project.id}`}
-            >
-              {isActive && (
-                <span className="absolute left-0 top-2.5 bottom-2.5 w-[2px] rounded-full bg-accent" aria-hidden="true" />
-              )}
-              {/* The row's one real control: Enter/Space on it bubbles up to the row's click handler. */}
-              <button
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                className="flex flex-col min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
-              >
-                <span className={`font-serif text-[14px] leading-[20px] truncate ${isActive ? 'font-medium' : ''}`}>{title}</span>
-              </button>
+        {ownedProjects.length > 0 &&
+          ownedProjects.map((project, idx) => renderProjectRow(project, idx))}
 
-              {isActive && onSetStartingPoint && !isConfirmingDelete && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSetStartingPoint(project.id);
-                  }}
-                  className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-ink-strong hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
-                  title="Set where you are with this research"
-                  aria-label={`Set the starting point of ${title}`}
-                  data-testid={`btn-starting-point-${project.id}`}
-                >
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="m15.5 8.5-2 5-5 2 2-5z" />
-                  </svg>
-                </button>
-              )}
-              {onDeleteProject &&
-                (isConfirmingDelete ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPendingDeleteId(null);
-                      onDeleteProject(project.id);
-                    }}
-                    className="shrink-0 h-6 px-2 font-mono text-[9.5px] font-medium rounded-[2px] bg-danger-fill text-on-accent hover:bg-danger-strong transition-colors cursor-pointer"
-                    data-testid={`btn-confirm-delete-project-${project.id}`}
-                  >
-                    Delete?
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPendingDeleteId(project.id);
-                    }}
-                    className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
-                    title={`Delete ${title}`}
-                    aria-label={`Delete ${title}`}
-                    data-testid={`btn-delete-project-${project.id}`}
-                  >
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M3 6h18" />
-                      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                    </svg>
-                  </button>
-                ))}
-            </div>
-          );
-        })}
+        {sharedProjects.length > 0 && (
+          <>
+            <span className="px-3 pt-3 pb-1 font-mono text-[9.5px] font-medium tracking-[0.08em] uppercase text-muted">
+              Shared with you
+            </span>
+            {sharedProjects.map((project, idx) => renderProjectRow(project, idx))}
+          </>
+        )}
       </nav>
 
       {/* Documents of the open project */}

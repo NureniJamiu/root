@@ -219,6 +219,8 @@ export interface DocumentPaneProps {
   readonly onDraftWithAiFromSelected?: (() => void) | undefined;
   readonly isDraftingWithAi?: boolean;
   readonly onClosePane?: () => void;
+  /** Shared project: read the text and export nothing; no edits or generation. */
+  readonly readOnly?: boolean;
 }
 
 export function DocumentPane({
@@ -232,6 +234,7 @@ export function DocumentPane({
   onDraftWithAiFromSelected,
   isDraftingWithAi = false,
   onClosePane,
+  readOnly = false,
 }: DocumentPaneProps): JSX.Element {
   const { active, conflict } = docs;
   const [showOutline, setShowOutline] = useState(readOutlinePref);
@@ -329,7 +332,9 @@ export function DocumentPane({
             </button>
             <input
               value={titleDraft}
+              readOnly={readOnly}
               onChange={(e) => {
+                if (readOnly) return;
                 setTitleDraft(e.target.value);
                 docs.rename(e.target.value);
               }}
@@ -363,6 +368,7 @@ export function DocumentPane({
                 {SAVE_LABELS[docs.saveStatus]}
               </span>
             </span>
+            {!readOnly && (
             <button
               type="button"
               onClick={() => {
@@ -378,6 +384,8 @@ export function DocumentPane({
             >
               Chapters
             </button>
+            )}
+            {!readOnly && (
             <button
               type="button"
               onClick={() => {
@@ -393,6 +401,7 @@ export function DocumentPane({
             >
               Format
             </button>
+            )}
             <button
               type="button"
               onClick={toggleOutline}
@@ -405,12 +414,14 @@ export function DocumentPane({
             >
               Outline
             </button>
-            <ExportMenu
-              docs={docs}
-              formattingRules={
-                activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.rules : null
-              }
-            />
+            {!readOnly && (
+              <ExportMenu
+                docs={docs}
+                formattingRules={
+                  activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.rules : null
+                }
+              />
+            )}
           </>
         ) : (
           <span className="flex-1 font-mono text-[11px] font-medium tracking-[0.04em] uppercase text-ink">Documents</span>
@@ -498,8 +509,13 @@ export function DocumentPane({
               onChangeStructure={docs.changeStructure}
               onReplaceDocument={docs.replaceContentAndStructure}
               showOutline={showOutline}
+              readOnly={readOnly}
             />
           </Suspense>
+        ) : readOnly ? (
+          <p className="p-8 font-serif text-[14px] text-muted">
+            Choose a document from the sidebar to read it.
+          </p>
         ) : (
           <StartPage
             documents={docs.documents}

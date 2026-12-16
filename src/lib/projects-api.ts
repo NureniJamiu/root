@@ -1,5 +1,5 @@
 import type { Canvas } from '../data';
-import type { ProjectItem } from '../layout';
+import type { ProjectItem, ProjectRole } from '../layout';
 
 export interface ProjectDetail {
   id: string;
@@ -8,6 +8,8 @@ export interface ProjectDetail {
   canvas: Canvas;
   createdAt: string;
   updatedAt: string;
+  /** The signed-in person's role; absent on older servers, meaning owner. */
+  role?: ProjectRole;
 }
 
 const API_BASE = '/api/projects';
@@ -27,7 +29,7 @@ export async function fetchProjects(): Promise<ProjectItem[] | null> {
       throw new Error(`Failed to fetch projects: ${res.status} ${res.statusText}`);
     }
     const data = await res.json();
-    return Array.isArray(data) ? data : [];
+    return Array.isArray(data) ? (data as ProjectItem[]) : [];
   } catch (err) {
     console.warn('Database fetchProjects failed:', err);
     return null;

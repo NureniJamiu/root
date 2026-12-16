@@ -20,7 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { canvasActions, canvasSchema, emptyCanvas, useCanvasStore } from '../data';
 import type { Canvas } from '../data';
-import type { ProjectItem } from '../layout';
+import type { ProjectItem, ProjectRole } from '../layout';
 import { IMAGE_REF_DATA_URL } from '../lib/image-ref';
 import {
   createProjectApi,
@@ -109,6 +109,8 @@ export interface UseProjects {
   readonly projects: readonly ProjectItem[];
   /** Empty until the first project has loaded. */
   readonly activeProjectId: string;
+  /** The signed-in person's role in the active project. */
+  readonly activeRole: ProjectRole;
   readonly isLoading: boolean;
   readonly saveStatus: SaveStatus;
   /** Create a project and open it. Resolves to its id once it is on screen, or null. */
@@ -126,6 +128,7 @@ interface Loaded {
 export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   const [projects, setProjects] = useState<readonly ProjectItem[]>([]);
   const [activeProjectId, setActiveProjectId] = useState('');
+  const [activeRole, setActiveRole] = useState<ProjectRole>('owner');
   const [isLoading, setIsLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
 
@@ -192,32 +195,36 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   /* ------------------------------ activation ----------------------------- */
 
   /** Put `canvas` on screen as the canvas of project `id`. */
-  const activate = useCallback((id: string, canvas: Canvas) => {
+  const activate = useCallback((id: string, canvas: Canvas, role: ProjectRole = 'owner') => {
     // Order matters: the ref is updated before the store, so the store
     // subscriber below sees the load for what it is and does not save it.
     loadedRef.current = { id, canvas };
     knownImagesRef.current.set(id, new Set(imageIds(canvas)));
     canvasActions.loadCanvas(canvas);
     setActiveProjectId(id);
+    setActiveRole(role);
     storeActiveId(id);
     setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, ...toItem(canvas, id), title: canvas.title || p.title } : p)));
     onActivatedRef.current?.();
   }, []);
 
   /** Fetch and validate a project's canvas; reports the failure itself. */
-  const loadCanvasFor = useCallback(async (id: string): Promise<Canvas | null> => {
-    const detail = await fetchProject(id);
-    if (!detail) {
-      emitLoadError({ message: 'That project could not be opened.' });
-      return null;
-    }
-    const parsed = canvasSchema.safeParse(detail.canvas);
-    if (!parsed.success) {
-      emitLoadError({ message: 'That project is damaged and could not be opened.' });
-      return null;
-    }
-    return parsed.data;
-  }, []);
+  const loadCanvasFor = useCallback(
+    async (id: string): Promise<{ canvas: Canvas; role: ProjectRole } | null> => {
+      const detail = await fetchProject(id);
+      if (!detail) {
+        emitLoadError({ message: 'That project could not be opened.' });
+        return null;
+      }
+      const parsed = canvasSchema.safeParse(detail.canvas);
+      if (!parsed.success) {
+        emitLoadError({ message: 'That project is damaged and could not be opened.' });
+        return null;
+      }
+      return { canvas: parsed.data, role: detail.role ?? 'owner' };
+    },
+    [],
+  );
 
   /* --------------------- edits flow into the save queue ------------------ */
 
@@ -290,11 +297,11 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       const activeId = items.some((p) => p.id === stored) ? (stored as string) : items[0]!.id;
       setProjects(items);
 
-      const canvas = await loadCanvasFor(activeId);
+      const loaded = await loadCanvasFor(activeId);
       if (cancelled) return;
       setIsLoading(false);
-      if (!canvas) return;
-      activate(activeId, canvas);
+      if (!loaded) return;
+      activate(activeId, loaded.canvas, loaded.role);
       if (import.meta.env.DEV) {
         (window as unknown as { __ROOT_INITIALIZED__?: boolean }).__ROOT_INITIALIZED__ = true;
       }
@@ -313,9 +320,9 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       if (id === loadedRef.current.id) return;
       const seq = ++switchSeqRef.current;
       // The current project keeps being saved by the queue while we fetch.
-      const canvas = await loadCanvasFor(id);
-      if (seq !== switchSeqRef.current || !canvas) return; // superseded, or failed
-      activate(id, canvas);
+      const loaded = await loadCanvasFor(id);
+      if (seq !== switchSeqRef.current || !loaded) return; // superseded, or failed
+      activate(id, loaded.canvas, loaded.role);
     },
     [activate, loadCanvasFor],
   );
@@ -362,9 +369,9 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
 
       const next = remaining[0];
       if (next) {
-        const canvas = await loadCanvasFor(next.id);
+        const loaded = await loadCanvasFor(next.id);
         if (seq !== switchSeqRef.current) return;
-        if (canvas) activate(next.id, canvas);
+        if (loaded) activate(next.id, loaded.canvas, loaded.role);
         return;
       }
 
@@ -384,6 +391,7 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   return {
     projects,
     activeProjectId,
+    activeRole,
     isLoading,
     saveStatus,
     createProject,
