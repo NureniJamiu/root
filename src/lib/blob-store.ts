@@ -27,6 +27,7 @@ export interface BlobStore {
 export const blobKeys = {
   project: (projectId: string) => `projects/${projectId}/`,
   canvasImage: (projectId: string, imageId: string) => `projects/${projectId}/images/${imageId}`,
+  projectSnapshot: (projectId: string, version: number) => `projects/${projectId}/snapshots/v${version}.json`,
   documentAsset: (projectId: string, assetId: string) => `projects/${projectId}/assets/${assetId}`,
   // Library blobs live per user and per entry, apart from the project keys so
   // they survive project deletion (see design decision D4).

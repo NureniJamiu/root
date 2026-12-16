@@ -101,6 +101,7 @@ import { Button } from '../ui/Button';
 
 import { DocumentPane } from './DocumentPane';
 import { ShareDialog } from './ShareDialog';
+import { HistoryDrawer } from '../history';
 import { ToastSurface, showNotice } from './Toasts';
 import { useDocuments } from './useDocuments';
 import { useProjects } from './useProjects';
@@ -298,6 +299,7 @@ export function AppShell(): JSX.Element {
 
   const isOwner = activeRole === 'owner';
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   useEffect(() => {
     const projectId = activeProjectId || null;
@@ -1075,24 +1077,36 @@ export function AppShell(): JSX.Element {
             readOnly={!isOwner}
             shareSlot={
               isOwner ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setIsShareOpen(true)}
-                  className="text-[11px] px-2"
-                  title="Invite a supervisor or viewer"
-                  icon={
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                      <circle cx="9" cy="7" r="4" />
-                      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                    </svg>
-                  }
-                  data-testid="btn-share"
-                >
-                  Share
-                </Button>
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setIsHistoryOpen(true)}
+                    className="text-[11px] px-2"
+                    title="See what changed and restore an earlier version"
+                    data-testid="btn-history"
+                  >
+                    History
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setIsShareOpen(true)}
+                    className="text-[11px] px-2"
+                    title="Invite a supervisor or viewer"
+                    icon={
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                      </svg>
+                    }
+                    data-testid="btn-share"
+                  >
+                    Share
+                  </Button>
+                </>
               ) : undefined
             }
             readerSlot={
@@ -1498,6 +1512,9 @@ export function AppShell(): JSX.Element {
 
         {isShareOpen && (
           <ShareDialog projectId={activeProjectId} onClose={() => setIsShareOpen(false)} />
+        )}
+        {isHistoryOpen && (
+          <HistoryDrawer projectId={activeProjectId} onClose={() => setIsHistoryOpen(false)} />
         )}
 
         {/* Toast surface — subscribes to error buses and renders toasts. */}

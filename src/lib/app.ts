@@ -20,6 +20,7 @@ import type { Access, Capability } from './access';
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
+import { createAuditStore, diffCanvas } from './audit-store';
 import { createCommentStore, CommentError } from './comment-store';
 import { anchoredDocumentTitles, resolveCommentTarget } from './comment-targets';
 import { createDocumentStore, DocumentError } from './document-store';
@@ -195,6 +196,7 @@ export async function createApp({
   });
   const documents = createDocumentStore(sql, blobs);
   const comments = createCommentStore(sql);
+  const audit = createAuditStore(sql, blobs);
   const searchIndex = createSearchIndex(sql);
   const memberships = createMembershipStore(sql, {
     ...(env.VITE_APP_URL ? { appUrl: env.VITE_APP_URL } : {}),
@@ -246,6 +248,20 @@ export async function createApp({
   /** The access resolved for this request, when a route is behind `requireProject`. */
   function accessOf(res: express.Response): Access | null {
     return (res.locals.access as Access | undefined) ?? null;
+  }
+
+  /** Write one audit event; history must never break the action it records. */
+  async function recordAudit(
+    projectId: string,
+    actorId: string | null,
+    actorKind: 'researcher' | 'supervisor' | 'ai' | 'system',
+    event: Parameters<typeof audit.record>[0]['event'],
+  ): Promise<void> {
+    try {
+      await audit.record({ projectId, actorId, actorKind, event });
+    } catch (error) {
+      console.error('Failed to record a history event', error);
+    }
   }
 
   /* ------------------------------------------------------------------------ */
@@ -305,11 +321,77 @@ export async function createApp({
   // 4. Update an existing project (title and/or canvas). Never creates one.
   app.put('/api/projects/:id', requireProject('edit'), canvasJson, async (req, res) => {
     try {
-      const updated = await projects.update(res.locals.userId, param(req, 'id'), req.body);
+      const id = param(req, 'id');
+      const ownerId = res.locals.userId as string;
+      const before = await projects.get(ownerId, id);
+      const updated = await projects.update(ownerId, id, req.body);
       if (!updated) return res.status(404).json({ error: 'Project not found' });
+
+      // History is derived on the server from the two canvases, so it cannot be
+      // forged by the client and dragging a card leaves no trace.
+      if (before) {
+        const after = await projects.get(ownerId, id);
+        if (after) {
+          const events = diffCanvas(before.canvas, after.canvas);
+          if (events.length > 0) {
+            await audit.snapshot(id, before.canvas, res.locals.actorId as string, 'Before this save');
+            await audit.recordMany(id, res.locals.actorId as string, 'researcher', events);
+          }
+        }
+      }
       return res.json({ success: true, ...updated });
     } catch (error) {
       return sendError(res, error, 'Failed to update project');
+    }
+  });
+
+  // 4b. Owner-only history of the project and its bounded snapshots.
+  app.get('/api/projects/:id/history', requireProject('manage'), async (req, res) => {
+    try {
+      const actorKind = param(req, 'actorKind');
+      const parsedLimit = Number(param(req, 'limit'));
+      const filters = {
+        ...(actorKind === 'researcher' || actorKind === 'supervisor' || actorKind === 'ai' || actorKind === 'system'
+          ? { actorKind: actorKind as 'researcher' | 'supervisor' | 'ai' | 'system' }
+          : {}),
+        ...(param(req, 'action') ? { action: param(req, 'action') } : {}),
+        ...(param(req, 'from') ? { from: param(req, 'from') } : {}),
+        ...(param(req, 'to') ? { to: param(req, 'to') } : {}),
+        ...(parsedLimit > 0 ? { limit: parsedLimit } : {}),
+      };
+      return res.json(await audit.list(param(req, 'id'), filters));
+    } catch (error) {
+      return sendError(res, error, 'Failed to fetch the project history');
+    }
+  });
+
+  app.post('/api/projects/:id/history/:version/restore', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      const ownerId = res.locals.userId as string;
+      const version = Number(param(req, 'version'));
+      const snapshot = Number.isInteger(version) ? await audit.readSnapshot(id, version) : null;
+      if (!snapshot) return res.status(404).json({ error: 'That version is no longer available.' });
+      const current = await projects.get(ownerId, id);
+      if (!current) return res.status(404).json({ error: 'Project not found' });
+      await audit.snapshot(id, current.canvas, res.locals.actorId as string, 'Before restoring an earlier version');
+      await projects.update(ownerId, id, { canvas: snapshot, title: snapshot.title });
+      await audit.record({
+        projectId: id,
+        actorId: res.locals.actorId as string,
+        actorKind: 'researcher',
+        event: {
+          action: 'project.restored',
+          objectKind: 'project',
+          objectId: id,
+          summary: `Restored version ${version}`,
+          metadata: { version },
+        },
+      });
+      const restored = await projects.get(ownerId, id);
+      return res.json({ success: true, project: restored });
+    } catch (error) {
+      return sendError(res, error, 'Failed to restore the project');
     }
   });
 
@@ -322,6 +404,7 @@ export async function createApp({
         ...documents.removeProjectStatements(id),
         ...searchIndex.removeProjectStatements(id),
         ...comments.removeProjectStatements(id),
+        ...audit.removeProjectStatements(id),
         ...memberships.removeProjectStatements(id),
         ...projects.removeStatements(userId, id),
       ]);
@@ -385,6 +468,13 @@ export async function createApp({
           created.url,
         ),
       );
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.invited',
+        objectKind: 'member',
+        objectId: created.invite.email,
+        summary: `Invited ${created.invite.email} as ${role}`,
+        metadata: { role, scopeKind },
+      });
 
       return res.status(201).json({ invite: created.invite, url: created.url });
     } catch (error) {
@@ -400,6 +490,12 @@ export async function createApp({
     try {
       const removed = await memberships.revokeInvite(param(req, 'id'), param(req, 'inviteId'));
       if (!removed) return res.status(404).json({ error: 'Invitation not found' });
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.invite-revoked',
+        objectKind: 'invite',
+        objectId: param(req, 'inviteId'),
+        summary: 'Revoked an invitation',
+      });
       return res.json({ success: true, id: param(req, 'inviteId') });
     } catch (error) {
       return sendError(res, error, 'Failed to revoke the invitation');
@@ -415,6 +511,12 @@ export async function createApp({
       }
       const removed = await memberships.removeMember(param(req, 'id'), param(req, 'userId'));
       if (!removed) return res.status(404).json({ error: 'Member not found' });
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.removed',
+        objectKind: 'member',
+        objectId: param(req, 'userId'),
+        summary: 'Removed a person from the project',
+      });
       return res.json({ success: true, userId: param(req, 'userId') });
     } catch (error) {
       return sendError(res, error, 'Failed to remove the member');
@@ -518,6 +620,12 @@ export async function createApp({
         snapshot: resolved.snapshot,
         parentId: typeof body.parentId === 'string' ? body.parentId : null,
       });
+      await recordAudit(access.projectId, res.locals.actorId as string, access.role === 'owner' ? 'researcher' : 'supervisor', {
+        action: 'comment.created',
+        objectKind: target.kind,
+        objectId: target.id,
+        summary: `Commented on “${resolved.snapshot.title}”`,
+      });
       return res.status(201).json(comment);
     } catch (error) {
       return sendCommentError(res, error);
@@ -544,6 +652,12 @@ export async function createApp({
       const status = body.status === 'resolved' ? true : body.status === 'open' ? false : null;
       if (status === null) return res.status(400).json({ error: 'status must be open or resolved' });
       const updated = await comments.setStatus(access.projectId, comment.id, status, actorId);
+      await recordAudit(access.projectId, actorId, access.role === 'owner' ? 'researcher' : 'supervisor', {
+        action: status ? 'comment.resolved' : 'comment.reopened',
+        objectKind: comment.objectKind,
+        objectId: comment.objectId,
+        summary: status ? 'Resolved a comment' : 'Reopened a comment',
+      });
       return res.json(updated);
     } catch (error) {
       return sendCommentError(res, error);
@@ -598,6 +712,13 @@ export async function createApp({
                 : 'This invitation is no longer valid.';
         return res.status(400).json({ error: message, code: result.reason });
       }
+      await recordAudit(result.projectId, user.id, 'supervisor', {
+        action: 'member.joined',
+        objectKind: 'member',
+        objectId: user.id,
+        summary: `Joined the project as ${result.role}`,
+        metadata: { role: result.role },
+      });
       return res.json({ success: true, projectId: result.projectId, role: result.role });
     } catch (error) {
       return sendError(res, error, 'Failed to accept the invitation');
@@ -630,7 +751,14 @@ export async function createApp({
 
   app.post('/api/projects/:pid/documents', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.status(201).json(await documents.create(res.locals.userId, param(req, 'pid'), req.body));
+      const document = await documents.create(res.locals.userId, param(req, 'pid'), req.body);
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+        action: 'document.created',
+        objectKind: 'document',
+        objectId: document.id,
+        summary: `Started document “${document.title || 'Untitled document'}”`,
+      });
+      return res.status(201).json(document);
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to create document');
     }
@@ -648,7 +776,15 @@ export async function createApp({
 
   app.put('/api/projects/:pid/documents/:id', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.json(await documents.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body));
+      const document = await documents.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body);
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+        action: 'document.edited',
+        objectKind: 'document',
+        objectId: document.id,
+        summary: `Edited document “${document.title || 'Untitled document'}”`,
+        coalesceMs: 10 * 60 * 1000,
+      });
+      return res.json(document);
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to save document');
     }
@@ -658,6 +794,12 @@ export async function createApp({
     try {
       const removed = await documents.remove(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!removed) return res.status(404).json({ error: 'Document not found' });
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+        action: 'document.removed',
+        objectKind: 'document',
+        objectId: param(req, 'id'),
+        summary: 'Deleted a document',
+      });
       return res.json({ success: true, id: param(req, 'id') });
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to delete document');
