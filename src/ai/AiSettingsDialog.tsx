@@ -12,6 +12,7 @@ import type { AiTestResult } from '../lib/ai/contracts';
 import { BillingSection } from '../billing';
 import { useRouter } from '../routing';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { aiConfigActions, useAiConfigStore } from './aiConfig';
 import { Allowance } from './AiMenu';
 import { AiRequestError, aiApi } from './api';
@@ -328,6 +329,7 @@ function KeyRow({
   readonly onRemove: () => Promise<void>;
 }): JSX.Element {
   const [value, setValue] = useState('');
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const link = KEY_LINKS[provider];
   return (
     <div className="flex flex-col gap-1 px-3 py-2 rounded-[2px] border border-rule" data-testid={`ai-key-${provider}`}>
@@ -340,7 +342,13 @@ function KeyRow({
       {last4 ? (
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[12px] text-ink-read">Your key ····{last4}</span>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void onRemove()}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => setConfirmingRemove(true)}
+            data-testid={`ai-key-remove-${provider}`}
+          >
             Remove
           </Button>
         </div>
@@ -372,6 +380,21 @@ function KeyRow({
         {appHasKey && !last4 ? 'Root already has a key for this provider. ' : ''}
         {link.hint}
       </span>
+
+      {confirmingRemove && (
+        <ConfirmDialog
+          testId={`ai-key-remove-confirm-${provider}`}
+          confirmTestId={`ai-key-remove-confirm-button-${provider}`}
+          title={`Remove your ${PROVIDER_LABELS[provider]} key?`}
+          description="Calls will use Root’s key, if one is available. You can add your own key again later."
+          confirmLabel="Remove key"
+          onCancel={() => setConfirmingRemove(false)}
+          onConfirm={() => {
+            setConfirmingRemove(false);
+            void onRemove();
+          }}
+        />
+      )}
     </div>
   );
 }

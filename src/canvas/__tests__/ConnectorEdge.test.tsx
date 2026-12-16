@@ -117,6 +117,9 @@ describe('ConnectorEdge', () => {
     expect(wrapper.style.transform).toContain('translate(50px, 50px)');
 
     fireEvent.click(removeButton()!);
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.getByTestId('confirm-remove-connector')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('btn-confirm-remove-connector'));
     expect(remove).toHaveBeenCalledWith(ID);
   });
 });

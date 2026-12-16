@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import {
   fetchMembers,
   inviteByEmail,
@@ -27,6 +28,10 @@ const ROLE_LABEL: Record<Exclude<MemberRole, 'owner'>, string> = {
   viewer: 'Viewer',
 };
 
+type PendingShareAction =
+  | { readonly kind: 'remove'; readonly userId: string; readonly label: string }
+  | { readonly kind: 'revoke'; readonly id: string; readonly label: string };
+
 export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Element {
   const [data, setData] = useState<ProjectMembers | null>(null);
   const [email, setEmail] = useState('');
@@ -34,6 +39,7 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingShareAction | null>(null);
 
   const load = async (): Promise<void> => {
     const members = await fetchMembers(projectId);
@@ -208,7 +214,13 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
                       <span className="font-mono text-[9.5px] uppercase text-muted">{ROLE_LABEL[member.role]}</span>
                       <button
                         type="button"
-                        onClick={() => void handleRemove(member.userId)}
+                        onClick={() =>
+                          setPendingAction({
+                            kind: 'remove',
+                            userId: member.userId,
+                            label: member.name || member.email,
+                          })
+                        }
                         className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
                         data-testid={`share-remove-${member.userId}`}
                       >
@@ -242,7 +254,7 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
                     </span>
                     <button
                       type="button"
-                      onClick={() => void handleRevoke(invite.id)}
+                      onClick={() => setPendingAction({ kind: 'revoke', id: invite.id, label: invite.email })}
                       className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer shrink-0"
                       data-testid={`share-revoke-${invite.id}`}
                     >
@@ -255,6 +267,32 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
           )}
         </div>
       </div>
+
+      {pendingAction && (
+        <ConfirmDialog
+          testId="share-confirm"
+          confirmTestId={pendingAction.kind === 'remove' ? 'share-remove-confirm' : 'share-revoke-confirm'}
+          cancelTestId="share-confirm-cancel"
+          title={
+            pendingAction.kind === 'remove'
+              ? `Remove ${pendingAction.label}?`
+              : `Revoke the invitation to ${pendingAction.label}?`
+          }
+          description={
+            pendingAction.kind === 'remove'
+              ? 'They will lose access to this project. You can invite them again later.'
+              : 'The invitation link in that email will stop working.'
+          }
+          confirmLabel={pendingAction.kind === 'remove' ? 'Remove' : 'Revoke'}
+          onCancel={() => setPendingAction(null)}
+          onConfirm={() => {
+            const action = pendingAction;
+            setPendingAction(null);
+            if (action.kind === 'remove') void handleRemove(action.userId);
+            else void handleRevoke(action.id);
+          }}
+        />
+      )}
     </div>
   );
 }

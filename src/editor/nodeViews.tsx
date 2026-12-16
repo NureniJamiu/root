@@ -23,6 +23,7 @@ import type { PublicationMetadataInput } from '../lib/citation';
 import { useLibraryStore } from '../library';
 import type { LibraryEntrySummary } from '../library/api';
 import { MarkdownText, typeColor } from '../nodes';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 import { useDocumentEditorServices } from './context';
 import { notesToBlocks } from './draftFromBranch';
@@ -218,6 +219,7 @@ export function IdeaCardView({ node, selected, editor, getPos, deleteNode }: Rea
   const services = useDocumentEditorServices();
   const idea = useIdea(node.attrs.nodeId);
   const label = (node.attrs.label as string) || 'Removed idea';
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   const convertToText = (): void => {
     if (!idea) return;
@@ -257,7 +259,11 @@ export function IdeaCardView({ node, selected, editor, getPos, deleteNode }: Rea
                 <button type="button" onClick={convertToText} data-testid="idea-card-convert">
                   Convert to text
                 </button>
-                <button type="button" onClick={() => deleteNode()} aria-label="Remove card from document">
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRemove(true)}
+                  aria-label="Remove card from document"
+                >
                   Remove
                 </button>
               </span>
@@ -277,13 +283,28 @@ export function IdeaCardView({ node, selected, editor, getPos, deleteNode }: Rea
             <span className="idea-card-title">{label}</span>
             <span className="idea-card-actions">
               <span className="idea-card-missing-note">Removed from the canvas</span>
-              <button type="button" onClick={() => deleteNode()}>
+              <button type="button" onClick={() => setConfirmingRemove(true)}>
                 Remove
               </button>
             </span>
           </div>
         )}
       </div>
+
+      {confirmingRemove && (
+        <ConfirmDialog
+          testId="confirm-remove-document-card"
+          confirmTestId="btn-confirm-remove-document-card"
+          title="Remove this card from the document?"
+          description="The idea stays on the canvas. Only the card in this document is removed."
+          confirmLabel="Remove card"
+          onCancel={() => setConfirmingRemove(false)}
+          onConfirm={() => {
+            setConfirmingRemove(false);
+            deleteNode();
+          }}
+        />
+      )}
     </NodeViewWrapper>
   );
 }

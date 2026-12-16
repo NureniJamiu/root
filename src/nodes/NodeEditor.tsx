@@ -67,7 +67,7 @@ import {
   useCanvasStore,
 } from '../data';
 import type { ImageEntry, Node, NodeEdits, NodeType, Source, UUID } from '../data';
-import { Button } from '../ui';
+import { Button, ConfirmDialog } from '../ui';
 
 import { SourceFields } from './SourceFields';
 import { typeStyles } from './typeStyles';
@@ -209,6 +209,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
     return init;
   });
   const [dropFlash, setDropFlash] = useState(false);
+  const [pendingImageRemove, setPendingImageRemove] = useState<UUID | null>(null);
   const flashTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filePickerRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -860,7 +861,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                     />
                     <button
                       type="button"
-                      onClick={() => onRemoveImage(img.id)}
+                      onClick={() => setPendingImageRemove(img.id)}
                       aria-label="Remove image"
                       className="absolute top-1 right-1 w-5 h-5 inline-flex items-center justify-center rounded-full bg-black/70 text-white text-[10px] opacity-80 group-hover:opacity-100 hover:bg-danger-fill transition-all cursor-pointer"
                       data-testid={`node-editor-remove-image-${img.id}`}
@@ -890,6 +891,22 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
           </div>
         </div>
       </div>
+
+      {pendingImageRemove !== null && (
+        <ConfirmDialog
+          testId="confirm-remove-image"
+          confirmTestId="btn-confirm-remove-image"
+          title="Remove this image?"
+          description="It will be removed from the idea when you save."
+          confirmLabel="Remove image"
+          onCancel={() => setPendingImageRemove(null)}
+          onConfirm={() => {
+            const imageId = pendingImageRemove;
+            setPendingImageRemove(null);
+            onRemoveImage(imageId);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -126,6 +126,9 @@ describe('NodeInspectorRail shows real data', () => {
     expect(useCanvasStore.getState().canvas.edges.find((e) => e.id === edge.id)).toMatchObject({ sourceSide: 'top' });
 
     fireEvent.click(screen.getByTestId('btn-remove-connector'));
+    expect(screen.getByTestId('confirm-remove-connector')).toBeInTheDocument();
+    expect(useCanvasStore.getState().canvas.edges.some((e) => e.id === edge.id)).toBe(true);
+    fireEvent.click(screen.getByTestId('btn-confirm-remove-connector'));
     expect(useCanvasStore.getState().canvas.edges.some((e) => e.id === edge.id)).toBe(false);
   });
 

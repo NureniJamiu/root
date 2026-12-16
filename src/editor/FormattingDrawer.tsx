@@ -8,6 +8,7 @@ import type { JSONContent } from '@tiptap/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useCanvasStore } from '../data';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { CITATION_STYLES } from '../lib/citation';
 import type { CitationStyle, PublicationMetadataInput } from '../lib/citation';
 import {
@@ -47,6 +48,7 @@ export function FormattingDrawer({
   const [selectedId, setSelectedId] = useState<string | null>(structure.formattingProfileId ?? activeProfile?.id ?? null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<FormattingProfile | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const canvas = useCanvasStore((s) => s.canvas);
@@ -269,7 +271,7 @@ export function FormattingDrawer({
             </div>
             <button
               type="button"
-              onClick={() => void handleRemove(inspected.id)}
+              onClick={() => setPendingRemove(inspected)}
               className="font-mono text-[9.5px] text-muted hover:text-danger cursor-pointer"
               data-testid="btn-delete-formatting-profile"
             >
@@ -473,6 +475,22 @@ export function FormattingDrawer({
           </ul>
         )}
       </div>
+
+      {pendingRemove && (
+        <ConfirmDialog
+          testId="confirm-delete-formatting-profile"
+          confirmTestId="btn-confirm-delete-formatting-profile"
+          title={`Remove “${pendingRemove.name}”?`}
+          description="The document will no longer use this formatting profile for validation. You can upload it again later."
+          confirmLabel="Remove profile"
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => {
+            const id = pendingRemove.id;
+            setPendingRemove(null);
+            void handleRemove(id);
+          }}
+        />
+      )}
     </aside>
   );
 }

@@ -10,6 +10,7 @@ import { useState } from 'react';
 
 import type { Source, SourceKind } from '../data';
 import { SOURCE_QUOTE_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../data';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 const KINDS: ReadonlyArray<{ readonly kind: SourceKind; readonly label: string }> = [
   { kind: 'web', label: 'Web page' },
@@ -44,6 +45,7 @@ export interface SourceFieldsProps {
 
 export function SourceFields({ source, onChange, labelClass, inputClass }: SourceFieldsProps): JSX.Element {
   const [open, setOpen] = useState(source !== null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   if (!open) {
     return (
@@ -88,10 +90,7 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
         <span className={labelClass}>Source</span>
         <button
           type="button"
-          onClick={() => {
-            onChange(null);
-            setOpen(false);
-          }}
+          onClick={() => setConfirmingRemove(true)}
           className="font-mono text-[10px] text-muted hover:text-danger cursor-pointer"
           data-testid="node-editor-remove-source"
         >
@@ -184,6 +183,22 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
           />
         </label>
       </div>
+
+      {confirmingRemove && (
+        <ConfirmDialog
+          testId="confirm-remove-source"
+          confirmTestId="btn-confirm-remove-source"
+          title="Remove this source?"
+          description="The citation details and quote are cleared from the idea."
+          confirmLabel="Remove source"
+          onCancel={() => setConfirmingRemove(false)}
+          onConfirm={() => {
+            setConfirmingRemove(false);
+            onChange(null);
+            setOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

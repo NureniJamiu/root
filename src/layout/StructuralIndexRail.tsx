@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RootLogo } from './Logo';
 import { PanelLeftIcon } from './panelIcons';
 
@@ -88,10 +89,10 @@ export function StructuralIndexRail({
   onNewDocument,
   onDeleteDocument,
 }: StructuralIndexRailProps): JSX.Element {
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const [pendingPurgeId, setPendingPurgeId] = useState<string | null>(null);
+  const [pendingProjectDelete, setPendingProjectDelete] = useState<ProjectItem | null>(null);
+  const [pendingPurgeProject, setPendingPurgeProject] = useState<TrashedProjectItem | null>(null);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
-  const [pendingDocDeleteId, setPendingDocDeleteId] = useState<string | null>(null);
+  const [pendingDocumentDelete, setPendingDocumentDelete] = useState<DocumentItem | null>(null);
 
   const projectList: readonly ProjectItem[] =
     projects && projects.length > 0
@@ -111,14 +112,12 @@ export function StructuralIndexRail({
 
   const renderProjectRow = (project: ProjectItem, idx: number): JSX.Element => {
     const isActive = project.id === currentActiveId;
-    const isConfirmingDelete = pendingDeleteId === project.id;
     const title = project.title || `Project ${idx + 1}`;
     const isOwner = (project.role ?? 'owner') === 'owner';
     return (
       <div
         key={project.id}
         onClick={() => onSelectProject?.(project.id)}
-        onMouseLeave={() => isConfirmingDelete && setPendingDeleteId(null)}
         // Rows sit flat on the rail: no box, just a soft tint for the
         // open project and on hover, so the list reads as part of the nav.
         className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-[4px] text-left transition-colors cursor-pointer ${
@@ -147,7 +146,7 @@ export function StructuralIndexRail({
           </span>
         )}
 
-        {isOwner && isActive && onSetStartingPoint && !isConfirmingDelete && (
+        {isOwner && isActive && onSetStartingPoint && (
           <button
             type="button"
             onClick={(e) => {
@@ -165,49 +164,35 @@ export function StructuralIndexRail({
             </svg>
           </button>
         )}
-        {isOwner &&
-          onDeleteProject &&
-          (isConfirmingDelete ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setPendingDeleteId(null);
-                onDeleteProject(project.id);
-              }}
-              className="shrink-0 h-6 px-2 font-mono text-[9.5px] font-medium rounded-[2px] bg-danger-fill text-on-accent hover:bg-danger-strong transition-colors cursor-pointer"
-              data-testid={`btn-confirm-delete-project-${project.id}`}
-            >
-              Trash?
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setPendingDeleteId(project.id);
-              }}
-              className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
-              title={`Move ${title} to the trash`}
-              aria-label={`Move ${title} to the trash`}
-              data-testid={`btn-delete-project-${project.id}`}
-            >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M3 6h18" />
-                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-              </svg>
-            </button>
-          ))}
+        {isOwner && onDeleteProject && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPendingProjectDelete(project);
+            }}
+            className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+            title={`Move ${title} to the trash`}
+            aria-label={`Move ${title} to the trash`}
+            data-testid={`btn-delete-project-${project.id}`}
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 6h18" />
+              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+            </svg>
+          </button>
+        )}
       </div>
     );
   };
 
   return (
-    <aside
-      className="w-[264px] min-w-[264px] h-full bg-paper border-r border-rule flex flex-col shrink-0 select-none z-20"
-      data-testid="structural-index-rail"
-    >
+    <>
+      <aside
+        className="w-[264px] min-w-[264px] h-full bg-paper border-r border-rule flex flex-col shrink-0 select-none z-20"
+        data-testid="structural-index-rail"
+      >
       {/* Brand row — same height as the workbench header so the hairlines line up */}
       <div className="h-12 pl-3 pr-2 border-b border-rule flex items-center justify-between bg-panel shrink-0">
         <button
@@ -313,38 +298,16 @@ export function StructuralIndexRail({
                           Restore
                         </button>
                       )}
-                      {onPurgeProject &&
-                        (pendingPurgeId === project.id ? (
-                          <span className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPendingPurgeId(null);
-                                onPurgeProject(project.id);
-                              }}
-                              className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
-                              data-testid={`btn-confirm-purge-project-${project.id}`}
-                            >
-                              Delete forever?
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingPurgeId(null)}
-                              className="font-mono text-[9.5px] text-muted hover:underline cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setPendingPurgeId(project.id)}
-                            className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
-                            data-testid={`btn-purge-project-${project.id}`}
-                          >
-                            Delete forever
-                          </button>
-                        ))}
+                      {onPurgeProject && (
+                        <button
+                          type="button"
+                          onClick={() => setPendingPurgeProject(project)}
+                          className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
+                          data-testid={`btn-purge-project-${project.id}`}
+                        >
+                          Delete forever
+                        </button>
+                      )}
                     </span>
                   </li>
                 );
@@ -385,13 +348,11 @@ export function StructuralIndexRail({
             ) : (
               documents.map((doc) => {
                 const isActive = doc.id === activeDocumentId;
-                const isConfirming = pendingDocDeleteId === doc.id;
                 const title = doc.title || 'Untitled document';
                 return (
                   <div
                     key={doc.id}
                     onClick={() => onOpenDocument(doc.id)}
-                    onMouseLeave={() => isConfirming && setPendingDocDeleteId(null)}
                     className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-[4px] cursor-pointer transition-colors ${
                       isActive ? 'bg-sunken-2 text-ink-strong' : 'text-ink-3 hover:bg-subtle hover:text-ink-strong'
                     }`}
@@ -413,39 +374,25 @@ export function StructuralIndexRail({
                     <span className="font-mono text-[9.5px] text-muted shrink-0 group-hover:hidden">
                       {doc.wordCount} w
                     </span>
-                    {onDeleteDocument &&
-                      (isConfirming ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingDocDeleteId(null);
-                            onDeleteDocument(doc.id);
-                          }}
-                          className="shrink-0 h-6 px-2 font-mono text-[9.5px] font-medium rounded-[2px] bg-danger-fill text-on-accent hover:bg-danger-strong transition-colors cursor-pointer"
-                          data-testid={`btn-confirm-delete-document-${doc.id}`}
-                        >
-                          Delete?
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingDocDeleteId(doc.id);
-                          }}
-                          className="shrink-0 w-6 h-6 hidden group-hover:inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors cursor-pointer"
-                          title={`Delete ${title}`}
-                          aria-label={`Delete ${title}`}
-                          data-testid={`btn-delete-document-${doc.id}`}
-                        >
-                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M3 6h18" />
-                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                          </svg>
-                        </button>
-                      ))}
+                    {onDeleteDocument && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingDocumentDelete(doc);
+                        }}
+                        className="shrink-0 w-6 h-6 hidden group-hover:inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors cursor-pointer"
+                        title={`Delete ${title}`}
+                        aria-label={`Delete ${title}`}
+                        data-testid={`btn-delete-document-${doc.id}`}
+                      >
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="M3 6h18" />
+                          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        </svg>
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -493,7 +440,56 @@ export function StructuralIndexRail({
           )}
         </div>
       )}
-    </aside>
+      </aside>
+
+      {pendingProjectDelete && (
+        <ConfirmDialog
+          testId="confirm-delete-project"
+          confirmTestId={`btn-confirm-delete-project-${pendingProjectDelete.id}`}
+          cancelTestId={`btn-cancel-delete-project-${pendingProjectDelete.id}`}
+          title={`Move “${pendingProjectDelete.title || 'Untitled project'}” to the trash?`}
+          description="The project leaves your list. You can restore it from the trash until it is permanently deleted."
+          confirmLabel="Move to trash"
+          onCancel={() => setPendingProjectDelete(null)}
+          onConfirm={() => {
+            onDeleteProject?.(pendingProjectDelete.id);
+            setPendingProjectDelete(null);
+          }}
+        />
+      )}
+
+      {pendingPurgeProject && (
+        <ConfirmDialog
+          testId="confirm-purge-project"
+          confirmTestId={`btn-confirm-purge-project-${pendingPurgeProject.id}`}
+          cancelTestId={`btn-cancel-purge-project-${pendingPurgeProject.id}`}
+          title={`Delete “${pendingPurgeProject.title || 'Untitled project'}” forever?`}
+          description="This permanently removes the project, its canvas, documents and feedback. This cannot be undone."
+          confirmLabel="Delete forever"
+          onCancel={() => setPendingPurgeProject(null)}
+          onConfirm={() => {
+            onPurgeProject?.(pendingPurgeProject.id);
+            setPendingPurgeProject(null);
+          }}
+        />
+      )}
+
+      {pendingDocumentDelete && (
+        <ConfirmDialog
+          testId="confirm-delete-document"
+          confirmTestId={`btn-confirm-delete-document-${pendingDocumentDelete.id}`}
+          cancelTestId={`btn-cancel-delete-document-${pendingDocumentDelete.id}`}
+          title={`Delete “${pendingDocumentDelete.title || 'Untitled document'}”?`}
+          description="This document and its content will be removed. This cannot be undone."
+          confirmLabel="Delete document"
+          onCancel={() => setPendingDocumentDelete(null)}
+          onConfirm={() => {
+            onDeleteDocument?.(pendingDocumentDelete.id);
+            setPendingDocumentDelete(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
