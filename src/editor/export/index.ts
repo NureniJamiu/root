@@ -15,6 +15,8 @@ import { useLibraryStore } from '../../library';
 
 import { documentToBibtex } from './bibtex';
 import type { LoadedImage } from './docx';
+import { rulesToPdfLayout } from '../formattingProfile';
+import type { FormattingRules } from '../formattingProfile';
 import { documentToMarkdown } from './markdown';
 import type { CitationMode, LibraryCitationEntry } from './notes';
 
@@ -103,6 +105,7 @@ export async function exportDocument(
   format: ExportFormat,
   doc: { readonly title: string; readonly content: JSONContent },
   citations: CitationMode = 'notes',
+  formatting: FormattingRules | null = null,
 ): Promise<void> {
   const ideas = canvasIdeas();
   const library = projectLibraryEntries();
@@ -116,10 +119,26 @@ export async function exportDocument(
     blob = new Blob([text], { type: 'application/x-bibtex;charset=utf-8' });
   } else if (format === 'pdf') {
     const { documentToPdf } = await import('./pdf');
-    blob = await documentToPdf({ title: doc.title, content: doc.content, ideas, library, loadImage, citations });
+    blob = await documentToPdf({
+      title: doc.title,
+      content: doc.content,
+      ideas,
+      library,
+      loadImage,
+      citations,
+      ...(formatting ? { layout: rulesToPdfLayout(formatting) } : {}),
+    });
   } else {
     const { documentToDocx } = await import('./docx');
-    blob = await documentToDocx({ title: doc.title, content: doc.content, ideas, library, loadImage, citations });
+    blob = await documentToDocx({
+      title: doc.title,
+      content: doc.content,
+      ideas,
+      library,
+      loadImage,
+      citations,
+      formatting,
+    });
   }
   save(blob, exportFileName(doc.title, format));
 }

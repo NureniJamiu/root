@@ -15,12 +15,15 @@ import { ChapterGeneratorDrawer } from '../editor/ChapterGeneratorDrawer';
 import { placeChapterInDocument } from '../editor/chapterInsertion';
 import type { ChapterBuildPayload } from '../editor/chapterInsertion';
 import type { CitationMode, ExportFormat } from '../editor/export';
+import { FormattingDrawer } from '../editor/FormattingDrawer';
+import type { FormattingProfile, FormattingRules } from '../editor/formattingProfile';
 import { applyRegionDiffPreview } from '../editor/reverseSync';
 import type { RegionDiffPreview } from '../editor/reverseSync';
 import { SectionDiffModal } from '../editor/SectionSyncPanel';
 import type { DocumentStructure } from '../editor/structure';
 import { DOCUMENT_TEMPLATES } from '../editor/templates';
 import type { DocumentSummary } from '../lib/documents-api';
+import { fetchFormattingProfiles } from '../lib/formatting-api';
 import type { SaveStatus } from '../lib/save-queue';
 import { emitSaveError } from '../persistence';
 
@@ -78,11 +81,23 @@ function readCitationPref(): CitationMode {
 }
 
 /** "Export" and its menu of formats. Exporters load only when one is picked. */
-function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
+function ExportMenu({
+  docs,
+  formattingRules,
+}: {
+  readonly docs: UseDocuments;
+  readonly formattingRules?: FormattingRules | null;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [citations, setCitations] = useState<CitationMode>(readCitationPref);
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (formattingRules?.citationStyle) {
+      setCitations(formattingRules.citationStyle);
+    }
+  }, [formattingRules?.citationStyle]);
 
   const pickCitations = (mode: CitationMode): void => {
     setCitations(mode);
@@ -117,7 +132,7 @@ function ExportMenu({ docs }: { readonly docs: UseDocuments }): JSX.Element {
     try {
       const { exportDocument, NothingToExport } = await import('../editor/export');
       try {
-        await exportDocument(format, doc, citations);
+        await exportDocument(format, doc, citations, formattingRules ?? null);
       } catch (err) {
         emitSaveError({ message: err instanceof NothingToExport ? err.message : 'Export failed. Try again.' });
       }
@@ -221,11 +236,40 @@ export function DocumentPane({
   const { active, conflict } = docs;
   const [showOutline, setShowOutline] = useState(readOutlinePref);
   const [showChapters, setShowChapters] = useState(false);
+  const [showFormatting, setShowFormatting] = useState(false);
+  const [activeFormattingProfile, setActiveFormattingProfile] = useState<FormattingProfile | null>(null);
   const [chapterDiff, setChapterDiff] = useState<{
     readonly preview: RegionDiffPreview;
     readonly pendingStructure: DocumentStructure;
   } | null>(null);
   const [titleDraft, setTitleDraft] = useState(active?.title ?? '');
+
+  useEffect(() => {
+    const profileId = active?.structure.formattingProfileId ?? null;
+    if (!projectId || !profileId) {
+      setActiveFormattingProfile(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchFormattingProfiles(projectId).then((list) => {
+      if (cancelled) return;
+      const found = list.find((p) => p.id === profileId && p.status === 'confirmed') ?? null;
+      setActiveFormattingProfile(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.id, active?.structure.formattingProfileId, projectId]);
+
+  const handleSelectFormattingProfile = (profile: FormattingProfile | null): void => {
+    setActiveFormattingProfile(profile?.status === 'confirmed' ? profile : null);
+    if (active) {
+      docs.changeStructure({
+        ...active.structure,
+        formattingProfileId: profile?.status === 'confirmed' ? profile.id : null,
+      });
+    }
+  };
 
   const handleApplyChapter = (payload: ChapterBuildPayload): void => {
     const current = docs.current();
@@ -321,7 +365,10 @@ export function DocumentPane({
             </span>
             <button
               type="button"
-              onClick={() => setShowChapters((v) => !v)}
+              onClick={() => {
+                setShowChapters((v) => !v);
+                setShowFormatting(false);
+              }}
               aria-pressed={showChapters}
               className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
                 showChapters ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
@@ -330,6 +377,21 @@ export function DocumentPane({
               data-testid="btn-doc-chapters"
             >
               Chapters
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowFormatting((v) => !v);
+                setShowChapters(false);
+              }}
+              aria-pressed={showFormatting}
+              className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+                showFormatting ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
+              }`}
+              title="Institutional formatting profile and compliance checks"
+              data-testid="btn-doc-formatting"
+            >
+              Format
             </button>
             <button
               type="button"
@@ -343,7 +405,12 @@ export function DocumentPane({
             >
               Outline
             </button>
-            <ExportMenu docs={docs} />
+            <ExportMenu
+              docs={docs}
+              formattingRules={
+                activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.rules : null
+              }
+            />
           </>
         ) : (
           <span className="flex-1 font-mono text-[11px] font-medium tracking-[0.04em] uppercase text-ink">Documents</span>
@@ -397,6 +464,17 @@ export function DocumentPane({
           projectId={projectId}
           onClose={() => setShowChapters(false)}
           onApplyChapter={handleApplyChapter}
+        />
+      )}
+
+      {active && showFormatting && projectId && (
+        <FormattingDrawer
+          projectId={projectId}
+          content={active.content}
+          structure={active.structure}
+          activeProfile={activeFormattingProfile}
+          onSelectProfile={handleSelectFormattingProfile}
+          onClose={() => setShowFormatting(false)}
         />
       )}
 

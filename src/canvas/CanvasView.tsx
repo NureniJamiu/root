@@ -867,6 +867,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
           onReconnectStart={handleReconnectStart}
           onReconnect={handleReconnect}
           elementsSelectable={!isPanActive}
+          multiSelectionKeyCode={['Meta', 'Control']}
           elevateEdgesOnSelect
           // Deletion goes through the store (see the keydown effect above);
           // React Flow's built-in delete only drops local view state.

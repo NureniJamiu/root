@@ -59,6 +59,7 @@ vi.mock('reactflow/dist/style.css', () => ({}));
 vi.mock('../../lib/documents-api', () => ({
   fetchDocuments: async () => [],
   fetchBacklinks: async () => ({}),
+  fetchProjectDocumentRegions: async () => [],
   fetchDocument: async () => null,
   createDocumentApi: async () => null,
   updateDocumentApi: async () => ({ ok: false, status: 0, message: 'offline' }),

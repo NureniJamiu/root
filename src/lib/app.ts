@@ -20,6 +20,7 @@ import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
 import { createDocumentStore, DocumentError } from './document-store';
 import type { DocumentStore } from './document-store';
+import { createFormattingStore, FormattingError } from './formatting-store';
 import {
   createLibraryRouter,
   createProjectInclusionsRouter,
@@ -177,8 +178,10 @@ export async function createApp({
   const canvasJson = express.json({ limit: '50mb' });
   const documentJson = express.json({ limit: '3mb' });
   const imageBody = express.raw({ type: 'image/*', limit: '5mb' });
+  const pdfBody = express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '5mb' });
 
   const library = createLibraryStore(sql, blobs ?? sqliteBlobStore(sql));
+  const formatting = createFormattingStore(sql, blobs ?? sqliteBlobStore(sql));
   const projects = createProjectStore(sql, blobs, {
     // Deleting a project clears its Project_Inclusions in the same batch; the
     // Library_Entries themselves survive (the library is per user, shared).
@@ -331,6 +334,58 @@ export async function createApp({
       return res.json(await documents.projectRegions(res.locals.userId, req.params.pid));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to fetch document regions');
+    }
+  });
+
+  function sendFormattingError(res: express.Response, error: unknown, fallback: string): express.Response {
+    if (error instanceof FormattingError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    console.error(fallback, error);
+    return res.status(500).json({ error: fallback });
+  }
+
+  app.get('/api/projects/:pid/formatting-profiles', async (req, res) => {
+    try {
+      return res.json(await formatting.list(res.locals.userId, req.params.pid));
+    } catch (error) {
+      return sendFormattingError(res, error, 'Failed to fetch formatting profiles');
+    }
+  });
+
+  app.post('/api/projects/:pid/formatting-profiles', documentJson, async (req, res) => {
+    try {
+      return res.status(201).json(await formatting.create(res.locals.userId, req.params.pid, req.body));
+    } catch (error) {
+      return sendFormattingError(res, error, 'Failed to create formatting profile');
+    }
+  });
+
+  app.post('/api/projects/:pid/formatting-profiles/upload', pdfBody, async (req, res) => {
+    try {
+      const bytes = req.body instanceof Uint8Array ? req.body : new Uint8Array(0);
+      const name = typeof req.query.name === 'string' && req.query.name.trim() ? req.query.name.trim() : 'guidelines.pdf';
+      return res.status(201).json(await formatting.extractFromPdf(res.locals.userId, req.params.pid, name, bytes));
+    } catch (error) {
+      return sendFormattingError(res, error, 'Failed to extract guidelines PDF');
+    }
+  });
+
+  app.put('/api/projects/:pid/formatting-profiles/:id', documentJson, async (req, res) => {
+    try {
+      return res.json(await formatting.update(res.locals.userId, req.params.pid, req.params.id, req.body));
+    } catch (error) {
+      return sendFormattingError(res, error, 'Failed to update formatting profile');
+    }
+  });
+
+  app.delete('/api/projects/:pid/formatting-profiles/:id', async (req, res) => {
+    try {
+      const removed = await formatting.remove(res.locals.userId, req.params.pid, req.params.id);
+      if (!removed) return res.status(404).json({ error: 'Formatting profile not found' });
+      return res.json({ success: true, id: req.params.id });
+    } catch (error) {
+      return sendFormattingError(res, error, 'Failed to delete formatting profile');
     }
   });
 

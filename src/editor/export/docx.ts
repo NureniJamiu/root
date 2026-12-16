@@ -39,6 +39,7 @@ import type { Run } from '../../lib/citation';
 
 import { FootnoteRegistry, citationTarget, footnoteRuns, ideaTarget, referenceList } from './notes';
 import type { CitationMode, LibraryCitationEntry } from './notes';
+import type { FormattingRules } from '../formattingProfile';
 
 export interface LoadedImage {
   readonly data: ArrayBuffer;
@@ -57,6 +58,8 @@ export interface DocxExportInput {
   readonly loadImage?: (src: string) => Promise<LoadedImage | null>;
   /** How footnotes describe cited ideas; a style also adds a reference list. */
   readonly citations?: CitationMode;
+  /** Optional confirmed institutional formatting rules (margins, page size, font, spacing). */
+  readonly formatting?: FormattingRules | null;
 }
 
 function textRuns(runs: readonly Run[]): TextRun[] {
@@ -293,6 +296,7 @@ export async function documentToDocx({
   library = new Map(),
   loadImage = async () => null,
   citations = 'notes',
+  formatting = null,
 }: DocxExportInput): Promise<Blob> {
   const writer = new DocxWriter(ideas, library, loadImage, citations);
   const body = await writer.blocks(content.content);
@@ -306,9 +310,41 @@ export async function documentToDocx({
     }
   }
   const children: Block[] = title.trim() ? [new Paragraph({ text: title.trim(), heading: HeadingLevel.TITLE }), ...body] : body;
+  const mmToTwips = (mm: number) => Math.round(mm * 56.6929);
+  const sectionPage = formatting
+    ? {
+        size:
+          formatting.pageSize === 'A4'
+            ? { width: 11906, height: 16838 }
+            : { width: 12240, height: 15840 },
+        margin: {
+          top: mmToTwips(formatting.marginsMm.top),
+          right: mmToTwips(formatting.marginsMm.right),
+          bottom: mmToTwips(formatting.marginsMm.bottom),
+          left: mmToTwips(formatting.marginsMm.left),
+        },
+      }
+    : undefined;
   const doc = new Document({
     title: title.trim() || 'Untitled document',
     creator: 'Root',
+    ...(formatting
+      ? {
+          styles: {
+            default: {
+              document: {
+                run: {
+                  font: formatting.fontFamily,
+                  size: Math.round(formatting.bodyFontSizePt * 2),
+                },
+                paragraph: {
+                  spacing: { line: Math.round(formatting.lineSpacing * 240) },
+                },
+              },
+            },
+          },
+        }
+      : {}),
     numbering: {
       config: [
         {
@@ -324,7 +360,7 @@ export async function documentToDocx({
       ],
     },
     footnotes: writer.footnotes,
-    sections: [{ children }],
+    sections: [{ ...(sectionPage ? { properties: { page: sectionPage } } : {}), children }],
   });
   return Packer.toBlob(doc);
 }
