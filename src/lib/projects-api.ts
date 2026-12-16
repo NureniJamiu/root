@@ -1,5 +1,5 @@
 import type { Canvas } from '../data';
-import type { ProjectItem, ProjectRole } from '../layout';
+import type { ProjectItem, ProjectRole, TrashedProjectItem } from '../layout';
 
 export interface ProjectDetail {
   id: string;
@@ -88,6 +88,53 @@ export async function createProjectApi(payload: {
   } catch (err) {
     console.warn('Database createProject failed:', err);
     return null;
+  }
+}
+
+/** The owner's trashed projects; `null` when the server could not be reached. */
+export async function fetchTrashedProjects(): Promise<TrashedProjectItem[] | null> {
+  try {
+    const res = await fetch(`${API_BASE}?trash=1`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data) ? (data as TrashedProjectItem[]) : [];
+  } catch (err) {
+    console.warn('Database fetchTrashedProjects failed:', err);
+    return null;
+  }
+}
+
+/** Take a project out of the trash. */
+export async function restoreProjectApi(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn(`Database restoreProject(${id}) failed:`, err);
+    return false;
+  }
+}
+
+/** Delete a trashed project for good. */
+export async function purgeProjectApi(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}/purge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    });
+    return res.ok || res.status === 404;
+  } catch (err) {
+    console.warn(`Database purgeProject(${id}) failed:`, err);
+    return false;
   }
 }
 

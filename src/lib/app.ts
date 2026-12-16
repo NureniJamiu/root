@@ -22,6 +22,8 @@ import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
 import { createAuditStore, diffCanvas } from './audit-store';
 import { createCommentStore, CommentError } from './comment-store';
+import { createProjectLifecycle } from './project-lifecycle';
+import { createRetentionStore, retentionDays } from './retention';
 import { anchoredDocumentTitles, resolveCommentTarget } from './comment-targets';
 import { createDocumentStore, DocumentError } from './document-store';
 import type { DocumentStore } from './document-store';
@@ -179,6 +181,7 @@ export async function createApp({
   }
 
   app.use('/api/projects', requireUser);
+  app.use('/api/account', requireUser);
 
   // Body parsers, sized per route: canvases carry inline images, documents do not.
   const canvasJson = express.json({ limit: '50mb' });
@@ -200,6 +203,21 @@ export async function createApp({
   const searchIndex = createSearchIndex(sql);
   const memberships = createMembershipStore(sql, {
     ...(env.VITE_APP_URL ? { appUrl: env.VITE_APP_URL } : {}),
+  });
+  const retention = createRetentionStore(sql, {
+    ...(env.BETTER_AUTH_SECRET ? { secret: env.BETTER_AUTH_SECRET } : {}),
+  });
+  const lifecycle = createProjectLifecycle({
+    sql,
+    projects,
+    documents,
+    searchIndex,
+    comments,
+    audit,
+    memberships,
+    retention,
+    ...(blobs ? { blobs } : {}),
+    retentionDays: retentionDays(env),
   });
 
   /* ------------------------------------------------------------------------ */
@@ -278,9 +296,13 @@ export async function createApp({
   }
 
   // 1. List every project the person can open: owned first, then shared.
-  app.get('/api/projects', async (_req, res) => {
+  // `?trash=1` lists the owner's trashed projects instead, with their purge date.
+  app.get('/api/projects', async (req, res) => {
     try {
       const actorId = res.locals.userId as string;
+      if (req.query.trash === '1' || req.query.trash === 'true') {
+        return res.json(await projects.listTrashed(actorId));
+      }
       const owned = await projects.list(actorId, { autoCreate: false });
       const shared = await memberships.listSharedProjects(actorId);
       if (owned.length === 0 && shared.length === 0) {
@@ -395,23 +417,68 @@ export async function createApp({
     }
   });
 
-  // 5. Delete project, with its documents, their images and its search index
+  // 5. Move a project to the trash; it can be restored until its purge date.
   app.delete('/api/projects/:id', requireProject('manage'), async (req, res) => {
     try {
-      const { userId } = res.locals;
       const id = param(req, 'id');
-      await sql.batch([
-        ...documents.removeProjectStatements(id),
-        ...searchIndex.removeProjectStatements(id),
-        ...comments.removeProjectStatements(id),
-        ...audit.removeProjectStatements(id),
-        ...memberships.removeProjectStatements(id),
-        ...projects.removeStatements(userId, id),
-      ]);
-      await documents.removeProjectBlobs(id);
+      if ((await projects.retentionInfo(res.locals.userId, id)) !== null) {
+        return res.status(409).json({ error: 'That project is already in the trash.', code: 'already-trashed' });
+      }
+      const trashed = await lifecycle.trash(res.locals.actorId as string, id);
+      if (!trashed) return res.status(404).json({ error: 'Project not found' });
+      return res.json({ success: true, id, deletedAt: trashed.deletedAt, purgeAfter: trashed.purgeAfter });
+    } catch (error) {
+      return sendError(res, error, 'Failed to move the project to the trash');
+    }
+  });
+
+  // 5b. Take a project back out of the trash.
+  app.post('/api/projects/:id/restore', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      if (!(await lifecycle.restore(res.locals.actorId as string, id))) {
+        return res.status(404).json({ error: 'That project is not in the trash.' });
+      }
       return res.json({ success: true, id });
     } catch (error) {
-      return sendError(res, error, 'Failed to delete project');
+      return sendError(res, error, 'Failed to restore the project');
+    }
+  });
+
+  // 5c. Purge a trashed project now instead of waiting for its purge date.
+  app.post('/api/projects/:id/purge', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      if ((await projects.retentionInfo(res.locals.userId, id)) === null) {
+        return res.status(409).json({ error: 'Move the project to the trash before deleting it for good.' });
+      }
+      if (!(await lifecycle.purge(res.locals.actorId as string, id))) {
+        return res.status(404).json({ error: 'Project not found' });
+      }
+      return res.json({ success: true, id });
+    } catch (error) {
+      return sendError(res, error, 'Failed to delete the project');
+    }
+  });
+
+  // Expose the sweep to the runtimes that tick it (Node interval, Worker cron).
+  app.locals.purgeExpiredProjects = () => lifecycle.purgeExpired();
+
+  // 5d. Erase the signed-in person's account and everything they own. The
+  // confirmation phrase is deliberate: this cannot be undone.
+  app.delete('/api/account', smallJson, async (req, res) => {
+    try {
+      const user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Not signed in' });
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (body.confirm !== 'erase my account') {
+        return res.status(400).json({ error: 'Type “erase my account” to confirm.', code: 'confirm-required' });
+      }
+      await lifecycle.eraseAccount(user.id, user.email);
+      return res.json({ success: true });
+    } catch (error) {
+      console.error('Account erasure failed', error);
+      return res.status(500).json({ error: 'Failed to erase the account' });
     }
   });
 

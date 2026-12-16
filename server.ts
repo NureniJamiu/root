@@ -75,6 +75,26 @@ const app = await createApp({
 });
 
 /* -------------------------------------------------------------------------- */
+/* Retention sweep                                                            */
+/* -------------------------------------------------------------------------- */
+
+// Purge projects whose restore window has closed. It rides the same one-minute
+// cadence as ingestion but is independent of it: `RETENTION_SWEEP=off` turns it
+// off for tests and dedicated deployments.
+if (process.env.RETENTION_SWEEP !== 'off') {
+  const sweep = async (): Promise<void> => {
+    try {
+      const purge = app.locals.purgeExpiredProjects as (() => Promise<number>) | undefined;
+      await purge?.();
+    } catch (error) {
+      console.error('retention sweep failed', error);
+    }
+  };
+  void sweep();
+  setInterval(() => void sweep(), 60_000).unref();
+}
+
+/* -------------------------------------------------------------------------- */
 /* Background ingestion runner (decision D1; Requirement 4.1)                 */
 /* -------------------------------------------------------------------------- */
 

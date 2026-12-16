@@ -14,6 +14,16 @@ export interface ProjectItem {
   readonly role?: ProjectRole;
 }
 
+/** A project in the trash: enough to restore it or purge it. */
+export interface TrashedProjectItem {
+  readonly id: string;
+  readonly title: string;
+  readonly nodeCount: number;
+  readonly updatedAt: string;
+  readonly deletedAt: string;
+  readonly purgeAfter: string;
+}
+
 export interface DocumentItem {
   readonly id: string;
   readonly title: string;
@@ -33,6 +43,10 @@ export interface StructuralIndexRailProps {
   readonly onSelectProject?: (id: string) => void;
   readonly onNewProject?: () => void;
   readonly onDeleteProject?: ((id: string) => void) | undefined;
+  /** Projects in the trash, with the date the sweep may purge them. */
+  readonly trashedProjects?: readonly TrashedProjectItem[];
+  readonly onRestoreProject?: ((id: string) => void) | undefined;
+  readonly onPurgeProject?: ((id: string) => void) | undefined;
   /** Run the intake for the open project again ("where are you with this research?"). */
   readonly onSetStartingPoint?: ((id: string) => void) | undefined;
   readonly onNavigateHome?: () => void;
@@ -61,6 +75,9 @@ export function StructuralIndexRail({
   onSelectProject,
   onNewProject,
   onDeleteProject,
+  trashedProjects = [],
+  onRestoreProject,
+  onPurgeProject,
   onSetStartingPoint,
   onNavigateHome,
   user,
@@ -72,6 +89,8 @@ export function StructuralIndexRail({
   onDeleteDocument,
 }: StructuralIndexRailProps): JSX.Element {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [pendingPurgeId, setPendingPurgeId] = useState<string | null>(null);
+  const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [pendingDocDeleteId, setPendingDocDeleteId] = useState<string | null>(null);
 
   const projectList: readonly ProjectItem[] =
@@ -159,7 +178,7 @@ export function StructuralIndexRail({
               className="shrink-0 h-6 px-2 font-mono text-[9.5px] font-medium rounded-[2px] bg-danger-fill text-on-accent hover:bg-danger-strong transition-colors cursor-pointer"
               data-testid={`btn-confirm-delete-project-${project.id}`}
             >
-              Delete?
+              Trash?
             </button>
           ) : (
             <button
@@ -169,8 +188,8 @@ export function StructuralIndexRail({
                 setPendingDeleteId(project.id);
               }}
               className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
-              title={`Delete ${title}`}
-              aria-label={`Delete ${title}`}
+              title={`Move ${title} to the trash`}
+              aria-label={`Move ${title} to the trash`}
               data-testid={`btn-delete-project-${project.id}`}
             >
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -254,6 +273,86 @@ export function StructuralIndexRail({
           </>
         )}
       </nav>
+
+      {/* Trash: restorable until the purge date, then swept away. */}
+      {trashedProjects.length > 0 && (
+        <section className="border-t border-rule shrink-0" aria-label="Trash" data-testid="rail-trash">
+          <button
+            type="button"
+            onClick={() => setIsTrashOpen((open) => !open)}
+            aria-expanded={isTrashOpen}
+            className="w-full px-3 py-2 flex items-center justify-between bg-transparent border-0 cursor-pointer hover:bg-subtle transition-colors"
+            data-testid="btn-toggle-trash"
+          >
+            <span className="font-mono text-[10px] font-medium tracking-[0.08em] uppercase text-muted">
+              Trash · {trashedProjects.length}
+            </span>
+            <span className="font-mono text-[10px] text-muted">{isTrashOpen ? '−' : '+'}</span>
+          </button>
+          {isTrashOpen && (
+            <ul className="m-0 px-2 pb-3 list-none flex flex-col gap-1 max-h-[32vh] overflow-y-auto">
+              {trashedProjects.map((project) => {
+                const purgeDate = new Date(project.purgeAfter);
+                const purgeLabel = Number.isNaN(purgeDate.getTime())
+                  ? 'soon'
+                  : purgeDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+                return (
+                  <li key={project.id} className="px-2 py-1.5 rounded-[4px] bg-sunken/60" data-testid={`trash-item-${project.id}`}>
+                    <span className="block font-serif text-[13px] leading-[18px] text-ink-3 truncate" title={project.title}>
+                      {project.title || 'Untitled project'}
+                    </span>
+                    <span className="block font-mono text-[9px] text-muted">Deletes {purgeLabel}</span>
+                    <span className="mt-1 flex items-center gap-3">
+                      {onRestoreProject && (
+                        <button
+                          type="button"
+                          onClick={() => onRestoreProject(project.id)}
+                          className="font-mono text-[9.5px] text-topic hover:underline cursor-pointer"
+                          data-testid={`btn-restore-project-${project.id}`}
+                        >
+                          Restore
+                        </button>
+                      )}
+                      {onPurgeProject &&
+                        (pendingPurgeId === project.id ? (
+                          <span className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingPurgeId(null);
+                                onPurgeProject(project.id);
+                              }}
+                              className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
+                              data-testid={`btn-confirm-purge-project-${project.id}`}
+                            >
+                              Delete forever?
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingPurgeId(null)}
+                              className="font-mono text-[9.5px] text-muted hover:underline cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPendingPurgeId(project.id)}
+                            className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
+                            data-testid={`btn-purge-project-${project.id}`}
+                          >
+                            Delete forever
+                          </button>
+                        ))}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* Documents of the open project */}
       {documents && onOpenDocument && (

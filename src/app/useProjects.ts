@@ -20,13 +20,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { canvasActions, canvasSchema, emptyCanvas, useCanvasStore } from '../data';
 import type { Canvas } from '../data';
-import type { ProjectItem, ProjectRole } from '../layout';
+import type { ProjectItem, ProjectRole, TrashedProjectItem } from '../layout';
 import { IMAGE_REF_DATA_URL } from '../lib/image-ref';
 import {
   createProjectApi,
   deleteProjectApi,
   fetchProject,
   fetchProjects,
+  fetchTrashedProjects,
+  purgeProjectApi,
+  restoreProjectApi,
   updateProjectApi,
 } from '../lib/projects-api';
 import { createSaveQueue } from '../lib/save-queue';
@@ -107,6 +110,8 @@ export interface UseProjectsOptions {
 
 export interface UseProjects {
   readonly projects: readonly ProjectItem[];
+  /** Owned projects in the trash, with the date they may be purged. */
+  readonly trashedProjects: readonly TrashedProjectItem[];
   /** Empty until the first project has loaded. */
   readonly activeProjectId: string;
   /** The signed-in person's role in the active project. */
@@ -116,7 +121,10 @@ export interface UseProjects {
   /** Create a project and open it. Resolves to its id once it is on screen, or null. */
   readonly createProject: () => Promise<string | null>;
   readonly selectProject: (id: string) => Promise<void>;
+  /** Move a project to the trash (it can be restored until its purge date). */
   readonly deleteProject: (id: string) => Promise<void>;
+  readonly restoreProject: (id: string) => Promise<void>;
+  readonly purgeProject: (id: string) => Promise<void>;
 }
 
 interface Loaded {
@@ -127,6 +135,7 @@ interface Loaded {
 
 export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   const [projects, setProjects] = useState<readonly ProjectItem[]>([]);
+  const [trashedProjects, setTrashedProjects] = useState<readonly TrashedProjectItem[]>([]);
   const [activeProjectId, setActiveProjectId] = useState('');
   const [activeRole, setActiveRole] = useState<ProjectRole>('owner');
   const [isLoading, setIsLoading] = useState(true);
@@ -272,8 +281,9 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
     let cancelled = false;
 
     async function initialize() {
-      const listed = await fetchProjects();
+      const [listed, trashed] = await Promise.all([fetchProjects(), fetchTrashedProjects()]);
       if (cancelled) return;
+      if (trashed) setTrashedProjects(trashed);
       if (listed === null) {
         emitLoadError({ message: 'Could not load your projects. Check your connection and reload.' });
         setIsLoading(false);
@@ -363,6 +373,8 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       }
 
       knownImagesRef.current.delete(id);
+      const trash = await fetchTrashedProjects();
+      if (trash) setTrashedProjects(trash);
       const remaining = projectsRef.current.filter((p) => p.id !== id);
       setProjects(remaining);
       if (!wasActive) return;
@@ -388,8 +400,34 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
     [activate, loadCanvasFor, queue],
   );
 
+  const restoreProject = useCallback(
+    async (id: string) => {
+      if (!(await restoreProjectApi(id))) {
+        emitSaveError({ message: 'Could not restore the project. Check your connection and try again.' });
+        return;
+      }
+      const [listed, trash] = await Promise.all([fetchProjects(), fetchTrashedProjects()]);
+      if (trash) setTrashedProjects(trash);
+      if (listed) setProjects(listed);
+    },
+    [],
+  );
+
+  const purgeProject = useCallback(
+    async (id: string) => {
+      if (!(await purgeProjectApi(id))) {
+        emitSaveError({ message: 'Could not delete the project. Check your connection and try again.' });
+        return;
+      }
+      const trash = await fetchTrashedProjects();
+      if (trash) setTrashedProjects(trash);
+    },
+    [],
+  );
+
   return {
     projects,
+    trashedProjects,
     activeProjectId,
     activeRole,
     isLoading,
@@ -397,5 +435,7 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
     createProject,
     selectProject,
     deleteProject,
+    restoreProject,
+    purgeProject,
   };
 }

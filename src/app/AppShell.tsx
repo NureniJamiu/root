@@ -291,6 +291,9 @@ export function AppShell(): JSX.Element {
     createProject,
     selectProject,
     deleteProject,
+    trashedProjects,
+    restoreProject,
+    purgeProject,
   } = useProjects({
       onActivated: () => {
         setTimeout(() => canvasControlsRef.current?.fitView(), 50);
@@ -1038,6 +1041,9 @@ export function AppShell(): JSX.Element {
             onSelectProject={selectProject}
             onNewProject={() => void handleNewProject()}
             onDeleteProject={isOwner ? deleteProject : undefined}
+            trashedProjects={isOwner ? trashedProjects : []}
+            onRestoreProject={isOwner ? restoreProject : undefined}
+            onPurgeProject={isOwner ? purgeProject : undefined}
             onSetStartingPoint={isReady ? handleSetStartingPoint : undefined}
             onNavigateHome={() => navigateTo('/')}
             user={auth?.user ?? null}
