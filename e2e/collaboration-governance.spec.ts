@@ -98,8 +98,25 @@ test('a supervisor reads, cannot edit, and comments on a shared project', async 
   await expect(owner.getByTestId('feedback-panel')).not.toContainText('This objective needs a measurable outcome.');
 
   await owner.getByTestId('btn-history').click();
-  await expect(owner.getByTestId('history-drawer')).toContainText('Deleted a comment by');
-  await expect(owner.getByTestId('history-drawer')).toContainText('This objective needs a measurable outcome.');
+  const history = owner.getByTestId('history-drawer');
+  await expect(history).toContainText('Deleted a comment by');
+  await expect(history).toContainText('This objective needs a measurable outcome.');
+
+  // History is grouped by day, an event opens its actor and action, and a
+  // checkpoint is available to restore.
+  await expect(history.getByText('Today', { exact: true })).toBeVisible();
+  await history.locator('[data-testid^="history-event-toggle-"]').first().click();
+  await expect(history.locator('[data-testid^="history-event-detail-"]').first()).toContainText('Recorded');
+  await expect(history.locator('[data-testid^="history-snapshot-"]').first()).toBeVisible();
+
+  // The who filter reaches the server: supervisor-only hides the owner's
+  // deletion and keeps the supervisor's comment.
+  await history.getByTestId('history-actor').selectOption('supervisor');
+  await expect(history).toContainText('Commented on');
+  await expect(history).not.toContainText('Deleted a comment by');
+  await history.getByTestId('history-actor').selectOption('');
+  await expect(history).toContainText('Deleted a comment by');
+
   await owner.getByTestId('history-close').click();
 
   // The supervisor sees the same tombstone on reload, with the thread intact.
