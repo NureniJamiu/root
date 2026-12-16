@@ -102,6 +102,7 @@ import { Button } from '../ui/Button';
 import { DocumentPane } from './DocumentPane';
 import { ShareDialog } from './ShareDialog';
 import { HistoryDrawer } from '../history';
+import { ExportDialog } from './ExportDialog';
 import { ToastSurface, showNotice } from './Toasts';
 import { useDocuments } from './useDocuments';
 import { useProjects } from './useProjects';
@@ -303,6 +304,7 @@ export function AppShell(): JSX.Element {
   const isOwner = activeRole === 'owner';
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
 
   useEffect(() => {
     const projectId = activeProjectId || null;
@@ -1097,6 +1099,16 @@ export function AppShell(): JSX.Element {
                   <Button
                     size="sm"
                     variant="ghost"
+                    onClick={() => setIsExportOpen(true)}
+                    className="text-[11px] px-2"
+                    title="Download the whole project"
+                    data-testid="btn-export"
+                  >
+                    Export
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
                     onClick={() => setIsShareOpen(true)}
                     className="text-[11px] px-2"
                     title="Invite a supervisor or viewer"
@@ -1521,6 +1533,13 @@ export function AppShell(): JSX.Element {
         )}
         {isHistoryOpen && (
           <HistoryDrawer projectId={activeProjectId} onClose={() => setIsHistoryOpen(false)} />
+        )}
+        {isExportOpen && (
+          <ExportDialog
+            projectId={activeProjectId}
+            projectTitle={projects.find((project) => project.id === activeProjectId)?.title ?? canvas.title}
+            onClose={() => setIsExportOpen(false)}
+          />
         )}
 
         {/* Toast surface — subscribes to error buses and renders toasts. */}

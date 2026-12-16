@@ -23,6 +23,7 @@ import { sqliteBlobStore } from './blob-store';
 import { createAuditStore, diffCanvas } from './audit-store';
 import { createCommentStore, CommentError } from './comment-store';
 import { createProjectLifecycle } from './project-lifecycle';
+import { buildProjectExport, buildProjectZip, projectExportFileName } from './project-export';
 import { createRetentionStore, retentionDays } from './retention';
 import { anchoredDocumentTitles, resolveCommentTarget } from './comment-targets';
 import { createDocumentStore, DocumentError } from './document-store';
@@ -414,6 +415,86 @@ export async function createApp({
       return res.json({ success: true, project: restored });
     } catch (error) {
       return sendError(res, error, 'Failed to restore the project');
+    }
+  });
+
+  // 4c. Export the whole project as JSON, or as a ZIP with Markdown and images.
+  app.get('/api/projects/:id/export', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      const ownerId = res.locals.userId as string;
+      const project = await projects.get(ownerId, id);
+      if (!project) return res.status(404).json({ error: 'Project not found' });
+
+      const [summaries, commentList, history, inclusionList, formattingProfiles] = await Promise.all([
+        documents.list(ownerId, id),
+        comments.list(id),
+        audit.list(id, { limit: 500 }),
+        library.listInclusions(ownerId, id),
+        formatting.list(ownerId, id),
+      ]);
+      const documentDetails = (
+        await Promise.all(summaries.map((summary) => documents.get(ownerId, id, summary.id)))
+      ).filter((document): document is NonNullable<typeof document> => document !== null);
+      const accepted = inclusionList.filter((inclusion) => inclusion.status === 'accepted');
+      const entries = await library.getByIds(
+        ownerId,
+        accepted.map((inclusion) => inclusion.entryId),
+      );
+      const generatedAt = new Date().toISOString();
+      const input = {
+        project: {
+          id: project.id,
+          title: project.title,
+          nodeCount: project.nodeCount,
+          createdAt: project.createdAt,
+          updatedAt: project.updatedAt,
+          canvas: project.canvas,
+        },
+        documents: documentDetails,
+        comments: commentList,
+        events: history.events,
+        snapshots: history.snapshots,
+        inclusions: inclusionList,
+        entries,
+        formattingProfiles,
+        generatedAt,
+      };
+      const exported = buildProjectExport(input);
+
+      const includeOriginals = req.query.includeOriginals === '1' || req.query.includeOriginals === 'true';
+      const zip = req.query.format === 'zip';
+      await recordAudit(id, res.locals.actorId as string, 'researcher', {
+        action: 'project.exported',
+        objectKind: 'project',
+        objectId: id,
+        summary: zip ? 'Exported the project as a ZIP archive' : 'Exported the project as JSON',
+        metadata: { format: zip ? 'zip' : 'json', includeOriginals },
+      });
+
+      if (!zip) {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${projectExportFileName(project.title, 'json', new Date(generatedAt))}"`,
+        );
+        return res.json(exported);
+      }
+
+      const bytes = await buildProjectZip(exported, input, {
+        includeOriginals,
+        readOriginal: async (entryId) => {
+          const original = await library.readOriginal(ownerId, entryId);
+          return original ? { bytes: original.bytes, mime: original.mime } : null;
+        },
+      });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${projectExportFileName(project.title, 'zip', new Date(generatedAt))}"`,
+      );
+      return res.send(Buffer.from(bytes));
+    } catch (error) {
+      return sendError(res, error, 'Failed to export the project');
     }
   });
 
