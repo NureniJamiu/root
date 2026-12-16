@@ -79,7 +79,7 @@ test('a supervisor reads, cannot edit, and comments on a shared project', async 
     await supervisor.getByTestId('comment-composer').fill('This objective needs a measurable outcome.');
     await supervisor.getByTestId('comment-submit').click();
     await expect(
-      supervisor.locator('[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
+      supervisor.locator('li[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
     ).toBeVisible();
   // The owner sees the same thread on the same card.
   await owner.reload();
@@ -87,7 +87,7 @@ test('a supervisor reads, cannot edit, and comments on a shared project', async 
   await expect(owner.locator('[data-testid="node-title"]').filter({ hasText: 'Shared objective' })).toHaveCount(1);
   await owner.locator('[data-testid^="node-card-"]').first().click();
   const ownerComment = owner
-    .locator('[data-testid^="comment-"]')
+    .locator('li[data-testid^="comment-"]')
     .filter({ hasText: 'This objective needs a measurable outcome.' });
   await expect(ownerComment).toBeVisible();
 
