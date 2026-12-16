@@ -88,6 +88,7 @@ import { billingActions, takeBillingReturn } from '../billing';
 import { SourceReader } from '../layout/SourceReader';
 import type { PaperTextTarget } from '../layout/SourceReader';
 import { DiscoverPapersControl, LibraryView, useLibraryStore } from '../library';
+import { useCommentsStore } from '../comments';
 import type { LibraryEntryDetail } from '../library/api';
 import type { EvidenceItem } from '../lib/evidence-record';
 import {
@@ -99,6 +100,10 @@ import {
 import { Button } from '../ui/Button';
 
 import { DocumentPane } from './DocumentPane';
+import { ShareDialog } from './ShareDialog';
+import { HistoryDrawer } from '../history';
+import { IntegrityDrawer } from '../integrity';
+import { ExportDialog } from './ExportDialog';
 import { ToastSurface, showNotice } from './Toasts';
 import { useDocuments } from './useDocuments';
 import { useProjects } from './useProjects';
@@ -279,12 +284,35 @@ export function AppShell(): JSX.Element {
   const [isPanActive, setIsPanActive] = useState(false);
   const [dragInfo, setDragInfo] = useState<DragState | null>(null);
 
-  const { projects, activeProjectId, isLoading, saveStatus, createProject, selectProject, deleteProject } =
-    useProjects({
+  const {
+    projects,
+    activeProjectId,
+    activeRole,
+    isLoading,
+    saveStatus,
+    createProject,
+    selectProject,
+    deleteProject,
+    trashedProjects,
+    restoreProject,
+    purgeProject,
+  } = useProjects({
       onActivated: () => {
         setTimeout(() => canvasControlsRef.current?.fitView(), 50);
       },
     });
+
+  const isOwner = activeRole === 'owner';
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isIntegrityOpen, setIsIntegrityOpen] = useState(false);
+
+  useEffect(() => {
+    const projectId = activeProjectId || null;
+    useCommentsStore.getState().setActive(projectId);
+    if (projectId) void useCommentsStore.getState().load(projectId);
+  }, [activeProjectId]);
 
   const docs = useDocuments(activeProjectId);
   const { open: openDocument, create: createDocument, active: activeDocument } = docs;
@@ -984,7 +1012,7 @@ export function AppShell(): JSX.Element {
     return () => clearTimeout(timer);
   }, [viewMode]);
 
-  const showLibrary = viewMode === 'library';
+  const showLibrary = viewMode === 'library' && isOwner;
   const showCanvas = viewMode === 'canvas' || viewMode === 'split';
   const showDocs = viewMode === 'split' || viewMode === 'write';
   const selectedIdea = selectedNodeId ? canvas.nodes.find((n) => n.id === selectedNodeId) ?? null : null;
@@ -1016,7 +1044,10 @@ export function AppShell(): JSX.Element {
             activeProjectId={activeProjectId}
             onSelectProject={selectProject}
             onNewProject={() => void handleNewProject()}
-            onDeleteProject={deleteProject}
+            onDeleteProject={isOwner ? deleteProject : undefined}
+            trashedProjects={isOwner ? trashedProjects : []}
+            onRestoreProject={isOwner ? restoreProject : undefined}
+            onPurgeProject={isOwner ? purgeProject : undefined}
             onSetStartingPoint={isReady ? handleSetStartingPoint : undefined}
             onNavigateHome={() => navigateTo('/')}
             user={auth?.user ?? null}
@@ -1024,8 +1055,8 @@ export function AppShell(): JSX.Element {
             documents={docs.documents}
             activeDocumentId={showDocs ? activeDocument?.id ?? null : null}
             onOpenDocument={handleOpenDocument}
-            onNewDocument={isReady ? handleNewDocument : undefined}
-            onDeleteDocument={(id) => void docs.remove(id)}
+            onNewDocument={isReady && isOwner ? handleNewDocument : undefined}
+            onDeleteDocument={isOwner ? (id) => void docs.remove(id) : undefined}
           />
         </div>
 
@@ -1053,7 +1084,65 @@ export function AppShell(): JSX.Element {
             onNavigateHome={() => navigateTo('/')}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
+            readOnly={!isOwner}
+            shareSlot={
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setIsIntegrityOpen(true)}
+                  className="text-[11px] px-2"
+                  title="See where the work came from and what checks found"
+                  data-testid="btn-integrity"
+                >
+                  Integrity
+                </Button>
+                {isOwner && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setIsHistoryOpen(true)}
+                    className="text-[11px] px-2"
+                    title="See what changed and restore an earlier version"
+                    data-testid="btn-history"
+                  >
+                    History
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setIsExportOpen(true)}
+                    className="text-[11px] px-2"
+                    title="Download the whole project"
+                    data-testid="btn-export"
+                  >
+                    Export
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setIsShareOpen(true)}
+                    className="text-[11px] px-2"
+                    title="Invite a supervisor or viewer"
+                    icon={
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                      </svg>
+                    }
+                    data-testid="btn-share"
+                  >
+                    Share
+                  </Button>
+                </>
+                )}
+              </>
+            }
             readerSlot={
+              isOwner ? (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1072,6 +1161,7 @@ export function AppShell(): JSX.Element {
               >
                 Read
               </Button>
+              ) : undefined
             }
             observationsSlot={
               <ObservationsToggle
@@ -1106,6 +1196,7 @@ export function AppShell(): JSX.Element {
               </Button>
             }
             methodologySlot={
+              isOwner ? (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1129,23 +1220,41 @@ export function AppShell(): JSX.Element {
               >
                 Methodology
               </Button>
+              ) : undefined
             }
             discoverSlot={
-              <DiscoverPapersControl
-                projectId={isReady ? activeProjectId : null}
-                onOpenLibrary={() => setViewMode('library')}
-                variant="compact"
-              />
+              isOwner ? (
+                <DiscoverPapersControl
+                  projectId={isReady ? activeProjectId : null}
+                  onOpenLibrary={() => setViewMode('library')}
+                  variant="compact"
+                />
+              ) : undefined
             }
             aiSlot={
-              <AiMenu
-                onMapTopic={handleMapTopic}
-                onOpenSettings={() => setAiSettingsOpen(true)}
-                onOpenPanel={openAiPanel}
-                disabled={!isReady}
-              />
+              isOwner ? (
+                <AiMenu
+                  onMapTopic={handleMapTopic}
+                  onOpenSettings={() => setAiSettingsOpen(true)}
+                  onOpenPanel={openAiPanel}
+                  disabled={!isReady}
+                />
+              ) : undefined
             }
           />
+
+          {!isOwner && (
+            <div
+              className="h-8 px-4 flex items-center gap-2 border-b border-rule bg-sunken text-ink-read shrink-0"
+              role="status"
+              data-testid="shared-role-banner"
+            >
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted">Shared</span>
+              <span className="font-serif text-[13px]">
+                Reviewing as {activeRole} — this project is read-only.
+              </span>
+            </div>
+          )}
 
           <div ref={workRef} className="flex-1 min-h-0 w-full flex overflow-hidden relative">
             {/* Evidence Library screen (never unmounts canvas so work is preserved) */}
@@ -1177,9 +1286,10 @@ export function AppShell(): JSX.Element {
                 focusTypes={focusTypes}
                 onAiCancel={aiActions.cancel}
                 onRequestPassagePrompt={handleRequestPassagePrompt}
+                readOnly={!isOwner}
               />
 
-              {isReady && canvas.workspace?.intake && (
+              {isReady && isOwner && canvas.workspace?.intake && (
                 <StagePanel
                   focus={focusStage}
                   onFocus={(stage) => canvasActions.setWorkspace({ focusStage: stage ?? undefined })}
@@ -1192,7 +1302,7 @@ export function AppShell(): JSX.Element {
                 />
               )}
 
-              {isReady && aiEnabled && canvas.nodes.length === 0 && !aiBusy && (
+              {isReady && isOwner && aiEnabled && canvas.nodes.length === 0 && !aiBusy && (
                 <StartFromTopic onMapTopic={handleMapTopic} />
               )}
 
@@ -1248,13 +1358,16 @@ export function AppShell(): JSX.Element {
                     selectedCount={multiSelectedIds.length}
                     onDraftFromSelection={handleDraftFromSelection}
                     onDraftWithAiFromSelection={
-                      aiEnabled && multiSelectedIds.length > 1 ? () => void handleDraftSelectionWithAi() : undefined
+                      isOwner && aiEnabled && multiSelectedIds.length > 1
+                        ? () => void handleDraftSelectionWithAi()
+                        : undefined
                     }
                     onDraftWithAiFromSelected={
-                      aiEnabled && selectedIdea ? () => void handleDraftWithAi(selectedIdea.id) : undefined
+                      isOwner && aiEnabled && selectedIdea ? () => void handleDraftWithAi(selectedIdea.id) : undefined
                     }
                     isDraftingWithAi={draftingWithAi}
                     onClosePane={() => setViewMode('canvas')}
+                    readOnly={!isOwner}
                   />
                 </div>
               </>
@@ -1268,24 +1381,30 @@ export function AppShell(): JSX.Element {
               aria-hidden={!isInspectorOpen || !showCanvas}
             >
               <NodeInspectorRail
-                onOpenEditor={(id) => canvasActions.openEditor(id)}
+                onOpenEditor={isOwner ? (id) => canvasActions.openEditor(id) : undefined}
                 onAddChild={(id) => toolbarCallbacks.onAddChild(id)}
                 dragInfo={dragInfo}
                 saveStatus={saveStatus}
                 onOpenDocumentAt={handleOpenDocumentAt}
-                onInsertInDocument={showDocs && activeDocument ? handleInsertInDocument : undefined}
-                onDraftFromBranch={isReady ? handleDraftFromBranch : undefined}
-                onDraftWithAi={isReady && aiEnabled ? (id) => void handleDraftWithAi(id) : undefined}
+                onInsertInDocument={isOwner && showDocs && activeDocument ? handleInsertInDocument : undefined}
+                onDraftFromBranch={isOwner && isReady ? handleDraftFromBranch : undefined}
+                onDraftWithAi={isOwner && isReady && aiEnabled ? (id) => void handleDraftWithAi(id) : undefined}
                 isDraftingWithAi={draftingWithAi}
-                onResearchWithAi={isReady && researchAvailable ? (id) => void aiActions.researchQuestion(id) : undefined}
+                onResearchWithAi={
+                  isOwner && isReady && researchAvailable ? (id) => void aiActions.researchQuestion(id) : undefined
+                }
                 isResearching={researching}
-                onDescribeImages={isReady && aiEnabled ? (id, all) => void handleDescribeImages(id, all) : undefined}
+                onDescribeImages={isOwner && isReady && aiEnabled ? (id, all) => void handleDescribeImages(id, all) : undefined}
                 isDescribingImages={describingImages}
-                onReadSource={isReady ? (url) => openReader(url) : undefined}
-                onPlaceEvidenceItem={isReady ? handlePlaceEvidenceItem : undefined}
-                onRequestPassagePrompt={isReady ? handleRequestPassagePrompt : undefined}
+                onReadSource={isOwner && isReady ? (url) => openReader(url) : undefined}
+                onPlaceEvidenceItem={isOwner && isReady ? handlePlaceEvidenceItem : undefined}
+                onRequestPassagePrompt={isOwner && isReady ? handleRequestPassagePrompt : undefined}
                 onOpenPassageAnchor={isReady ? handleOpenPassageAnchor : undefined}
-                onCompareWithLiterature={isReady ? (id) => openInterpretation(id) : undefined}
+                onCompareWithLiterature={isOwner && isReady ? (id) => openInterpretation(id) : undefined}
+                readOnly={!isOwner}
+                projectId={activeProjectId}
+                canComment={isOwner || activeRole === 'supervisor'}
+                isOwner={isOwner}
               />
             </div>
 
@@ -1420,6 +1539,26 @@ export function AppShell(): JSX.Element {
             aiAvailable={aiEnabled && captureAllowed}
             onComplete={handleIntakeComplete}
             onSkip={() => setIntake(null)}
+          />
+        )}
+
+        {isShareOpen && (
+          <ShareDialog projectId={activeProjectId} onClose={() => setIsShareOpen(false)} />
+        )}
+        {isHistoryOpen && (
+          <HistoryDrawer projectId={activeProjectId} onClose={() => setIsHistoryOpen(false)} />
+        )}
+        <IntegrityDrawer
+          projectId={activeProjectId}
+          open={isIntegrityOpen}
+          onClose={() => setIsIntegrityOpen(false)}
+          onFocusNode={(id) => focusIdea(id)}
+        />
+        {isExportOpen && (
+          <ExportDialog
+            projectId={activeProjectId}
+            projectTitle={projects.find((project) => project.id === activeProjectId)?.title ?? canvas.title}
+            onClose={() => setIsExportOpen(false)}
           />
         )}
 

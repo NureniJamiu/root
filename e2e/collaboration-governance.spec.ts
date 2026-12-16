@@ -1,0 +1,96 @@
+import { addIdea, expect, openDashboard, test, waitForSaved } from './fixtures';
+import type { Browser, Page } from '@playwright/test';
+
+/**
+ * Collaboration and governance exit check.
+ *
+ * One owner and one supervisor in two browser contexts: the owner invites a
+ * supervisor, the supervisor reads the shared canvas, cannot edit it, and
+ * leaves feedback on a research object. The owner sees the feedback on the same
+ * object. No milestone labels appear anywhere in this file on purpose.
+ */
+
+function appOrigin(baseURL: string | undefined): string {
+  return new URL(baseURL ?? 'http://localhost:5273').origin;
+}
+
+async function signUpIn(browser: Browser, baseURL: string | undefined, email: string): Promise<{ context: Awaited<ReturnType<Browser['newContext']>>; page: Page }> {
+  const context = await browser.newContext({ baseURL: baseURL ?? 'http://localhost:5273' });
+  const response = await context.request.post('/api/auth/sign-up/email', {
+    data: { name: 'Supervisor', email, password: 'e2e-password-123!' },
+    headers: { Origin: appOrigin(baseURL) },
+  });
+  expect(response.ok(), `sign-up failed: ${response.status()} ${await response.text()}`).toBeTruthy();
+  const page = await context.newPage();
+  return { context, page };
+}
+
+test('a supervisor reads, cannot edit, and comments on a shared project', async ({ dashboard: owner, browser, baseURL }) => {
+  await addIdea(owner);
+  await owner.getByTestId('node-editor-title').fill('Shared objective');
+  await owner.getByTestId('node-editor-save').click();
+  await waitForSaved(owner);
+
+  const list = await owner.request.get('/api/projects');
+  const [project] = (await list.json()) as Array<{ id: string }>;
+  expect(project).toBeTruthy();
+  const projectId = project!.id;
+
+  const email = `supervisor-${Date.now()}@example.com`;
+  const invited = await owner.request.post(`/api/projects/${projectId}/invites`, {
+    data: { email, role: 'supervisor' },
+    headers: { Origin: appOrigin(baseURL) },
+  });
+  expect(invited.ok(), `invite failed: ${invited.status()} ${await invited.text()}`).toBeTruthy();
+  const invite = (await invited.json()) as { url: string };
+  expect(invite.url).toContain('/invite?token=');
+
+  // The owner's dialog records the invitation that was sent.
+  await owner.getByTestId('btn-share').click();
+  await expect(owner.getByTestId('share-dialog')).toBeVisible();
+  await expect(owner.getByTestId('share-dialog')).toContainText(email);
+  await owner.getByTestId('share-close').click();
+
+  const { context, page: supervisor } = await signUpIn(browser, baseURL, email);
+  try {
+    await supervisor.goto(invite.url);
+    await expect(supervisor.getByTestId('invite-accept')).toBeVisible();
+    await supervisor.getByTestId('invite-accept-button').click();
+
+    await expect(supervisor.getByTestId('canvas-view')).toBeVisible();
+    await supervisor.waitForFunction(
+      () => (window as unknown as { __ROOT_INITIALIZED__?: boolean }).__ROOT_INITIALIZED__ === true,
+      undefined,
+      { timeout: 15_000 },
+    );
+
+    // The shared project and its card are readable, with the role shown.
+    await expect(supervisor.locator('[data-testid="node-title"]').filter({ hasText: 'Shared objective' })).toHaveCount(1);
+    await expect(supervisor.getByTestId(`project-role-${projectId}`)).toHaveText(/supervisor/i);
+
+    // No editing control is offered, and the canvas is read-only.
+    await supervisor.locator('[data-testid^="node-card-"]').first().click();
+    await expect(supervisor.getByTestId('feedback-panel')).toBeVisible();
+    await expect(supervisor.getByTestId('btn-inspector-edit')).toHaveCount(0);
+    await expect(supervisor.getByTestId('btn-add-idea')).toHaveCount(0);
+    await expect(supervisor.getByTestId('btn-export')).toHaveCount(0);
+
+    // Feedback on the object itself.
+    await supervisor.getByTestId('comment-composer').fill('This objective needs a measurable outcome.');
+    await supervisor.getByTestId('comment-submit').click();
+    await expect(
+      supervisor.locator('[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+
+  // The owner sees the same thread on the same card.
+  await owner.reload();
+  await openDashboard(owner);
+  await expect(owner.locator('[data-testid="node-title"]').filter({ hasText: 'Shared objective' })).toHaveCount(1);
+  await owner.locator('[data-testid^="node-card-"]').first().click();
+  await expect(
+    owner.locator('[data-testid^="comment-"]').filter({ hasText: 'This objective needs a measurable outcome.' }),
+  ).toBeVisible();
+});

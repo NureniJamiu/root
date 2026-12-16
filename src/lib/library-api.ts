@@ -1760,7 +1760,11 @@ export function createProjectInclusionsRouter(opts: LibraryRouterOptions): expre
       const userId = res.locals.userId as string;
       const pid = projectIdParam(req);
       if (!(await ensureProjectOwned(res, userId, pid))) return;
-      return res.json(await store.listInclusions(userId, pid));
+      const inclusions = await store.listInclusions(userId, pid);
+      // Members who are not the owner see accepted sources only: candidates and
+      // rejected material stay personal until the owner accepts them.
+      const actorId = (res.locals.actorId as string | undefined) ?? userId;
+      return res.json(actorId === userId ? inclusions : inclusions.filter((item) => item.status === 'accepted'));
     } catch (error) {
       return sendError(res, error, 'Failed to list project inclusions');
     }
@@ -2871,9 +2875,10 @@ export function createProjectObservationsRouter(opts: LibraryRouterOptions): exp
   // List dismissed observations (key + fingerprint) for project `:pid`.
   router.get('/dismiss', async (req, res) => {
     try {
-      const userId = res.locals.userId as string;
+      const userId = (res.locals.actorId as string | undefined) ?? (res.locals.userId as string);
+      const ownerId = (res.locals.ownerId as string | undefined) ?? userId;
       const pid = projectIdParam(req);
-      if (!(await ensureProjectOwned(res, userId, pid))) return;
+      if (!(await ensureProjectOwned(res, ownerId, pid))) return;
       return res.status(200).json(await store.listDismissedObservations(userId, pid));
     } catch (error) {
       return sendError(res, error, 'Failed to list dismissed observations');
@@ -2883,9 +2888,10 @@ export function createProjectObservationsRouter(opts: LibraryRouterOptions): exp
   // Dismiss an observation for project `:pid`, persisting its key and fingerprint.
   router.post('/dismiss', parseJson, async (req, res) => {
     try {
-      const userId = res.locals.userId as string;
+      const userId = (res.locals.actorId as string | undefined) ?? (res.locals.userId as string);
+      const ownerId = (res.locals.ownerId as string | undefined) ?? userId;
       const pid = projectIdParam(req);
-      if (!(await ensureProjectOwned(res, userId, pid))) return;
+      if (!(await ensureProjectOwned(res, ownerId, pid))) return;
 
       const body =
         req.body && typeof req.body === 'object' && !Array.isArray(req.body)

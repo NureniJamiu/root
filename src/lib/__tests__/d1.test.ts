@@ -32,9 +32,15 @@ beforeAll(async () => {
     remoteBindings: false,
     envFiles: [],
   });
-  const migration = fs.readFileSync(path.join(ROOT, 'migrations/0001_init.sql'), 'utf8');
   const db = proxy.env.DB;
-  await db.batch(splitSql(migration).map((q) => db.prepare(q)));
+  const files = fs
+    .readdirSync(path.join(ROOT, 'migrations'))
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
+  for (const file of files) {
+    const migration = fs.readFileSync(path.join(ROOT, 'migrations', file), 'utf8');
+    await db.batch(splitSql(migration).map((q) => db.prepare(q)));
+  }
   sql = d1Sql(db);
 }, 60_000);
 

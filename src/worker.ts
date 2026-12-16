@@ -44,6 +44,8 @@ interface Started {
   readonly sql: Sql;
   readonly blobs: BlobStore;
   readonly settings: Record<string, string>;
+  /** Purge projects whose restore window has closed (rides the Cron trigger). */
+  readonly purgeExpired: () => Promise<number>;
 }
 
 let started: Promise<Started> | undefined;
@@ -81,7 +83,12 @@ async function start(env: WorkerEnv, origin: string): Promise<Started> {
     env: settings,
   });
   await new Promise<void>((resolve) => http.createServer(app).listen(PORT, resolve));
-  return { sql, blobs, settings };
+  return {
+    sql,
+    blobs,
+    settings,
+    purgeExpired: (app.locals.purgeExpiredProjects as (() => Promise<number>) | undefined) ?? (async () => 0),
+  };
 }
 
 /** The Worker's `ExecutionContext`: the part we use (`waitUntil`). */
@@ -136,6 +143,11 @@ export default {
       },
     );
     const resolved = await started;
+    ctx.waitUntil(
+      resolved.purgeExpired().catch((error: unknown) => {
+        console.error('retention sweep (cron) failed', error);
+      }),
+    );
     ctx.waitUntil(
       drainIngestion(resolved, `cron-${crypto.randomUUID()}`).catch((error: unknown) => {
         console.error('ingestion drain (cron) failed', error);

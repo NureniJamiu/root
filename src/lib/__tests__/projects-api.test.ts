@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   fetchProjects,
+  fetchTrashedProjects,
+  purgeProjectApi,
+  restoreProjectApi,
   fetchProject,
   createProjectApi,
   updateProjectApi,
@@ -116,6 +119,43 @@ describe('Projects API Client & Database Boundary', () => {
       }),
     );
     expect(success.ok).toBe(true);
+  });
+
+  it('fetchTrashedProjects asks for the trash and returns its items', async () => {
+    const item = {
+      id: 'proj-1',
+      title: 'Old study',
+      nodeCount: 2,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: '2026-01-02T00:00:00.000Z',
+      purgeAfter: '2026-02-01T00:00:00.000Z',
+    };
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [item] });
+
+    expect(await fetchTrashedProjects()).toEqual([item]);
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/projects?trash=1', {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    });
+  });
+
+  it('restores and purges through the project routes', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true });
+
+    expect(await restoreProjectApi('proj-1')).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/projects/proj-1/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    });
+
+    expect(await purgeProjectApi('proj-1')).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/projects/proj-1/purge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    });
   });
 
   it('deleteProjectApi calls DELETE /api/projects/:id', async () => {

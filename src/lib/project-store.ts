@@ -124,6 +124,16 @@ const SELECT_IMAGES = 'SELECT id, dataUrl FROM project_image WHERE projectId = ?
  * the same `sql.batch` as the project's own deletes so the whole removal is
  * all-or-nothing on D1 and SQLite alike.
  */
+/** A project in the trash: enough to show it, restore it, or purge it. */
+export interface TrashedProject {
+  id: string;
+  title: string;
+  nodeCount: number;
+  updatedAt: string;
+  deletedAt: string;
+  purgeAfter: string;
+}
+
 export interface ProjectStoreOptions {
   /** Extra removal statements for `(userId, projectId)`, run in the delete batch. */
   removalStatements?: (userId: string, projectId: string) => SqlStatement[];
@@ -247,6 +257,17 @@ export function createProjectStore(sql: Sql, blobs?: BlobStore, options: Project
     ];
   }
 
+  async function retentionInfo(userId: string, id: string): Promise<TrashedProject | null> {
+    const row = await sql.first<TrashedProject>(
+      `SELECT id, title, nodeCount, updatedAt, deletedAt, purgeAfter
+         FROM project
+        WHERE id = ? AND userId = ? AND deletedAt IS NOT NULL`,
+      id,
+      userId,
+    );
+    return row ?? null;
+  }
+
   async function create(userId: string, input: CreateProjectInput): Promise<ProjectDetail> {
     const body = parseInput(createInputSchema, input);
     const now = new Date().toISOString();
@@ -275,13 +296,13 @@ export function createProjectStore(sql: Sql, blobs?: BlobStore, options: Project
   }
 
   return {
-    /** Summaries of the user's projects; creates a first one if there are none. */
-    async list(userId: string): Promise<ProjectSummary[]> {
+    /** Summaries of the user's projects; creates a first one if they have none. */
+    async list(userId: string, options: { autoCreate?: boolean } = {}): Promise<ProjectSummary[]> {
       const rows = await sql.all<ProjectSummary>(
-        'SELECT id, title, nodeCount, createdAt, updatedAt FROM project WHERE userId = ? ORDER BY updatedAt DESC',
+        'SELECT id, title, nodeCount, createdAt, updatedAt FROM project WHERE userId = ? AND deletedAt IS NULL ORDER BY updatedAt DESC',
         userId,
       );
-      if (rows.length > 0) return rows;
+      if (rows.length > 0 || options.autoCreate === false) return rows;
       const { canvas: _canvas, ...summary } = await create(userId, { title: 'Interactive Graph' });
       return [summary];
     },
@@ -330,6 +351,58 @@ export function createProjectStore(sql: Sql, blobs?: BlobStore, options: Project
       ]);
       await dropBlobs(dropped);
       return { id, title, nodeCount, updatedAt: now };
+    },
+
+    /**
+     * Move a project to the trash. It leaves every list, members lose access
+     * immediately, and `purgeAfter` says when the sweep may delete it for good.
+     */
+    async trash(userId: string, id: string, retentionDays: number, at = new Date().toISOString()): Promise<TrashedProject | null> {
+      const purgeAfter = new Date(Date.parse(at) + retentionDays * 86_400_000).toISOString();
+      const updated = await sql.run(
+        'UPDATE project SET deletedAt = ?, purgeAfter = ? WHERE id = ? AND userId = ? AND deletedAt IS NULL',
+        at,
+        purgeAfter,
+        id,
+        userId,
+      );
+      if (updated.changes === 0) return null;
+      return retentionInfo(userId, id);
+    },
+
+    /** Take a project out of the trash; `false` when it was not trashed. */
+    async restore(userId: string, id: string): Promise<boolean> {
+      const updated = await sql.run(
+        'UPDATE project SET deletedAt = NULL, purgeAfter = NULL WHERE id = ? AND userId = ? AND deletedAt IS NOT NULL',
+        id,
+        userId,
+      );
+      return updated.changes > 0;
+    },
+
+    /** The owner's trashed projects, newest first. */
+    async listTrashed(userId: string): Promise<TrashedProject[]> {
+      return sql.all<TrashedProject>(
+        `SELECT id, title, nodeCount, updatedAt, deletedAt, purgeAfter
+           FROM project
+          WHERE userId = ? AND deletedAt IS NOT NULL
+          ORDER BY deletedAt DESC`,
+        userId,
+      );
+    },
+
+    /** The trash state of one owned project, or `null` when it is not trashed. */
+    retentionInfo,
+
+    /** Projects whose restore window has closed, for the purge sweep. */
+    async expired(now: string, limit = 20): Promise<Array<{ id: string; userId: string }>> {
+      return sql.all<{ id: string; userId: string }>(
+        `SELECT id, userId FROM project
+          WHERE deletedAt IS NOT NULL AND purgeAfter IS NOT NULL AND purgeAfter <= ?
+          ORDER BY purgeAfter ASC LIMIT ?`,
+        now,
+        limit,
+      );
     },
 
     /** Whether the user has this project. */

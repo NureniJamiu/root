@@ -135,6 +135,8 @@ export interface CanvasViewProps {
   readonly onAiCancel?: () => void;
   /** Called when a newly created Source_Card evidence connector needs a Passage_Prompt (Req 10.10). */
   readonly onRequestPassagePrompt?: (edgeId: UUID) => void;
+  /** Shared project: select and pan, but never add, move, connect or delete. */
+  readonly readOnly?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -155,6 +157,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
     onDragChange,
     onAiCancel,
     onRequestPassagePrompt,
+    readOnly = false,
   } = props;
 
   const reactFlow = useReactFlow();
@@ -597,7 +600,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
 
   const handleSurfaceDoubleClick = useCallback(
     (event: React.MouseEvent) => {
-      if (isPanActive) return;
+      if (isPanActive || readOnly) return;
       const target = event.target as HTMLElement;
       if (!target.classList.contains('react-flow__pane')) return;
       const point = reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
@@ -605,7 +608,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
       const { canvas: current } = useCanvasStore.getState();
       canvasActions.addNode(findFreePosition(current, desired, getMeasuredSizes()));
     },
-    [isPanActive, reactFlow],
+    [isPanActive, reactFlow, readOnly],
   );
 
   const handleAutoLayout = useCallback(() => {
@@ -780,6 +783,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
         if (selection.nodeId || selection.edgeId) canvasActions.select(null);
         return;
       }
+      if (readOnly) return;
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (selection.edgeId) {
@@ -792,7 +796,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [readOnly]);
 
   useEffect(() => {
     onControlsReady?.({ fitView: handleFitView, getViewportCenter, focusNode: handleRevealed });
@@ -850,9 +854,9 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
           onNodeDragStop={handleNodeDragStop}
           panOnDrag={isPanActive ? true : [1, 2]}
           selectionOnDrag={!isPanActive}
-          nodesDraggable={!isPanActive}
-          nodesConnectable={!isPanActive}
-          edgesUpdatable={!isPanActive}
+          nodesDraggable={!isPanActive && !readOnly}
+          nodesConnectable={!isPanActive && !readOnly}
+          edgesUpdatable={!isPanActive && !readOnly}
           edgesFocusable={!isPanActive}
           zoomOnDoubleClick={false}
           connectionMode={ConnectionMode.Loose}
@@ -966,7 +970,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
 
           <ToolbarDivider />
 
-          <BranchToolbarGroup selectedIds={selectedIds} />
+          {!readOnly && <BranchToolbarGroup selectedIds={selectedIds} />}
         </div>
       </div>
     </div>

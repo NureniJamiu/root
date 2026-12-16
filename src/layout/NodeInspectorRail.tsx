@@ -23,11 +23,12 @@ import type { DragState } from '../canvas';
 import type { SaveStatus } from '../lib/save-queue';
 import { formatReference } from '../lib/citation';
 import { Button } from '../ui/Button';
+import { FeedbackPanel } from '../comments';
 import { IDEA_DRAG_MIME, MarkdownText, SourceCardInspector, typeColor } from '../nodes';
 import { ImageMosaic } from './ImageGallery';
 
 export interface NodeInspectorRailProps {
-  readonly onOpenEditor?: (nodeId: UUID) => void;
+  readonly onOpenEditor?: ((nodeId: UUID) => void) | undefined;
   /** No longer used by the read-only inspector; kept so callers still compile. */
   readonly onAddChild?: (parentId: UUID) => void;
   readonly onClose?: () => void;
@@ -62,6 +63,11 @@ export interface NodeInspectorRailProps {
   readonly onOpenPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
   /** Open Stage 7 Compare with literature for a researcher finding (M3). */
   readonly onCompareWithLiterature?: ((findingId: UUID) => void) | undefined;
+  /** Shared project: read and comment, but never edit the graph. */
+  readonly readOnly?: boolean;
+  readonly projectId?: string;
+  readonly canComment?: boolean;
+  readonly isOwner?: boolean;
 }
 
 const SAVE_LABELS: Record<SaveStatus, string> = {
@@ -107,11 +113,13 @@ function RelationPicker({
   from,
   to,
   onRequestPassagePrompt,
+  readOnly = false,
 }: {
   readonly edge: Edge;
   readonly from: Node;
   readonly to: Node;
   readonly onRequestPassagePrompt?: ((edgeId: UUID) => void) | undefined;
+  readonly readOnly?: boolean;
 }): JSX.Element {
   const fits = isRelationAllowed(edge.relationType, from.type, to.type);
   const options: RelationType[] = allowedRelations(from.type, to.type);
@@ -120,6 +128,11 @@ function RelationPicker({
     <div className="flex flex-col gap-1.5">
       <label className="flex items-center justify-between gap-2">
         <span className="text-muted text-[8.5px] uppercase">Relation</span>
+        {readOnly ? (
+          <span className="font-mono text-[9px] text-ink">
+            {relationLabel(edge.relationType, from.type, to.type)}
+          </span>
+        ) : (
         <select
           value={edge.relationType}
           onChange={(e) => {
@@ -138,6 +151,7 @@ function RelationPicker({
             </option>
           ))}
         </select>
+        )}
       </label>
       {!fits && (
         <p
@@ -161,6 +175,7 @@ function ConnectorPanel({
   edgeIssues,
   onRequestPassagePrompt,
   onOpenPassageAnchor,
+  readOnly = false,
 }: {
   readonly edge: Edge;
   readonly byId: ReadonlyMap<UUID, Node>;
@@ -169,6 +184,7 @@ function ConnectorPanel({
   readonly edgeIssues: readonly Issue[];
   readonly onRequestPassagePrompt?: ((edgeId: UUID) => void) | undefined;
   readonly onOpenPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
+  readonly readOnly?: boolean;
 }): JSX.Element {
   const from = byId.get(edge.source);
   const to = byId.get(edge.target);
@@ -196,6 +212,7 @@ function ConnectorPanel({
       </div>
       <select
         value={side}
+        disabled={readOnly}
         onChange={(e) =>
           canvasActions.updateEdge(edge.id, {
             source: edge.source,
@@ -230,6 +247,7 @@ function ConnectorPanel({
             from={from}
             to={to}
             onRequestPassagePrompt={onRequestPassagePrompt}
+            readOnly={readOnly}
           />
         )}
       </div>
@@ -256,7 +274,7 @@ function ConnectorPanel({
                 Read passage
               </button>
             )}
-            {onRequestPassagePrompt && hasSourceEvidenceSubject && (
+            {!readOnly && onRequestPassagePrompt && hasSourceEvidenceSubject && (
               <button
                 type="button"
                 onClick={() => onRequestPassagePrompt(edge.id)}
@@ -269,7 +287,7 @@ function ConnectorPanel({
           </div>
         </section>
       )}
-      {canAnchorEdge && onRequestPassagePrompt && (
+      {!readOnly && canAnchorEdge && onRequestPassagePrompt && (
         <Button
           size="sm"
           variant="secondary"
@@ -283,25 +301,29 @@ function ConnectorPanel({
       <p className="font-serif text-[12px] leading-[18px] text-ink-3 m-0">
         With the connector selected, drag either end to attach it to another card or side. A side you pick stays pinned when the card moves; double-click the connector, or use Auto-route, to let it follow the facing sides again.
       </p>
-      <Button
-        size="sm"
-        variant="secondary"
-        disabled={!edge.sourcePinned && !edge.targetPinned}
-        onClick={() => canvasActions.autoRouteEdge(edge.id)}
-        className="font-mono text-[10px] h-8 justify-center"
-        data-testid="btn-auto-route"
-      >
-        Auto-route
-      </Button>
-      <Button
-        size="sm"
-        variant="destructive"
-        onClick={() => canvasActions.removeEdge(edge.id)}
-        className="font-mono text-[10px] h-8 justify-center"
-        data-testid="btn-remove-connector"
-      >
-        Remove connector
-      </Button>
+      {!readOnly && (
+        <>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!edge.sourcePinned && !edge.targetPinned}
+            onClick={() => canvasActions.autoRouteEdge(edge.id)}
+            className="font-mono text-[10px] h-8 justify-center"
+            data-testid="btn-auto-route"
+          >
+            Auto-route
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => canvasActions.removeEdge(edge.id)}
+            className="font-mono text-[10px] h-8 justify-center"
+            data-testid="btn-remove-connector"
+          >
+            Remove connector
+          </Button>
+        </>
+      )}
     </div>
   );
 }
@@ -592,6 +614,10 @@ export function NodeInspectorRail({
   onRequestPassagePrompt,
   onOpenPassageAnchor,
   onCompareWithLiterature,
+  readOnly = false,
+  projectId,
+  canComment = false,
+  isOwner = false,
 }: NodeInspectorRailProps): JSX.Element {
   const canvas = useCanvasStore((s) => s.canvas);
   const library = useLibraryStore((s) => s.libraryGraphView);
@@ -705,13 +731,14 @@ export function NodeInspectorRail({
                 {type.label}
               </span>
               <h2
-                draggable
+                draggable={!readOnly}
                 onDragStart={(e) => {
+                  if (readOnly) return;
                   e.dataTransfer.setData(IDEA_DRAG_MIME, selectedNode.id);
                   e.dataTransfer.setData('text/plain', nameOf(selectedNode));
                   e.dataTransfer.effectAllowed = 'copy';
                 }}
-                title="Drag into a document to embed this idea"
+                title={readOnly ? undefined : 'Drag into a document to embed this idea'}
                 className={`m-0 font-serif text-[26px] font-medium leading-[1.2] break-words cursor-grab ${
                   selectedNode.title ? 'text-ink-strong' : 'text-faint italic'
                 }`}
@@ -720,6 +747,15 @@ export function NodeInspectorRail({
                 {nameOf(selectedNode)}
               </h2>
             </div>
+
+            {projectId && (
+              <FeedbackPanel
+                projectId={projectId}
+                nodeId={selectedNode.id}
+                canComment={canComment}
+                isOwner={isOwner}
+              />
+            )}
 
             {issues.has(selectedNode.id) && (
               <EvidenceSection issues={issues.get(selectedNode.id) ?? []} byId={byId} labelOf={labelOf} />
@@ -910,6 +946,7 @@ export function NodeInspectorRail({
               edgeIssues={edgeIssues.get(selectedEdge.id) ?? []}
               onRequestPassagePrompt={onRequestPassagePrompt}
               onOpenPassageAnchor={onOpenPassageAnchor}
+              readOnly={readOnly}
             />
             {(edgeIssues.get(selectedEdge.id)?.length ?? 0) > 0 && (
               <EvidenceSection issues={edgeIssues.get(selectedEdge.id) ?? []} byId={byId} labelOf={labelOf} />

@@ -20,13 +20,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { canvasActions, canvasSchema, emptyCanvas, useCanvasStore } from '../data';
 import type { Canvas } from '../data';
-import type { ProjectItem } from '../layout';
+import type { ProjectItem, ProjectRole, TrashedProjectItem } from '../layout';
 import { IMAGE_REF_DATA_URL } from '../lib/image-ref';
 import {
   createProjectApi,
   deleteProjectApi,
   fetchProject,
   fetchProjects,
+  fetchTrashedProjects,
+  purgeProjectApi,
+  restoreProjectApi,
   updateProjectApi,
 } from '../lib/projects-api';
 import { createSaveQueue } from '../lib/save-queue';
@@ -107,14 +110,21 @@ export interface UseProjectsOptions {
 
 export interface UseProjects {
   readonly projects: readonly ProjectItem[];
+  /** Owned projects in the trash, with the date they may be purged. */
+  readonly trashedProjects: readonly TrashedProjectItem[];
   /** Empty until the first project has loaded. */
   readonly activeProjectId: string;
+  /** The signed-in person's role in the active project. */
+  readonly activeRole: ProjectRole;
   readonly isLoading: boolean;
   readonly saveStatus: SaveStatus;
   /** Create a project and open it. Resolves to its id once it is on screen, or null. */
   readonly createProject: () => Promise<string | null>;
   readonly selectProject: (id: string) => Promise<void>;
+  /** Move a project to the trash (it can be restored until its purge date). */
   readonly deleteProject: (id: string) => Promise<void>;
+  readonly restoreProject: (id: string) => Promise<void>;
+  readonly purgeProject: (id: string) => Promise<void>;
 }
 
 interface Loaded {
@@ -125,7 +135,9 @@ interface Loaded {
 
 export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   const [projects, setProjects] = useState<readonly ProjectItem[]>([]);
+  const [trashedProjects, setTrashedProjects] = useState<readonly TrashedProjectItem[]>([]);
   const [activeProjectId, setActiveProjectId] = useState('');
+  const [activeRole, setActiveRole] = useState<ProjectRole>('owner');
   const [isLoading, setIsLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
 
@@ -192,32 +204,36 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   /* ------------------------------ activation ----------------------------- */
 
   /** Put `canvas` on screen as the canvas of project `id`. */
-  const activate = useCallback((id: string, canvas: Canvas) => {
+  const activate = useCallback((id: string, canvas: Canvas, role: ProjectRole = 'owner') => {
     // Order matters: the ref is updated before the store, so the store
     // subscriber below sees the load for what it is and does not save it.
     loadedRef.current = { id, canvas };
     knownImagesRef.current.set(id, new Set(imageIds(canvas)));
     canvasActions.loadCanvas(canvas);
     setActiveProjectId(id);
+    setActiveRole(role);
     storeActiveId(id);
     setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, ...toItem(canvas, id), title: canvas.title || p.title } : p)));
     onActivatedRef.current?.();
   }, []);
 
   /** Fetch and validate a project's canvas; reports the failure itself. */
-  const loadCanvasFor = useCallback(async (id: string): Promise<Canvas | null> => {
-    const detail = await fetchProject(id);
-    if (!detail) {
-      emitLoadError({ message: 'That project could not be opened.' });
-      return null;
-    }
-    const parsed = canvasSchema.safeParse(detail.canvas);
-    if (!parsed.success) {
-      emitLoadError({ message: 'That project is damaged and could not be opened.' });
-      return null;
-    }
-    return parsed.data;
-  }, []);
+  const loadCanvasFor = useCallback(
+    async (id: string): Promise<{ canvas: Canvas; role: ProjectRole } | null> => {
+      const detail = await fetchProject(id);
+      if (!detail) {
+        emitLoadError({ message: 'That project could not be opened.' });
+        return null;
+      }
+      const parsed = canvasSchema.safeParse(detail.canvas);
+      if (!parsed.success) {
+        emitLoadError({ message: 'That project is damaged and could not be opened.' });
+        return null;
+      }
+      return { canvas: parsed.data, role: detail.role ?? 'owner' };
+    },
+    [],
+  );
 
   /* --------------------- edits flow into the save queue ------------------ */
 
@@ -265,8 +281,9 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
     let cancelled = false;
 
     async function initialize() {
-      const listed = await fetchProjects();
+      const [listed, trashed] = await Promise.all([fetchProjects(), fetchTrashedProjects()]);
       if (cancelled) return;
+      if (trashed) setTrashedProjects(trashed);
       if (listed === null) {
         emitLoadError({ message: 'Could not load your projects. Check your connection and reload.' });
         setIsLoading(false);
@@ -290,11 +307,11 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       const activeId = items.some((p) => p.id === stored) ? (stored as string) : items[0]!.id;
       setProjects(items);
 
-      const canvas = await loadCanvasFor(activeId);
+      const loaded = await loadCanvasFor(activeId);
       if (cancelled) return;
       setIsLoading(false);
-      if (!canvas) return;
-      activate(activeId, canvas);
+      if (!loaded) return;
+      activate(activeId, loaded.canvas, loaded.role);
       if (import.meta.env.DEV) {
         (window as unknown as { __ROOT_INITIALIZED__?: boolean }).__ROOT_INITIALIZED__ = true;
       }
@@ -313,9 +330,9 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       if (id === loadedRef.current.id) return;
       const seq = ++switchSeqRef.current;
       // The current project keeps being saved by the queue while we fetch.
-      const canvas = await loadCanvasFor(id);
-      if (seq !== switchSeqRef.current || !canvas) return; // superseded, or failed
-      activate(id, canvas);
+      const loaded = await loadCanvasFor(id);
+      if (seq !== switchSeqRef.current || !loaded) return; // superseded, or failed
+      activate(id, loaded.canvas, loaded.role);
     },
     [activate, loadCanvasFor],
   );
@@ -356,15 +373,17 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       }
 
       knownImagesRef.current.delete(id);
+      const trash = await fetchTrashedProjects();
+      if (trash) setTrashedProjects(trash);
       const remaining = projectsRef.current.filter((p) => p.id !== id);
       setProjects(remaining);
       if (!wasActive) return;
 
       const next = remaining[0];
       if (next) {
-        const canvas = await loadCanvasFor(next.id);
+        const loaded = await loadCanvasFor(next.id);
         if (seq !== switchSeqRef.current) return;
-        if (canvas) activate(next.id, canvas);
+        if (loaded) activate(next.id, loaded.canvas, loaded.role);
         return;
       }
 
@@ -381,13 +400,42 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
     [activate, loadCanvasFor, queue],
   );
 
+  const restoreProject = useCallback(
+    async (id: string) => {
+      if (!(await restoreProjectApi(id))) {
+        emitSaveError({ message: 'Could not restore the project. Check your connection and try again.' });
+        return;
+      }
+      const [listed, trash] = await Promise.all([fetchProjects(), fetchTrashedProjects()]);
+      if (trash) setTrashedProjects(trash);
+      if (listed) setProjects(listed);
+    },
+    [],
+  );
+
+  const purgeProject = useCallback(
+    async (id: string) => {
+      if (!(await purgeProjectApi(id))) {
+        emitSaveError({ message: 'Could not delete the project. Check your connection and try again.' });
+        return;
+      }
+      const trash = await fetchTrashedProjects();
+      if (trash) setTrashedProjects(trash);
+    },
+    [],
+  );
+
   return {
     projects,
+    trashedProjects,
     activeProjectId,
+    activeRole,
     isLoading,
     saveStatus,
     createProject,
     selectProject,
     deleteProject,
+    restoreProject,
+    purgeProject,
   };
 }

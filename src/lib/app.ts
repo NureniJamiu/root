@@ -15,9 +15,17 @@ import express from 'express';
 import cors from 'cors';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 
+import { resolveAccess } from './access';
+import type { Access, Capability } from './access';
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
+import { createAuditStore, diffCanvas } from './audit-store';
+import { createCommentStore, CommentError } from './comment-store';
+import { createProjectLifecycle } from './project-lifecycle';
+import { buildProjectExport, buildProjectZip, projectExportFileName } from './project-export';
+import { createRetentionStore, retentionDays } from './retention';
+import { anchoredDocumentTitles, resolveCommentTarget } from './comment-targets';
 import { createDocumentStore, DocumentError } from './document-store';
 import type { DocumentStore } from './document-store';
 import { createFormattingStore, FormattingError } from './formatting-store';
@@ -29,7 +37,8 @@ import {
 import { createLibraryStore } from './library-store';
 import type { LibraryStore } from './library-store';
 import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
-import { devMailboxEnabled, lastMailTo } from './mailer';
+import { devMailboxEnabled, lastMailTo, projectInviteMail, sendMail } from './mailer';
+import { createMembershipStore, MembershipError } from './membership-store';
 import { createProjectStore, ProjectError } from './project-store';
 import type { ProjectStore } from './project-store';
 import type { Sql } from './sql';
@@ -173,10 +182,12 @@ export async function createApp({
   }
 
   app.use('/api/projects', requireUser);
+  app.use('/api/account', requireUser);
 
   // Body parsers, sized per route: canvases carry inline images, documents do not.
   const canvasJson = express.json({ limit: '50mb' });
   const documentJson = express.json({ limit: '3mb' });
+  const smallJson = express.json({ limit: '64kb' });
   const imageBody = express.raw({ type: 'image/*', limit: '5mb' });
   const pdfBody = express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '5mb' });
 
@@ -188,7 +199,89 @@ export async function createApp({
     removalStatements: (userId, id) => library.inclusionRemovalStatements(userId, id),
   });
   const documents = createDocumentStore(sql, blobs);
+  const comments = createCommentStore(sql);
+  const audit = createAuditStore(sql, blobs);
   const searchIndex = createSearchIndex(sql);
+  const memberships = createMembershipStore(sql, {
+    ...(env.VITE_APP_URL ? { appUrl: env.VITE_APP_URL } : {}),
+  });
+  const retention = createRetentionStore(sql, {
+    ...(env.BETTER_AUTH_SECRET ? { secret: env.BETTER_AUTH_SECRET } : {}),
+  });
+  const lifecycle = createProjectLifecycle({
+    sql,
+    projects,
+    documents,
+    searchIndex,
+    comments,
+    audit,
+    memberships,
+    retention,
+    ...(blobs ? { blobs } : {}),
+    retentionDays: retentionDays(env),
+  });
+
+  /* ------------------------------------------------------------------------ */
+  /* Project access                                                           */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Resolve the signed-in person's access to `:id`/`:pid`, refuse the request
+   * when they have none, and put the owner id and actor on `res.locals`.
+   *
+   * Stores keep taking the content owner as their `userId`, so `userId` is set
+   * to the owner here; per-person state uses `actorId`. The short-lived
+   * `access` object answers capability questions for the current route.
+   */
+  /** One route parameter as a plain string; Express types them broadly once a shared middleware is in the chain. */
+  function param(req: express.Request, name: string): string {
+    const value = (req.params as Record<string, string | string[] | undefined>)[name];
+    return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+  }
+
+  function requireProject(capability: Capability | ((req: express.Request) => Capability)): express.RequestHandler {
+    return async (req, res, next): Promise<void> => {
+      const projectId = param(req, 'pid') || param(req, 'id');
+      const actorId = res.locals.userId as string;
+      const access = await resolveAccess(sql, actorId, projectId);
+      if (!access) {
+        res.status(404).json({ error: 'Project not found' });
+        return;
+      }
+      const required = typeof capability === 'function' ? capability(req) : capability;
+      if (!access.can(required)) {
+        res.status(403).json({
+          error: required === 'comment' ? 'You cannot comment on this project.' : 'You cannot change this project.',
+          code: 'forbidden',
+        });
+        return;
+      }
+      res.locals.access = access;
+      res.locals.actorId = actorId;
+      res.locals.ownerId = access.ownerId;
+      res.locals.userId = access.ownerId;
+      next();
+    };
+  }
+
+  /** The access resolved for this request, when a route is behind `requireProject`. */
+  function accessOf(res: express.Response): Access | null {
+    return (res.locals.access as Access | undefined) ?? null;
+  }
+
+  /** Write one audit event; history must never break the action it records. */
+  async function recordAudit(
+    projectId: string,
+    actorId: string | null,
+    actorKind: 'researcher' | 'supervisor' | 'ai' | 'system',
+    event: Parameters<typeof audit.record>[0]['event'],
+  ): Promise<void> {
+    try {
+      await audit.record({ projectId, actorId, actorKind, event });
+    } catch (error) {
+      console.error('Failed to record a history event', error);
+    }
+  }
 
   /* ------------------------------------------------------------------------ */
   /* Project API Routes                                                       */
@@ -203,21 +296,37 @@ export async function createApp({
     return res.status(500).json({ error: fallback });
   }
 
-  // 1. List all projects for current user (summaries only, excluding heavy canvas payloads)
-  app.get('/api/projects', async (_req, res) => {
+  // 1. List every project the person can open: owned first, then shared.
+  // `?trash=1` lists the owner's trashed projects instead, with their purge date.
+  app.get('/api/projects', async (req, res) => {
     try {
-      return res.json(await projects.list(res.locals.userId));
+      const actorId = res.locals.userId as string;
+      if (req.query.trash === '1' || req.query.trash === 'true') {
+        return res.json(await projects.listTrashed(actorId));
+      }
+      const owned = await projects.list(actorId, { autoCreate: false });
+      const shared = await memberships.listSharedProjects(actorId);
+      if (owned.length === 0 && shared.length === 0) {
+        const created = await projects.create(actorId, { title: 'Interactive Graph' });
+        const { canvas: _canvas, ...summary } = created;
+        return res.json([{ ...summary, role: 'owner' }]);
+      }
+      return res.json([
+        ...owned.map((project) => ({ ...project, role: 'owner' })),
+        ...shared,
+      ]);
     } catch (error) {
       return sendError(res, error, 'Failed to fetch projects');
     }
   });
 
   // 2. Get single project with full canvas document
-  app.get('/api/projects/:id', async (req, res) => {
+  app.get('/api/projects/:id', requireProject('view'), async (req, res) => {
     try {
-      const project = await projects.get(res.locals.userId, req.params.id);
+      const project = await projects.get(res.locals.userId, param(req, 'id'));
       if (!project) return res.status(404).json({ error: 'Project not found' });
-      return res.json(project);
+      const access = accessOf(res)!;
+      return res.json({ ...project, role: access.role, scopeKind: access.scopeKind });
     } catch (error) {
       return sendError(res, error, 'Failed to fetch project');
     }
@@ -233,31 +342,534 @@ export async function createApp({
   });
 
   // 4. Update an existing project (title and/or canvas). Never creates one.
-  app.put('/api/projects/:id', canvasJson, async (req, res) => {
+  app.put('/api/projects/:id', requireProject('edit'), canvasJson, async (req, res) => {
     try {
-      const updated = await projects.update(res.locals.userId, req.params.id, req.body);
+      const id = param(req, 'id');
+      const ownerId = res.locals.userId as string;
+      const before = await projects.get(ownerId, id);
+      const updated = await projects.update(ownerId, id, req.body);
       if (!updated) return res.status(404).json({ error: 'Project not found' });
+
+      // History is derived on the server from the two canvases, so it cannot be
+      // forged by the client and dragging a card leaves no trace.
+      if (before) {
+        const after = await projects.get(ownerId, id);
+        if (after) {
+          const events = diffCanvas(before.canvas, after.canvas);
+          if (events.length > 0) {
+            await audit.snapshot(id, before.canvas, res.locals.actorId as string, 'Before this save');
+            await audit.recordMany(id, res.locals.actorId as string, 'researcher', events);
+          }
+        }
+      }
       return res.json({ success: true, ...updated });
     } catch (error) {
       return sendError(res, error, 'Failed to update project');
     }
   });
 
-  // 5. Delete project, with its documents, their images and its search index
-  app.delete('/api/projects/:id', async (req, res) => {
+  // 4b. Owner-only history of the project and its bounded snapshots.
+  app.get('/api/projects/:id/history', requireProject('manage'), async (req, res) => {
     try {
-      const { userId } = res.locals;
-      const id = req.params.id;
-      if (!(await projects.owns(userId, id))) return res.status(404).json({ error: 'Project not found' });
-      await sql.batch([
-        ...documents.removeProjectStatements(id),
-        ...searchIndex.removeProjectStatements(id),
-        ...projects.removeStatements(userId, id),
+      const actorKind = param(req, 'actorKind');
+      const parsedLimit = Number(param(req, 'limit'));
+      const filters = {
+        ...(actorKind === 'researcher' || actorKind === 'supervisor' || actorKind === 'ai' || actorKind === 'system'
+          ? { actorKind: actorKind as 'researcher' | 'supervisor' | 'ai' | 'system' }
+          : {}),
+        ...(param(req, 'action') ? { action: param(req, 'action') } : {}),
+        ...(param(req, 'from') ? { from: param(req, 'from') } : {}),
+        ...(param(req, 'to') ? { to: param(req, 'to') } : {}),
+        ...(parsedLimit > 0 ? { limit: parsedLimit } : {}),
+      };
+      return res.json(await audit.list(param(req, 'id'), filters));
+    } catch (error) {
+      return sendError(res, error, 'Failed to fetch the project history');
+    }
+  });
+
+  app.post('/api/projects/:id/history/:version/restore', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      const ownerId = res.locals.userId as string;
+      const version = Number(param(req, 'version'));
+      const snapshot = Number.isInteger(version) ? await audit.readSnapshot(id, version) : null;
+      if (!snapshot) return res.status(404).json({ error: 'That version is no longer available.' });
+      const current = await projects.get(ownerId, id);
+      if (!current) return res.status(404).json({ error: 'Project not found' });
+      await audit.snapshot(id, current.canvas, res.locals.actorId as string, 'Before restoring an earlier version');
+      await projects.update(ownerId, id, { canvas: snapshot, title: snapshot.title });
+      await audit.record({
+        projectId: id,
+        actorId: res.locals.actorId as string,
+        actorKind: 'researcher',
+        event: {
+          action: 'project.restored',
+          objectKind: 'project',
+          objectId: id,
+          summary: `Restored version ${version}`,
+          metadata: { version },
+        },
+      });
+      const restored = await projects.get(ownerId, id);
+      return res.json({ success: true, project: restored });
+    } catch (error) {
+      return sendError(res, error, 'Failed to restore the project');
+    }
+  });
+
+  // 4c. Export the whole project as JSON, or as a ZIP with Markdown and images.
+  app.get('/api/projects/:id/export', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      const ownerId = res.locals.userId as string;
+      const project = await projects.get(ownerId, id);
+      if (!project) return res.status(404).json({ error: 'Project not found' });
+
+      const [summaries, commentList, history, inclusionList, formattingProfiles] = await Promise.all([
+        documents.list(ownerId, id),
+        comments.list(id),
+        audit.list(id, { limit: 500 }),
+        library.listInclusions(ownerId, id),
+        formatting.list(ownerId, id),
       ]);
-      await documents.removeProjectBlobs(id);
+      const documentDetails = (
+        await Promise.all(summaries.map((summary) => documents.get(ownerId, id, summary.id)))
+      ).filter((document): document is NonNullable<typeof document> => document !== null);
+      const accepted = inclusionList.filter((inclusion) => inclusion.status === 'accepted');
+      const entries = await library.getByIds(
+        ownerId,
+        accepted.map((inclusion) => inclusion.entryId),
+      );
+      const generatedAt = new Date().toISOString();
+      const input = {
+        project: {
+          id: project.id,
+          title: project.title,
+          nodeCount: project.nodeCount,
+          createdAt: project.createdAt,
+          updatedAt: project.updatedAt,
+          canvas: project.canvas,
+        },
+        documents: documentDetails,
+        comments: commentList,
+        events: history.events,
+        snapshots: history.snapshots,
+        inclusions: inclusionList,
+        entries,
+        formattingProfiles,
+        generatedAt,
+      };
+      const exported = buildProjectExport(input);
+
+      const includeOriginals = req.query.includeOriginals === '1' || req.query.includeOriginals === 'true';
+      const zip = req.query.format === 'zip';
+      await recordAudit(id, res.locals.actorId as string, 'researcher', {
+        action: 'project.exported',
+        objectKind: 'project',
+        objectId: id,
+        summary: zip ? 'Exported the project as a ZIP archive' : 'Exported the project as JSON',
+        metadata: { format: zip ? 'zip' : 'json', includeOriginals },
+      });
+
+      if (!zip) {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${projectExportFileName(project.title, 'json', new Date(generatedAt))}"`,
+        );
+        return res.json(exported);
+      }
+
+      const bytes = await buildProjectZip(exported, input, {
+        includeOriginals,
+        readOriginal: async (entryId) => {
+          const original = await library.readOriginal(ownerId, entryId);
+          return original ? { bytes: original.bytes, mime: original.mime } : null;
+        },
+      });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${projectExportFileName(project.title, 'zip', new Date(generatedAt))}"`,
+      );
+      return res.send(Buffer.from(bytes));
+    } catch (error) {
+      return sendError(res, error, 'Failed to export the project');
+    }
+  });
+
+  // 5. Move a project to the trash; it can be restored until its purge date.
+  app.delete('/api/projects/:id', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      if ((await projects.retentionInfo(res.locals.userId, id)) !== null) {
+        return res.status(409).json({ error: 'That project is already in the trash.', code: 'already-trashed' });
+      }
+      const trashed = await lifecycle.trash(res.locals.actorId as string, id);
+      if (!trashed) return res.status(404).json({ error: 'Project not found' });
+      return res.json({ success: true, id, deletedAt: trashed.deletedAt, purgeAfter: trashed.purgeAfter });
+    } catch (error) {
+      return sendError(res, error, 'Failed to move the project to the trash');
+    }
+  });
+
+  // 5b. Take a project back out of the trash.
+  app.post('/api/projects/:id/restore', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      if (!(await lifecycle.restore(res.locals.actorId as string, id))) {
+        return res.status(404).json({ error: 'That project is not in the trash.' });
+      }
       return res.json({ success: true, id });
     } catch (error) {
-      return sendError(res, error, 'Failed to delete project');
+      return sendError(res, error, 'Failed to restore the project');
+    }
+  });
+
+  // 5c. Purge a trashed project now instead of waiting for its purge date.
+  app.post('/api/projects/:id/purge', requireProject('manage'), async (req, res) => {
+    try {
+      const id = param(req, 'id');
+      if ((await projects.retentionInfo(res.locals.userId, id)) === null) {
+        return res.status(409).json({ error: 'Move the project to the trash before deleting it for good.' });
+      }
+      if (!(await lifecycle.purge(res.locals.actorId as string, id))) {
+        return res.status(404).json({ error: 'Project not found' });
+      }
+      return res.json({ success: true, id });
+    } catch (error) {
+      return sendError(res, error, 'Failed to delete the project');
+    }
+  });
+
+  // Expose the sweep to the runtimes that tick it (Node interval, Worker cron).
+  app.locals.purgeExpiredProjects = () => lifecycle.purgeExpired();
+
+  // 5d. Erase the signed-in person's account and everything they own. The
+  // confirmation phrase is deliberate: this cannot be undone.
+  app.delete('/api/account', smallJson, async (req, res) => {
+    try {
+      const user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Not signed in' });
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (body.confirm !== 'erase my account') {
+        return res.status(400).json({ error: 'Type “erase my account” to confirm.', code: 'confirm-required' });
+      }
+      await lifecycle.eraseAccount(user.id, user.email);
+      return res.json({ success: true });
+    } catch (error) {
+      console.error('Account erasure failed', error);
+      return res.status(500).json({ error: 'Failed to erase the account' });
+    }
+  });
+
+  // 6. Members and invitations of a project.
+  app.get('/api/projects/:id/members', requireProject('view'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const owner = await sql.first<{ id: string; name: string; email: string }>(
+        'SELECT id, name, email FROM "user" WHERE id = ?',
+        access.ownerId,
+      );
+      const members = await memberships.listMembers(param(req, 'id'));
+      const invites = access.can('manage') ? await memberships.listInvites(param(req, 'id')) : [];
+      return res.json({
+        owner: owner ? { userId: owner.id, name: owner.name, email: owner.email } : null,
+        members,
+        invites: invites.filter((invite) => !invite.acceptedAt && !invite.revokedAt),
+        role: access.role,
+        scopeKind: access.scopeKind,
+      });
+    } catch (error) {
+      return sendError(res, error, 'Failed to fetch members');
+    }
+  });
+
+  // 7. Invite a supervisor or viewer by email.
+  app.post('/api/projects/:id/invites', requireProject('manage'), smallJson, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const email = typeof body.email === 'string' ? body.email : '';
+      const role = body.role === 'viewer' ? 'viewer' : 'supervisor';
+      const scopeKind = body.scopeKind === 'objects' ? 'objects' : 'project';
+      const scope = Array.isArray(body.scope) ? body.scope : undefined;
+
+      const created = await memberships.createInvite({
+        projectId: param(req, 'id'),
+        email,
+        role,
+        scopeKind,
+        ...(scope ? { scope: scope as never } : {}),
+        invitedBy: res.locals.actorId as string,
+      });
+
+      const [project, inviter] = await Promise.all([
+        sql.first<{ title: string }>('SELECT title FROM project WHERE id = ?', param(req, 'id')),
+        sql.first<{ name: string }>('SELECT name FROM "user" WHERE id = ?', res.locals.actorId as string),
+      ]);
+      await sendMail(
+        projectInviteMail(
+          created.invite.email,
+          inviter?.name ?? '',
+          project?.title ?? 'a project',
+          role,
+          created.url,
+        ),
+      );
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.invited',
+        objectKind: 'member',
+        objectId: created.invite.email,
+        summary: `Invited ${created.invite.email} as ${role}`,
+        metadata: { role, scopeKind },
+      });
+
+      return res.status(201).json({ invite: created.invite, url: created.url });
+    } catch (error) {
+      if (error instanceof MembershipError) {
+        return res.status(error.status).json({ error: error.message, code: error.code });
+      }
+      return sendError(res, error, 'Failed to send the invitation');
+    }
+  });
+
+  // 8. Revoke a pending invitation.
+  app.delete('/api/projects/:id/invites/:inviteId', requireProject('manage'), async (req, res) => {
+    try {
+      const removed = await memberships.revokeInvite(param(req, 'id'), param(req, 'inviteId'));
+      if (!removed) return res.status(404).json({ error: 'Invitation not found' });
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.invite-revoked',
+        objectKind: 'invite',
+        objectId: param(req, 'inviteId'),
+        summary: 'Revoked an invitation',
+      });
+      return res.json({ success: true, id: param(req, 'inviteId') });
+    } catch (error) {
+      return sendError(res, error, 'Failed to revoke the invitation');
+    }
+  });
+
+  // 9. Remove a member's access.
+  app.delete('/api/projects/:id/members/:userId', requireProject('manage'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      if (param(req, 'userId') === access.ownerId) {
+        return res.status(400).json({ error: 'The owner cannot be removed.' });
+      }
+      const removed = await memberships.removeMember(param(req, 'id'), param(req, 'userId'));
+      if (!removed) return res.status(404).json({ error: 'Member not found' });
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.removed',
+        objectKind: 'member',
+        objectId: param(req, 'userId'),
+        summary: 'Removed a person from the project',
+      });
+      return res.json({ success: true, userId: param(req, 'userId') });
+    } catch (error) {
+      return sendError(res, error, 'Failed to remove the member');
+    }
+  });
+
+  // 10. Replace a member's object grants (object-scoped sharing).
+  app.put('/api/projects/:id/members/:userId/grants', requireProject('manage'), smallJson, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const grants = Array.isArray(body.grants) ? body.grants : [];
+      await memberships.replaceGrants({
+        projectId: param(req, 'id'),
+        userId: param(req, 'userId'),
+        grants: grants as never,
+        grantedBy: res.locals.actorId as string,
+      });
+      return res.json({ success: true });
+    } catch (error) {
+      return sendError(res, error, 'Failed to update the member grants');
+    }
+  });
+
+  // 10b. Feedback on research objects.
+  function commentTargetFrom(body: Record<string, unknown>): { kind: 'node' | 'document' | 'library-entry'; id: string } | null {
+    const kind = body.objectKind;
+    const id = body.objectId;
+    if ((kind === 'node' || kind === 'document' || kind === 'library-entry') && typeof id === 'string' && id) {
+      return { kind, id };
+    }
+    return null;
+  }
+
+  function sendCommentError(res: express.Response, error: unknown): express.Response {
+    if (error instanceof CommentError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    console.error('Comment request failed', error);
+    return res.status(500).json({ error: 'Comment request failed' });
+  }
+
+  app.get('/api/projects/:pid/comments', requireProject('view'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const actorId = res.locals.actorId as string;
+      const ownerId = access.ownerId;
+      const objectKind = param(req, 'objectKind');
+      const objectId = param(req, 'objectId');
+      let filter: { kind: 'node' | 'document' | 'library-entry'; id: string } | undefined;
+      if ((objectKind === 'node' || objectKind === 'document' || objectKind === 'library-entry') && objectId) {
+        filter = { kind: objectKind, id: objectId };
+      }
+      const all = await comments.list(access.projectId, filter);
+      const visible = all.filter(
+        (comment) =>
+          access.role === 'owner' ||
+          access.scopeKind === 'project' ||
+          comment.authorId === actorId ||
+          access.can('comment', { kind: comment.objectKind, id: comment.objectId }),
+      );
+      const counts = await comments.countOpen(access.projectId);
+      const allowedCounts = counts.filter(
+        (count) =>
+          access.role === 'owner' ||
+          access.scopeKind === 'project' ||
+          access.can('comment', { kind: count.objectKind, id: count.objectId }),
+      );
+      return res.json({
+        comments: visible,
+        counts: allowedCounts,
+        anchors: await anchoredDocumentTitles(documents, ownerId, access.projectId),
+      });
+    } catch (error) {
+      return sendCommentError(res, error);
+    }
+  });
+
+  app.post('/api/projects/:pid/comments', requireProject('view'), smallJson, async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const target = commentTargetFrom(body);
+      if (!target) return res.status(400).json({ error: 'Choose an object to comment on.' });
+      if (!access.can('comment', target)) {
+        return res.status(403).json({ error: 'You can comment only on objects shared with you.' });
+      }
+      const resolved = await resolveCommentTarget(
+        { projects, documents, library },
+        access.ownerId,
+        access.projectId,
+        target,
+        { includeUnaccepted: access.role === 'owner' },
+      );
+      if (!resolved) return res.status(404).json({ error: 'That object is no longer part of the project.' });
+      const comment = await comments.create({
+        projectId: access.projectId,
+        object: target,
+        authorId: res.locals.actorId as string,
+        body: typeof body.body === 'string' ? body.body : '',
+        fingerprint: resolved.fingerprint,
+        snapshot: resolved.snapshot,
+        parentId: typeof body.parentId === 'string' ? body.parentId : null,
+      });
+      await recordAudit(access.projectId, res.locals.actorId as string, access.role === 'owner' ? 'researcher' : 'supervisor', {
+        action: 'comment.created',
+        objectKind: target.kind,
+        objectId: target.id,
+        summary: `Commented on “${resolved.snapshot.title}”`,
+      });
+      return res.status(201).json(comment);
+    } catch (error) {
+      return sendCommentError(res, error);
+    }
+  });
+
+  app.patch('/api/projects/:pid/comments/:commentId', requireProject('view'), smallJson, async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const comment = await comments.get(access.projectId, param(req, 'commentId'));
+      if (!comment) return res.status(404).json({ error: 'Comment not found' });
+      const actorId = res.locals.actorId as string;
+      if (access.role !== 'owner' && comment.authorId !== actorId) {
+        return res.status(403).json({ error: 'Only the author or the project owner can resolve a comment.' });
+      }
+      if (
+        access.role !== 'owner' &&
+        access.scopeKind === 'objects' &&
+        !access.can('comment', { kind: comment.objectKind, id: comment.objectId })
+      ) {
+        return res.status(403).json({ error: 'That object is not shared with you.' });
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const status = body.status === 'resolved' ? true : body.status === 'open' ? false : null;
+      if (status === null) return res.status(400).json({ error: 'status must be open or resolved' });
+      const updated = await comments.setStatus(access.projectId, comment.id, status, actorId);
+      await recordAudit(access.projectId, actorId, access.role === 'owner' ? 'researcher' : 'supervisor', {
+        action: status ? 'comment.resolved' : 'comment.reopened',
+        objectKind: comment.objectKind,
+        objectId: comment.objectId,
+        summary: status ? 'Resolved a comment' : 'Reopened a comment',
+      });
+      return res.json(updated);
+    } catch (error) {
+      return sendCommentError(res, error);
+    }
+  });
+
+  app.delete('/api/projects/:pid/comments/:commentId', requireProject('view'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const comment = await comments.get(access.projectId, param(req, 'commentId'));
+      if (!comment) return res.status(404).json({ error: 'Comment not found' });
+      const actorId = res.locals.actorId as string;
+      if (access.role !== 'owner' && comment.authorId !== actorId) {
+        return res.status(403).json({ error: 'Only the author or the project owner can delete a comment.' });
+      }
+      await comments.remove(access.projectId, comment.id);
+      return res.json({ success: true, id: comment.id });
+    } catch (error) {
+      return sendCommentError(res, error);
+    }
+  });
+
+  app.use('/api/invites', requireUser);
+
+  // 11. Preview an invitation for the signed-in account.
+  app.get('/api/invites/:token', async (req, res) => {
+    try {
+      const user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Not signed in' });
+      const preview = await memberships.previewInvite(param(req, 'token'), user);
+      if (!preview) return res.status(404).json({ error: 'Invitation not found' });
+      return res.json(preview);
+    } catch (error) {
+      return sendError(res, error, 'Failed to read the invitation');
+    }
+  });
+
+  // 12. Accept an invitation as the signed-in account.
+  app.post('/api/invites/:token/accept', async (req, res) => {
+    try {
+      const user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Not signed in' });
+      const result = await memberships.acceptInvite(param(req, 'token'), user);
+      if (!result.ok) {
+        const message =
+          result.reason === 'email-mismatch'
+            ? 'This invitation was sent to a different email address.'
+            : result.reason === 'expired'
+              ? 'This invitation has expired. Ask for a new one.'
+              : result.reason === 'revoked'
+                ? 'This invitation was revoked.'
+                : 'This invitation is no longer valid.';
+        return res.status(400).json({ error: message, code: result.reason });
+      }
+      await recordAudit(result.projectId, user.id, 'supervisor', {
+        action: 'member.joined',
+        objectKind: 'member',
+        objectId: user.id,
+        summary: `Joined the project as ${result.role}`,
+        metadata: { role: result.role },
+      });
+      return res.json({ success: true, projectId: result.projectId, role: result.role });
+    } catch (error) {
+      return sendError(res, error, 'Failed to accept the invitation');
     }
   });
 
@@ -277,25 +889,32 @@ export async function createApp({
     return res.status(500).json({ error: fallback });
   }
 
-  app.get('/api/projects/:pid/documents', async (req, res) => {
+  app.get('/api/projects/:pid/documents', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await documents.list(res.locals.userId, req.params.pid));
+      return res.json(await documents.list(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to fetch documents');
     }
   });
 
-  app.post('/api/projects/:pid/documents', documentJson, async (req, res) => {
+  app.post('/api/projects/:pid/documents', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.status(201).json(await documents.create(res.locals.userId, req.params.pid, req.body));
+      const document = await documents.create(res.locals.userId, param(req, 'pid'), req.body);
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+        action: 'document.created',
+        objectKind: 'document',
+        objectId: document.id,
+        summary: `Started document “${document.title || 'Untitled document'}”`,
+      });
+      return res.status(201).json(document);
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to create document');
     }
   });
 
-  app.get('/api/projects/:pid/documents/:id', async (req, res) => {
+  app.get('/api/projects/:pid/documents/:id', requireProject('view'), async (req, res) => {
     try {
-      const doc = await documents.get(res.locals.userId, req.params.pid, req.params.id);
+      const doc = await documents.get(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!doc) return res.status(404).json({ error: 'Document not found' });
       return res.json(doc);
     } catch (error) {
@@ -303,35 +922,49 @@ export async function createApp({
     }
   });
 
-  app.put('/api/projects/:pid/documents/:id', documentJson, async (req, res) => {
+  app.put('/api/projects/:pid/documents/:id', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.json(await documents.update(res.locals.userId, req.params.pid, req.params.id, req.body));
+      const document = await documents.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body);
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+        action: 'document.edited',
+        objectKind: 'document',
+        objectId: document.id,
+        summary: `Edited document “${document.title || 'Untitled document'}”`,
+        coalesceMs: 10 * 60 * 1000,
+      });
+      return res.json(document);
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to save document');
     }
   });
 
-  app.delete('/api/projects/:pid/documents/:id', async (req, res) => {
+  app.delete('/api/projects/:pid/documents/:id', requireProject('edit'), async (req, res) => {
     try {
-      const removed = await documents.remove(res.locals.userId, req.params.pid, req.params.id);
+      const removed = await documents.remove(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!removed) return res.status(404).json({ error: 'Document not found' });
-      return res.json({ success: true, id: req.params.id });
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+        action: 'document.removed',
+        objectKind: 'document',
+        objectId: param(req, 'id'),
+        summary: 'Deleted a document',
+      });
+      return res.json({ success: true, id: param(req, 'id') });
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to delete document');
     }
   });
 
-  app.get('/api/projects/:pid/backlinks', async (req, res) => {
+  app.get('/api/projects/:pid/backlinks', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await documents.backlinks(res.locals.userId, req.params.pid));
+      return res.json(await documents.backlinks(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to fetch backlinks');
     }
   });
 
-  app.get('/api/projects/:pid/document-regions', async (req, res) => {
+  app.get('/api/projects/:pid/document-regions', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await documents.projectRegions(res.locals.userId, req.params.pid));
+      return res.json(await documents.projectRegions(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to fetch document regions');
     }
@@ -345,63 +978,63 @@ export async function createApp({
     return res.status(500).json({ error: fallback });
   }
 
-  app.get('/api/projects/:pid/formatting-profiles', async (req, res) => {
+  app.get('/api/projects/:pid/formatting-profiles', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await formatting.list(res.locals.userId, req.params.pid));
+      return res.json(await formatting.list(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to fetch formatting profiles');
     }
   });
 
-  app.post('/api/projects/:pid/formatting-profiles', documentJson, async (req, res) => {
+  app.post('/api/projects/:pid/formatting-profiles', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.status(201).json(await formatting.create(res.locals.userId, req.params.pid, req.body));
+      return res.status(201).json(await formatting.create(res.locals.userId, param(req, 'pid'), req.body));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to create formatting profile');
     }
   });
 
-  app.post('/api/projects/:pid/formatting-profiles/upload', pdfBody, async (req, res) => {
+  app.post('/api/projects/:pid/formatting-profiles/upload', requireProject('edit'), pdfBody, async (req, res) => {
     try {
       const bytes = req.body instanceof Uint8Array ? req.body : new Uint8Array(0);
       const name = typeof req.query.name === 'string' && req.query.name.trim() ? req.query.name.trim() : 'guidelines.pdf';
-      return res.status(201).json(await formatting.extractFromPdf(res.locals.userId, req.params.pid, name, bytes));
+      return res.status(201).json(await formatting.extractFromPdf(res.locals.userId, param(req, 'pid'), name, bytes));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to extract guidelines PDF');
     }
   });
 
-  app.put('/api/projects/:pid/formatting-profiles/:id', documentJson, async (req, res) => {
+  app.put('/api/projects/:pid/formatting-profiles/:id', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.json(await formatting.update(res.locals.userId, req.params.pid, req.params.id, req.body));
+      return res.json(await formatting.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to update formatting profile');
     }
   });
 
-  app.delete('/api/projects/:pid/formatting-profiles/:id', async (req, res) => {
+  app.delete('/api/projects/:pid/formatting-profiles/:id', requireProject('edit'), async (req, res) => {
     try {
-      const removed = await formatting.remove(res.locals.userId, req.params.pid, req.params.id);
+      const removed = await formatting.remove(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!removed) return res.status(404).json({ error: 'Formatting profile not found' });
-      return res.json({ success: true, id: req.params.id });
+      return res.json({ success: true, id: param(req, 'id') });
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to delete formatting profile');
     }
   });
 
-  app.post('/api/projects/:pid/assets', imageBody, async (req, res) => {
+  app.post('/api/projects/:pid/assets', requireProject('edit'), imageBody, async (req, res) => {
     try {
       const bytes = req.body instanceof Uint8Array ? req.body : new Uint8Array(0);
       const mime = (req.headers['content-type'] ?? '').split(';')[0]!.trim();
-      return res.status(201).json(await documents.putAsset(res.locals.userId, req.params.pid, mime, bytes));
+      return res.status(201).json(await documents.putAsset(res.locals.userId, param(req, 'pid'), mime, bytes));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to upload image');
     }
   });
 
-  app.get('/api/projects/:pid/assets/:id', async (req, res) => {
+  app.get('/api/projects/:pid/assets/:id', requireProject('view'), async (req, res) => {
     try {
-      const asset = await documents.getAsset(res.locals.userId, req.params.pid, req.params.id);
+      const asset = await documents.getAsset(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!asset) return res.status(404).json({ error: 'Image not found' });
       res.setHeader('Content-Type', asset.mime);
       // Asset ids are never reused, so the bytes behind a URL never change.
@@ -472,7 +1105,12 @@ export async function createApp({
   };
   app.use('/api/library', requireUser, createLibraryRouter(libraryRouterOpts));
   // `/api/projects` is already behind `requireUser` above.
+  app.use(
+    '/api/projects/:pid/inclusions',
+    requireProject((req) => (req.method === 'GET' ? 'view' : 'edit')),
+  );
   app.use('/api/projects/:pid/inclusions', createProjectInclusionsRouter(libraryRouterOpts));
+  app.use('/api/projects/:pid/observations', requireProject('view'));
   app.use('/api/projects/:pid/observations', createProjectObservationsRouter(libraryRouterOpts));
 
   /* ------------------------------------------------------------------------ */

@@ -1,0 +1,260 @@
+/**
+ * Share a project with a supervisor or viewer.
+ *
+ * The dialog only offers whole-project access (object-level grants exist in the
+ * API and are exercised by tests); invitations are email-bound and the pending
+ * list is the owner's record of what has been sent.
+ */
+
+import { useEffect, useState } from 'react';
+
+import { Button } from '../ui/Button';
+import {
+  fetchMembers,
+  inviteByEmail,
+  removeMember,
+  revokeInvite,
+} from '../lib/collaboration-api';
+import type { MemberRole, ProjectMembers } from '../lib/collaboration-api';
+
+export interface ShareDialogProps {
+  readonly projectId: string;
+  readonly onClose: () => void;
+}
+
+const ROLE_LABEL: Record<Exclude<MemberRole, 'owner'>, string> = {
+  supervisor: 'Supervisor',
+  viewer: 'Viewer',
+};
+
+export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Element {
+  const [data, setData] = useState<ProjectMembers | null>(null);
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<Exclude<MemberRole, 'owner'>>('supervisor');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = async (): Promise<void> => {
+    const members = await fetchMembers(projectId);
+    if (!members) {
+      setError('Could not load the people on this project.');
+      return;
+    }
+    setData(members);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMembers(projectId).then((members) => {
+      if (cancelled) return;
+      if (!members) {
+        setError('Could not load the people on this project.');
+        return;
+      }
+      setData(members);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  const handleInvite = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (busy) return;
+    const address = email.trim();
+    if (!address) {
+      setError('Enter the email address to invite.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const result = await inviteByEmail(projectId, address, role);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message ?? 'Could not send the invitation.');
+      return;
+    }
+    setEmail('');
+    setNotice(`Invitation sent to ${address}.`);
+    await load();
+  };
+
+  const handleRevoke = async (id: string): Promise<void> => {
+    setError(null);
+    if (!(await revokeInvite(projectId, id))) {
+      setError('Could not revoke that invitation.');
+      return;
+    }
+    await load();
+  };
+
+  const handleRemove = async (userId: string): Promise<void> => {
+    setError(null);
+    if (!(await removeMember(projectId, userId))) {
+      setError('Could not remove that person.');
+      return;
+    }
+    await load();
+  };
+
+  return (
+    <div
+      className="root-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-title"
+        className="root-modal-panel w-[520px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[4px]"
+        data-testid="share-dialog"
+      >
+        <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4">
+          <div>
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">Access</span>
+            <h2 id="share-title" className="m-0 font-serif text-[22px] font-normal text-ink-strong">
+              Share this project
+            </h2>
+          </div>
+          <Button size="sm" variant="ghost" onClick={onClose} aria-label="Close" data-testid="share-close">
+            Close
+          </Button>
+        </div>
+
+        <div className="px-6 pb-6 flex flex-col gap-6">
+          <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+            A supervisor can read the canvas and documents and leave feedback on research objects. A viewer can read
+            them without commenting. Neither can edit the project or run AI features.
+          </p>
+
+          <form onSubmit={(e) => void handleInvite(e)} className="flex flex-col gap-2">
+            <label className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted" htmlFor="share-email">
+              Invite by email
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="share-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="supervisor@university.edu"
+                className="flex-1 min-w-0 text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-sm focus:border-ink-strong outline-none font-sans"
+                data-testid="share-email"
+              />
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value === 'viewer' ? 'viewer' : 'supervisor')}
+                aria-label="Role"
+                className="h-[38px] rounded-sm border border-rule-2 bg-panel px-2 font-mono text-[11px] text-ink"
+                data-testid="share-role"
+              >
+                <option value="supervisor">Supervisor</option>
+                <option value="viewer">Viewer</option>
+              </select>
+              <Button type="submit" size="sm" variant="primary" disabled={busy} data-testid="share-send">
+                Invite
+              </Button>
+            </div>
+          </form>
+
+          {error && (
+            <p className="m-0 font-serif text-[13px] text-question" role="alert">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p className="m-0 font-serif text-[13px] text-ink-read" role="status" data-testid="share-notice">
+              {notice}
+            </p>
+          )}
+
+          <section className="flex flex-col gap-2" aria-label="People with access">
+            <h3 className="m-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">People with access</h3>
+            {!data ? (
+              <p className="m-0 font-serif text-[13px] text-muted">Loading…</p>
+            ) : (
+              <ul className="m-0 p-0 list-none flex flex-col gap-1">
+                {data.owner && (
+                  <li className="flex items-center justify-between gap-2 py-1.5" data-testid="share-owner">
+                    <span className="min-w-0">
+                      <span className="block font-serif text-[13px] text-ink-strong truncate">
+                        {data.owner.name || data.owner.email}
+                      </span>
+                      <span className="block font-mono text-[10px] text-muted truncate">{data.owner.email}</span>
+                    </span>
+                    <span className="font-mono text-[9.5px] uppercase text-muted">Owner</span>
+                  </li>
+                )}
+                {data.members.map((member) => (
+                  <li
+                    key={member.userId}
+                    className="flex items-center justify-between gap-2 py-1.5"
+                    data-testid={`share-member-${member.userId}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-serif text-[13px] text-ink-strong truncate">
+                        {member.name || member.email}
+                      </span>
+                      <span className="block font-mono text-[10px] text-muted truncate">{member.email}</span>
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono text-[9.5px] uppercase text-muted">{ROLE_LABEL[member.role]}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemove(member.userId)}
+                        className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
+                        data-testid={`share-remove-${member.userId}`}
+                      >
+                        Remove
+                      </button>
+                    </span>
+                  </li>
+                ))}
+                {data.members.length === 0 && !data.owner && (
+                  <li className="font-serif text-[13px] text-muted">Only you, so far.</li>
+                )}
+              </ul>
+            )}
+          </section>
+
+          {data && data.invites.length > 0 && (
+            <section className="flex flex-col gap-2" aria-label="Pending invitations">
+              <h3 className="m-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">Pending invitations</h3>
+              <ul className="m-0 p-0 list-none flex flex-col gap-1">
+                {data.invites.map((invite) => (
+                  <li
+                    key={invite.id}
+                    className="flex items-center justify-between gap-2 py-1.5"
+                    data-testid={`share-invite-${invite.id}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-serif text-[13px] text-ink-strong truncate">{invite.email}</span>
+                      <span className="block font-mono text-[10px] text-muted">
+                        {ROLE_LABEL[invite.role]} · expires {new Date(invite.expiresAt).toLocaleDateString()}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleRevoke(invite.id)}
+                      className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer shrink-0"
+                      data-testid={`share-revoke-${invite.id}`}
+                    >
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

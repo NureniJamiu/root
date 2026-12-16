@@ -43,6 +43,10 @@ export interface AppHeaderProps {
   readonly discoverSlot?: ReactNode;
   /** The Stage 5 Methodology workspace & diagnostic toggle. */
   readonly methodologySlot?: ReactNode;
+  /** Shared project: the title is fixed and there is no Add Idea button. */
+  readonly readOnly?: boolean;
+  /** Owner-only sharing control, shown beside Add Idea. */
+  readonly shareSlot?: ReactNode;
 }
 
 export type ViewMode = 'canvas' | 'split' | 'write' | 'library';
@@ -91,6 +95,8 @@ export function AppHeader({
   readinessSlot,
   discoverSlot,
   methodologySlot,
+  shareSlot,
+  readOnly = false,
 }: AppHeaderProps): JSX.Element {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(title);
@@ -179,23 +185,27 @@ export function AppHeader({
           ) : (
             <button
               type="button"
-              onClick={() => setIsEditingTitle(true)}
-              className="group flex items-center gap-1.5 min-w-0 cursor-text py-1 px-1.5 rounded-[2px] hover:bg-sunken transition-colors"
-              title="Rename project"
+              onClick={() => !readOnly && setIsEditingTitle(true)}
+              className={`group flex items-center gap-1.5 min-w-0 py-1 px-1.5 rounded-[2px] transition-colors ${
+                readOnly ? 'cursor-default' : 'cursor-text hover:bg-sunken'
+              }`}
+              title={readOnly ? undefined : 'Rename project'}
             >
               <span className="font-serif text-[17px] font-medium text-ink-strong tracking-tight truncate">
                 {title || 'Untitled Project'}
               </span>
-              <svg
-                className="w-3 h-3 shrink-0 text-muted opacity-0 group-hover:opacity-100 transition-opacity"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                <path d="m15 5 4 4" />
-              </svg>
+              {!readOnly && (
+                <svg
+                  className="w-3 h-3 shrink-0 text-muted opacity-0 group-hover:opacity-100 transition-opacity"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                  <path d="m15 5 4 4" />
+                </svg>
+              )}
             </button>
           )}
           <span className="ml-2 font-mono text-[10px] text-muted tracking-wide whitespace-nowrap shrink-0">
@@ -214,7 +224,7 @@ export function AppHeader({
             aria-label="View"
             data-testid="view-mode"
           >
-            {VIEW_MODES.map(({ mode, label, hint }) => (
+            {(readOnly ? VIEW_MODES.filter((item) => item.mode !== 'library') : VIEW_MODES).map(({ mode, label, hint }) => (
               <button
                 key={mode}
                 type="button"
@@ -335,23 +345,27 @@ export function AppHeader({
           )}
         </div>
 
-        <Button
-          size="sm"
-          variant="primary"
-          onClick={onAddNode}
-          disabled={addNodeDisabled}
-          title={addNodeHint}
-          className="h-9 px-4 text-[9.5px] uppercase"
-          icon={
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          }
-          data-testid="btn-add-idea"
-        >
-          Add Idea
-        </Button>
+        {shareSlot}
+
+        {!readOnly && (
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onAddNode}
+            disabled={addNodeDisabled}
+            title={addNodeHint}
+            className="h-9 px-4 text-[9.5px] uppercase"
+            icon={
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            }
+            data-testid="btn-add-idea"
+          >
+            Add Idea
+          </Button>
+        )}
 
         {onToggleInspector && (
           <>

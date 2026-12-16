@@ -56,6 +56,8 @@ export interface DocumentEditorProps {
   readonly onChangeStructure?: (structure: DocumentStructure) => void;
   readonly onReplaceDocument?: (content: JSONContent, structure: DocumentStructure) => void;
   readonly showOutline: boolean;
+  /** Viewing a shared project: show the text, but no toolbar, drops or edits. */
+  readonly readOnly?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -637,6 +639,7 @@ export default function DocumentEditor({
   onChangeStructure,
   onReplaceDocument,
   showOutline,
+  readOnly = false,
 }: DocumentEditorProps): JSX.Element {
   const services = useDocumentEditorServices();
   const servicesRef = useRef(services);
@@ -668,6 +671,7 @@ export default function DocumentEditor({
     {
       extensions,
       content: initialContent,
+      editable: !readOnly,
       editorProps: {
         attributes: {
           class: 'doc-prose',
@@ -677,6 +681,7 @@ export default function DocumentEditor({
         },
         handleDOMEvents: {
           dragover: (_view, event) => {
+            if (readOnly) return false;
             if (event.dataTransfer?.types.includes(IDEA_DRAG_MIME)) {
               event.preventDefault();
               event.dataTransfer.dropEffect = 'copy';
@@ -685,6 +690,7 @@ export default function DocumentEditor({
           },
         },
         handleDrop: (view, event) => {
+          if (readOnly) return false;
           const id = event.dataTransfer?.getData(IDEA_DRAG_MIME);
           if (!id) return false;
           const idea = useCanvasStore.getState().canvas.nodes.find((n) => n.id === id);
@@ -708,8 +714,12 @@ export default function DocumentEditor({
       },
       onUpdate: ({ editor: e }) => onChangeRef.current(e.getJSON()),
     },
-    [documentId],
+    [documentId, readOnly],
   );
+
+  useEffect(() => {
+    editor?.setEditable(!readOnly);
+  }, [editor, readOnly]);
 
   useEffect(() => {
     if (!editor) return undefined;
@@ -816,16 +826,18 @@ export default function DocumentEditor({
 
   return (
     <div className={`doc-editor ${showOutline ? 'has-outline' : ''}`}>
-      <Toolbar editor={editor} onPickImage={pickImage} />
-      <SectionSyncPanel
-        report={syncReport}
-        regions={structure.regions}
-        sectionLabelsByHeadingId={sectionLabelsByHeadingId}
-        onJumpToHeading={handleJumpToHeading}
-        onAcknowledgeRegion={handleAcknowledgeRegion}
-        onPreviewRegenerate={handlePreviewRegenerate}
-        onFocusCanvasNode={services.focusIdea}
-      />
+      {!readOnly && <Toolbar editor={editor} onPickImage={pickImage} />}
+      {!readOnly && (
+        <SectionSyncPanel
+          report={syncReport}
+          regions={structure.regions}
+          sectionLabelsByHeadingId={sectionLabelsByHeadingId}
+          onJumpToHeading={handleJumpToHeading}
+          onAcknowledgeRegion={handleAcknowledgeRegion}
+          onPreviewRegenerate={handlePreviewRegenerate}
+          onFocusCanvasNode={services.focusIdea}
+        />
+      )}
       <div className="doc-editor-body">
         {showOutline && (
           <Outline
@@ -846,7 +858,7 @@ export default function DocumentEditor({
           onCancel={() => setDiffPreview(null)}
         />
       )}
-      {rewrite && (
+      {!readOnly && rewrite && (
         <AiRewritePanel
           key={`${rewrite.job.from}:${rewrite.job.to}:${rewrite.job.action}:${rewrite.job.original.length}`}
           editor={editor}
@@ -856,7 +868,7 @@ export default function DocumentEditor({
           onClose={() => setRewrite(null)}
         />
       )}
-      <SelectionBubble editor={editor} onRewrite={setRewrite} />
+      {!readOnly && <SelectionBubble editor={editor} onRewrite={setRewrite} />}
       <input
         ref={fileInputRef}
         type="file"

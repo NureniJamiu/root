@@ -44,6 +44,14 @@ const ISSUE_TEXT: Record<RuleId, readonly [string, (n: number) => string]> = {
   ],
   'hypothesis-without-variable': ['A hypothesis names no variables.', (n) => `${n} hypotheses name no variables.`],
   'relation-invalid': ["A card has a connector that doesn't fit.", (n) => `${n} cards have connectors that don't fit.`],
+  'source-missing-metadata': [
+    'An accepted source is missing citation details.',
+    (n) => `${n} accepted sources are missing citation details.`,
+  ],
+  'source-duplicate': [
+    'Two accepted sources look like the same work.',
+    (n) => `${n} accepted sources look like duplicates.`,
+  ],
   'evidence-edge-unanchored': [
     'An evidence connector has no passage anchor.',
     (n) => `${n} evidence connectors have no passage anchor.`,

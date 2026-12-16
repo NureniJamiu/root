@@ -74,6 +74,8 @@ export const RULE_IDS = [
   'objective-off-problem',
   'relation-invalid',
   // New in M1 (evidence library).
+  'source-missing-metadata',
+  'source-duplicate',
   'evidence-edge-unanchored',
   'source-unresolved',
   'anchor-unresolved',
@@ -119,6 +121,8 @@ export const RULE_META: Readonly<Record<RuleId, RuleMeta>> = {
   'hypothesis-without-variable': { stage: 'problem', severity: 'error', category: 'framing' },
   'objective-off-problem': { stage: 'problem', severity: 'error', category: 'framing' },
   'relation-invalid': { stage: 'problem', severity: 'error', category: 'framing' },
+  'source-missing-metadata': { stage: 'literature', severity: 'needs-human-judgment', category: 'evidence' },
+  'source-duplicate': { stage: 'literature', severity: 'needs-human-judgment', category: 'evidence' },
   'evidence-edge-unanchored': { stage: 'literature', severity: 'error', category: 'evidence' },
   'source-unresolved': { stage: 'literature', severity: 'error', category: 'evidence' },
   'anchor-unresolved': { stage: 'literature', severity: 'error', category: 'evidence' },

@@ -77,6 +77,7 @@ const server = vi.hoisted(() => ({
 
 const api = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
+  fetchTrashedProjects: vi.fn(),
   fetchProject: vi.fn(),
   createProjectApi: vi.fn(),
   updateProjectApi: vi.fn(),
@@ -140,6 +141,7 @@ describe('App shell — integration', () => {
     server.deleteResult = true;
 
     api.fetchProjects.mockReset().mockImplementation(async () => server.list);
+    api.fetchTrashedProjects.mockReset().mockResolvedValue([]);
     api.fetchProject.mockReset().mockImplementation(async (id: string) => {
       await server.fetchGate.get(id);
       const canvas = server.canvases.get(id);

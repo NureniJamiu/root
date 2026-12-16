@@ -11,6 +11,9 @@ export function LoginPage(): JSX.Element {
   const [password, setPassword] = useState('');
 
   const [error, setError] = useState<string | null>(null);
+  // `/invite?token=…` passes the invitation path so signing in resumes it.
+  const next = new URLSearchParams(window.location.search).get('next');
+  const destination = next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Blocks a second submit (a double click or Enter) before the button re-renders as disabled.
   const submitting = useRef(false);
@@ -23,8 +26,8 @@ export function LoginPage(): JSX.Element {
     setError(null);
     try {
       await signIn(email, password);
-      // Stays busy until the dashboard loads.
-      window.location.href = '/dashboard';
+      // Stays busy until the destination loads.
+      window.location.href = destination;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign in failed');
       submitting.current = false;

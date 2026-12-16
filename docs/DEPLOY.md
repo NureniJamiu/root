@@ -57,11 +57,12 @@ Plain settings are under `vars` in `wrangler.jsonc`; secrets are set with
 | `AI_KEY_SECRET` | secret | Encrypts saved API keys. Set once, keep forever. |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | secret | Turns AI on (Gemini free tier). Google may use free-tier prompts to improve its products. |
 | `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`, `OPENALEX_API_KEY` | secret | Optional. |
-| `RESEND_API_KEY` | secret | Optional. Without it, reset emails are only written to the Worker's log. |
+| `RESEND_API_KEY` | secret | Optional. Sends password resets and project invitations. Without it, those links are only written to the Worker's log. |
 | `BETTER_AUTH_URL`, `VITE_APP_URL` | vars | Only with your own domain: set both to it. Without them the app uses the URL it is reached on. |
 | `EMAIL_FROM` | vars | `onboarding@resend.dev` only delivers to your own address; verify a domain in Resend and use an address on it. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO` | secret | Payments for Pro; see [Payments](#payments-stripe). Billing stays hidden without them. |
 | `AI_DEFAULT_PLAN` | vars | Plan for people who have never paid. Keep `free`; `pro` gives everyone Pro. |
+| `PROJECT_RETENTION_DAYS` | vars | Days a deleted project stays restorable. Defaults to 30. The cron trigger runs the purge sweep every minute. |
 | `NODE_ENV` | vars | Keep `production`. |
 
 ## After the first deploy
@@ -72,10 +73,10 @@ Plain settings are under `vars` in `wrangler.jsonc`; secrets are set with
   Add → Custom domain. Then add `BETTER_AUTH_URL` and `VITE_APP_URL` (both
   `https://your-domain`) under `vars` in `wrangler.jsonc` and deploy again.
 - **Deploy on every push:** see below.
-- **Change a table:** edit `src/lib/schema.ts` and add a new
-  `migrations/0002_<name>.sql` with the same change. Never edit
-  `0001_init.sql` once it is deployed. `src/lib/__tests__/schema.test.ts`
-  fails until the two agree.
+- **Change a table:** edit `src/lib/schema.ts` and add the next numbered
+  `migrations/NNNN_<name>.sql` with the same change. Never edit a migration
+  that is already deployed. `src/lib/__tests__/schema.test.ts` fails until the
+  two agree.
 - **Backups:** D1 keeps 7 days of history on the free plan (30 on Paid); restore with
   `npx wrangler d1 time-travel restore root-db --timestamp=<time>`.
 

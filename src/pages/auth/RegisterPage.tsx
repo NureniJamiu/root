@@ -13,6 +13,9 @@ export function RegisterPage(): JSX.Element {
   const [password, setPassword] = useState('');
 
   const [error, setError] = useState<string | null>(null);
+  // `/invite?token=…` passes the invitation path so a new account resumes it.
+  const next = new URLSearchParams(window.location.search).get('next');
+  const destination = next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Blocks a second submit (a double click or Enter) before the button re-renders as disabled.
   const submitting = useRef(false);
@@ -31,7 +34,7 @@ export function RegisterPage(): JSX.Element {
       });
       if (signUpError) throw new Error(signUpError.message ?? 'Registration failed');
       await signIn(email, password);
-      navigate('/dashboard');
+      window.location.href = destination;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed');
       submitting.current = false;
