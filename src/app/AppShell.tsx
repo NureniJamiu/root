@@ -88,6 +88,7 @@ import { billingActions, takeBillingReturn } from '../billing';
 import { SourceReader } from '../layout/SourceReader';
 import type { PaperTextTarget } from '../layout/SourceReader';
 import { DiscoverPapersControl, LibraryView, useLibraryStore } from '../library';
+import { useCommentsStore } from '../comments';
 import type { LibraryEntryDetail } from '../library/api';
 import type { EvidenceItem } from '../lib/evidence-record';
 import {
@@ -297,6 +298,12 @@ export function AppShell(): JSX.Element {
 
   const isOwner = activeRole === 'owner';
   const [isShareOpen, setIsShareOpen] = useState(false);
+
+  useEffect(() => {
+    const projectId = activeProjectId || null;
+    useCommentsStore.getState().setActive(projectId);
+    if (projectId) void useCommentsStore.getState().load(projectId);
+  }, [activeProjectId]);
 
   const docs = useDocuments(activeProjectId);
   const { open: openDocument, create: createDocument, active: activeDocument } = docs;
@@ -1328,24 +1335,30 @@ export function AppShell(): JSX.Element {
               aria-hidden={!isInspectorOpen || !showCanvas}
             >
               <NodeInspectorRail
-                onOpenEditor={(id) => canvasActions.openEditor(id)}
+                onOpenEditor={isOwner ? (id) => canvasActions.openEditor(id) : undefined}
                 onAddChild={(id) => toolbarCallbacks.onAddChild(id)}
                 dragInfo={dragInfo}
                 saveStatus={saveStatus}
                 onOpenDocumentAt={handleOpenDocumentAt}
-                onInsertInDocument={showDocs && activeDocument ? handleInsertInDocument : undefined}
-                onDraftFromBranch={isReady ? handleDraftFromBranch : undefined}
-                onDraftWithAi={isReady && aiEnabled ? (id) => void handleDraftWithAi(id) : undefined}
+                onInsertInDocument={isOwner && showDocs && activeDocument ? handleInsertInDocument : undefined}
+                onDraftFromBranch={isOwner && isReady ? handleDraftFromBranch : undefined}
+                onDraftWithAi={isOwner && isReady && aiEnabled ? (id) => void handleDraftWithAi(id) : undefined}
                 isDraftingWithAi={draftingWithAi}
-                onResearchWithAi={isReady && researchAvailable ? (id) => void aiActions.researchQuestion(id) : undefined}
+                onResearchWithAi={
+                  isOwner && isReady && researchAvailable ? (id) => void aiActions.researchQuestion(id) : undefined
+                }
                 isResearching={researching}
-                onDescribeImages={isReady && aiEnabled ? (id, all) => void handleDescribeImages(id, all) : undefined}
+                onDescribeImages={isOwner && isReady && aiEnabled ? (id, all) => void handleDescribeImages(id, all) : undefined}
                 isDescribingImages={describingImages}
-                onReadSource={isReady ? (url) => openReader(url) : undefined}
-                onPlaceEvidenceItem={isReady ? handlePlaceEvidenceItem : undefined}
-                onRequestPassagePrompt={isReady ? handleRequestPassagePrompt : undefined}
+                onReadSource={isOwner && isReady ? (url) => openReader(url) : undefined}
+                onPlaceEvidenceItem={isOwner && isReady ? handlePlaceEvidenceItem : undefined}
+                onRequestPassagePrompt={isOwner && isReady ? handleRequestPassagePrompt : undefined}
                 onOpenPassageAnchor={isReady ? handleOpenPassageAnchor : undefined}
-                onCompareWithLiterature={isReady ? (id) => openInterpretation(id) : undefined}
+                onCompareWithLiterature={isOwner && isReady ? (id) => openInterpretation(id) : undefined}
+                readOnly={!isOwner}
+                projectId={activeProjectId}
+                canComment={isOwner || activeRole === 'supervisor'}
+                isOwner={isOwner}
               />
             </div>
 

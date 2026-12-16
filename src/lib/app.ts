@@ -20,6 +20,8 @@ import type { Access, Capability } from './access';
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
+import { createCommentStore, CommentError } from './comment-store';
+import { anchoredDocumentTitles, resolveCommentTarget } from './comment-targets';
 import { createDocumentStore, DocumentError } from './document-store';
 import type { DocumentStore } from './document-store';
 import { createFormattingStore, FormattingError } from './formatting-store';
@@ -192,6 +194,7 @@ export async function createApp({
     removalStatements: (userId, id) => library.inclusionRemovalStatements(userId, id),
   });
   const documents = createDocumentStore(sql, blobs);
+  const comments = createCommentStore(sql);
   const searchIndex = createSearchIndex(sql);
   const memberships = createMembershipStore(sql, {
     ...(env.VITE_APP_URL ? { appUrl: env.VITE_APP_URL } : {}),
@@ -318,6 +321,7 @@ export async function createApp({
       await sql.batch([
         ...documents.removeProjectStatements(id),
         ...searchIndex.removeProjectStatements(id),
+        ...comments.removeProjectStatements(id),
         ...memberships.removeProjectStatements(id),
         ...projects.removeStatements(userId, id),
       ]);
@@ -431,6 +435,134 @@ export async function createApp({
       return res.json({ success: true });
     } catch (error) {
       return sendError(res, error, 'Failed to update the member grants');
+    }
+  });
+
+  // 10b. Feedback on research objects.
+  function commentTargetFrom(body: Record<string, unknown>): { kind: 'node' | 'document' | 'library-entry'; id: string } | null {
+    const kind = body.objectKind;
+    const id = body.objectId;
+    if ((kind === 'node' || kind === 'document' || kind === 'library-entry') && typeof id === 'string' && id) {
+      return { kind, id };
+    }
+    return null;
+  }
+
+  function sendCommentError(res: express.Response, error: unknown): express.Response {
+    if (error instanceof CommentError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    console.error('Comment request failed', error);
+    return res.status(500).json({ error: 'Comment request failed' });
+  }
+
+  app.get('/api/projects/:pid/comments', requireProject('view'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const actorId = res.locals.actorId as string;
+      const ownerId = access.ownerId;
+      const objectKind = param(req, 'objectKind');
+      const objectId = param(req, 'objectId');
+      let filter: { kind: 'node' | 'document' | 'library-entry'; id: string } | undefined;
+      if ((objectKind === 'node' || objectKind === 'document' || objectKind === 'library-entry') && objectId) {
+        filter = { kind: objectKind, id: objectId };
+      }
+      const all = await comments.list(access.projectId, filter);
+      const visible = all.filter(
+        (comment) =>
+          access.role === 'owner' ||
+          access.scopeKind === 'project' ||
+          comment.authorId === actorId ||
+          access.can('comment', { kind: comment.objectKind, id: comment.objectId }),
+      );
+      const counts = await comments.countOpen(access.projectId);
+      const allowedCounts = counts.filter(
+        (count) =>
+          access.role === 'owner' ||
+          access.scopeKind === 'project' ||
+          access.can('comment', { kind: count.objectKind, id: count.objectId }),
+      );
+      return res.json({
+        comments: visible,
+        counts: allowedCounts,
+        anchors: await anchoredDocumentTitles(documents, ownerId, access.projectId),
+      });
+    } catch (error) {
+      return sendCommentError(res, error);
+    }
+  });
+
+  app.post('/api/projects/:pid/comments', requireProject('view'), smallJson, async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const target = commentTargetFrom(body);
+      if (!target) return res.status(400).json({ error: 'Choose an object to comment on.' });
+      if (!access.can('comment', target)) {
+        return res.status(403).json({ error: 'You can comment only on objects shared with you.' });
+      }
+      const resolved = await resolveCommentTarget(
+        { projects, documents, library },
+        access.ownerId,
+        access.projectId,
+        target,
+        { includeUnaccepted: access.role === 'owner' },
+      );
+      if (!resolved) return res.status(404).json({ error: 'That object is no longer part of the project.' });
+      const comment = await comments.create({
+        projectId: access.projectId,
+        object: target,
+        authorId: res.locals.actorId as string,
+        body: typeof body.body === 'string' ? body.body : '',
+        fingerprint: resolved.fingerprint,
+        snapshot: resolved.snapshot,
+        parentId: typeof body.parentId === 'string' ? body.parentId : null,
+      });
+      return res.status(201).json(comment);
+    } catch (error) {
+      return sendCommentError(res, error);
+    }
+  });
+
+  app.patch('/api/projects/:pid/comments/:commentId', requireProject('view'), smallJson, async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const comment = await comments.get(access.projectId, param(req, 'commentId'));
+      if (!comment) return res.status(404).json({ error: 'Comment not found' });
+      const actorId = res.locals.actorId as string;
+      if (access.role !== 'owner' && comment.authorId !== actorId) {
+        return res.status(403).json({ error: 'Only the author or the project owner can resolve a comment.' });
+      }
+      if (
+        access.role !== 'owner' &&
+        access.scopeKind === 'objects' &&
+        !access.can('comment', { kind: comment.objectKind, id: comment.objectId })
+      ) {
+        return res.status(403).json({ error: 'That object is not shared with you.' });
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const status = body.status === 'resolved' ? true : body.status === 'open' ? false : null;
+      if (status === null) return res.status(400).json({ error: 'status must be open or resolved' });
+      const updated = await comments.setStatus(access.projectId, comment.id, status, actorId);
+      return res.json(updated);
+    } catch (error) {
+      return sendCommentError(res, error);
+    }
+  });
+
+  app.delete('/api/projects/:pid/comments/:commentId', requireProject('view'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const comment = await comments.get(access.projectId, param(req, 'commentId'));
+      if (!comment) return res.status(404).json({ error: 'Comment not found' });
+      const actorId = res.locals.actorId as string;
+      if (access.role !== 'owner' && comment.authorId !== actorId) {
+        return res.status(403).json({ error: 'Only the author or the project owner can delete a comment.' });
+      }
+      await comments.remove(access.projectId, comment.id);
+      return res.json({ success: true, id: comment.id });
+    } catch (error) {
+      return sendCommentError(res, error);
     }
   });
 

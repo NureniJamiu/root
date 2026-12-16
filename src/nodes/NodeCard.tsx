@@ -40,6 +40,7 @@ import {
 import type { Node, Side, UUID } from '../data';
 import { qualityLabel, relevanceLabel, useLibraryStore } from '../library';
 
+import { NodeCommentBadge } from '../comments/FeedbackPanel';
 import { CollapseBadge } from './CollapseBadge';
 import { HoverToolbar } from './HoverToolbar';
 import { MarkdownText } from './MarkdownText';
@@ -200,6 +201,7 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
               </span>
             )}
             <DocCountBadge nodeId={node.id} />
+            <NodeCommentBadge nodeId={node.id} />
           </span>
           {node.collapsed || showsHiddenBadge ? (
             <CollapseBadge nodeId={node.id} />
