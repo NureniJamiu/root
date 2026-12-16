@@ -2,6 +2,9 @@
 
 A visual canvas for research. Connect topics, findings, questions and conclusions on a canvas, then write up the work in a document beside it that cites those ideas.
 
+<img width="1919" height="960" alt="image" src="https://github.com/user-attachments/assets/859f1a74-e22c-4964-af36-67367de71506" />
+
+
 - **Canvas**: cards with formatted notes and images, connectors, collapse and reveal, undo.
 - **Documents**: a TipTap editor next to the canvas. Type `@` to cite an idea, `/` for blocks, drag a card in to embed it, select text and choose *Make idea* to send it to the canvas, or draft a whole document from a branch. Cards show which documents cite them.
 - **AI (optional)**: map a topic into a starting tree of ideas, suggest ideas connected to one idea, draft a document from a branch with citations, and rewrite selected text. Suggestions appear as dashed cards you accept or discard. Runs on Google Gemini by default (free tier), or Claude, OpenRouter or a local Ollama; people can add their own keys.
