@@ -7,7 +7,7 @@
  * JavaScript runtimes too.
  */
 
-import { generateText, Output, streamText } from 'ai';
+import { generateText as sdkGenerateText, Output, streamText as sdkStreamText } from 'ai';
 import type { LanguageModel } from 'ai';
 
 import { IMAGE_CAPTION_MAX, IMAGE_TEXT_MAX, NODE_BODY_MAX, NODE_TITLE_MAX } from '../../data/limits';
@@ -25,6 +25,7 @@ import type { RegistryRecord, ScholarlyRegistry } from '../scholarly-registry';
 import { resolveRefs } from './citations';
 import { CHAPTER_SLOT_META } from './chapter-context';
 import type { AssembledChapterContext } from './chapter-context';
+import { withLimitations } from './limitations';
 import { describeBranch, describeExpandContext, describeOverview, describeSelection } from './context';
 import {
   DISCOVER_REASON_MAX,
@@ -294,6 +295,25 @@ export async function pingModel(model: LanguageModel, signal?: AbortSignal): Pro
   });
   return result.text.trim();
 }
+
+/**
+ * Every generative call goes through these two wrappers, which append the
+ * shared limitations policy to the system prompt. Keeping it here means a new
+ * feature cannot forget it, and tests can read it off any captured prompt.
+ */
+const generateText = ((...args: Parameters<typeof sdkGenerateText>) => {
+  const [options, ...rest] = args;
+  const withPolicy =
+    typeof options.system === 'string' ? { ...options, system: withLimitations(options.system) } : options;
+  return sdkGenerateText(withPolicy, ...rest);
+}) as typeof sdkGenerateText;
+
+const streamText = ((...args: Parameters<typeof sdkStreamText>) => {
+  const [options, ...rest] = args;
+  const withPolicy =
+    typeof options.system === 'string' ? { ...options, system: withLimitations(options.system) } : options;
+  return sdkStreamText(withPolicy, ...rest);
+}) as typeof sdkStreamText;
 
 /* -------------------------------------------------------------------------- */
 /* Topic to map                                                               */

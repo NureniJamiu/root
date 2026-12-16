@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { describeBranch, describeExpandContext } from '../context';
 import type { PromptCanvas } from '../contracts';
 import { cleanSuggestions, draftDocument, streamRewrite, suggestExpansion, suggestMap } from '../features';
+import { LIMITATIONS_POLICY, withLimitations } from '../limitations';
 import { jsonModel, streamModel } from './mock';
 
 const A = '00000000-0000-4000-8000-00000000000a';
@@ -67,6 +68,26 @@ describe('prompt context', () => {
     const branch = describeBranch(canvas, A)!;
     expect(branch.ids).toEqual([A, B, C]);
     expect(branch.text).toContain(`  - id=${B} [finding] REM consolidates skills`);
+  });
+});
+
+describe('limitations policy', () => {
+  it('appends the shared policy once', () => {
+    expect(withLimitations('Be careful.')).toContain(LIMITATIONS_POLICY);
+    expect(withLimitations(withLimitations('Be careful.'))).toBe(withLimitations('Be careful.'));
+  });
+
+  it('reaches generated prompts and streamed rewrites', async () => {
+    const model = jsonModel({ ideas: [idea('i1', null)] });
+    await suggestMap(model, { topic: 'Sleep' });
+    expect(JSON.stringify(model.doGenerateCalls[0]!.prompt)).toContain('Limitations, honestly');
+
+    const rewrite = streamModel(['Shorter.']);
+    const result = streamRewrite(rewrite, { action: 'shorten', text: 'Long text here.' });
+    for await (const _chunk of result.textStream) {
+      // Drain the stream so the call is made.
+    }
+    expect(JSON.stringify(rewrite.doStreamCalls[0]!.prompt)).toContain('Limitations, honestly');
   });
 });
 

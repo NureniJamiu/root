@@ -102,6 +102,7 @@ import { Button } from '../ui/Button';
 import { DocumentPane } from './DocumentPane';
 import { ShareDialog } from './ShareDialog';
 import { HistoryDrawer } from '../history';
+import { IntegrityDrawer } from '../integrity';
 import { ExportDialog } from './ExportDialog';
 import { ToastSurface, showNotice } from './Toasts';
 import { useDocuments } from './useDocuments';
@@ -305,6 +306,7 @@ export function AppShell(): JSX.Element {
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isIntegrityOpen, setIsIntegrityOpen] = useState(false);
 
   useEffect(() => {
     const projectId = activeProjectId || null;
@@ -1084,7 +1086,18 @@ export function AppShell(): JSX.Element {
             onViewModeChange={setViewMode}
             readOnly={!isOwner}
             shareSlot={
-              isOwner ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setIsIntegrityOpen(true)}
+                  className="text-[11px] px-2"
+                  title="See where the work came from and what checks found"
+                  data-testid="btn-integrity"
+                >
+                  Integrity
+                </Button>
+                {isOwner && (
                 <>
                   <Button
                     size="sm"
@@ -1125,7 +1138,8 @@ export function AppShell(): JSX.Element {
                     Share
                   </Button>
                 </>
-              ) : undefined
+                )}
+              </>
             }
             readerSlot={
               isOwner ? (
@@ -1534,6 +1548,12 @@ export function AppShell(): JSX.Element {
         {isHistoryOpen && (
           <HistoryDrawer projectId={activeProjectId} onClose={() => setIsHistoryOpen(false)} />
         )}
+        <IntegrityDrawer
+          projectId={activeProjectId}
+          open={isIntegrityOpen}
+          onClose={() => setIsIntegrityOpen(false)}
+          onFocusNode={(id) => focusIdea(id)}
+        />
         {isExportOpen && (
           <ExportDialog
             projectId={activeProjectId}
