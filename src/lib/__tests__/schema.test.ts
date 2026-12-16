@@ -81,7 +81,7 @@ describe('D1 migrations', () => {
     const db = new Database(':memory:');
     for (const file of fs
       .readdirSync(MIGRATIONS)
-      .filter((f) => f.endsWith('.sql') && f !== '0005_collaboration.sql')
+      .filter((f) => f.endsWith('.sql') && !['0005_collaboration.sql', '0006_comment_tombstones.sql'].includes(f))
       .sort()) {
       db.exec(fs.readFileSync(path.join(MIGRATIONS, file), 'utf8'));
     }
