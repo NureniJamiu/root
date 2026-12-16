@@ -120,7 +120,7 @@ describe('comment store', () => {
     expect(reopened!.resolvedAt).toBeNull();
   });
 
-  it('deletes a comment with its replies and the whole project', async () => {
+  it('tombstones a comment, keeps its replies, and removes the whole project', async () => {
     const comments = store(sql);
     const parent = await create(sql);
     await comments.create({
@@ -132,12 +132,49 @@ describe('comment store', () => {
       snapshot: SNAPSHOT,
       parentId: parent.id,
     });
-    expect(await comments.remove(PROJECT, parent.id)).toBe(true);
-    expect(await comments.list(PROJECT)).toEqual([]);
 
-    await create(sql);
+    const tombstone = await comments.remove(PROJECT, parent.id, AUTHOR);
+    expect(tombstone!.deletedAt).not.toBeNull();
+    expect(tombstone!.deletedBy).toBe(AUTHOR);
+    expect(tombstone!.body).toBe('');
+
+    const list = await comments.list(PROJECT);
+    expect(list).toHaveLength(2);
+    expect(list.find((comment) => comment.id === parent.id)!.body).toBe('');
+    expect(list.find((comment) => comment.parentId === parent.id)!.body).toBe('Reply');
+    expect(await comments.countOpen(PROJECT)).toEqual([]);
+
+    // A deleted comment takes no new replies.
+    await expect(
+      comments.create({
+        projectId: PROJECT,
+        object: { kind: 'node', id: NODE },
+        authorId: AUTHOR,
+        body: 'Still there?',
+        fingerprint: 'fp-1',
+        snapshot: SNAPSHOT,
+        parentId: parent.id,
+      }),
+    ).rejects.toBeInstanceOf(CommentError);
+
     await sql.batch(comments.removeProjectStatements(PROJECT));
     expect(await comments.list(PROJECT)).toEqual([]);
+  });
+
+  it('records who deleted a tombstone', async () => {
+    const comments = store(sql);
+    const parent = await create(sql);
+    await sql.run(
+      'INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 0, ?, ?)',
+      AUTHOR,
+      'Owner Name',
+      'owner@example.com',
+      '2026-01-01T00:00:00.000Z',
+      '2026-01-01T00:00:00.000Z',
+    );
+
+    const tombstone = await comments.remove(PROJECT, parent.id, AUTHOR);
+    expect(tombstone!.deletedByName).toBe('Owner Name');
   });
 
   it('rejects blank and oversized bodies', async () => {

@@ -784,7 +784,7 @@ export async function createApp({
     try {
       const access = accessOf(res)!;
       const comment = await comments.get(access.projectId, param(req, 'commentId'));
-      if (!comment) return res.status(404).json({ error: 'Comment not found' });
+      if (!comment || comment.deletedAt !== null) return res.status(404).json({ error: 'Comment not found' });
       const actorId = res.locals.actorId as string;
       if (access.role !== 'owner' && comment.authorId !== actorId) {
         return res.status(403).json({ error: 'Only the author or the project owner can resolve a comment.' });
@@ -821,8 +821,26 @@ export async function createApp({
       if (access.role !== 'owner' && comment.authorId !== actorId) {
         return res.status(403).json({ error: 'Only the author or the project owner can delete a comment.' });
       }
-      await comments.remove(access.projectId, comment.id);
-      return res.json({ success: true, id: comment.id });
+      if (comment.deletedAt !== null) return res.json({ success: true, comment });
+      const updated = await comments.remove(access.projectId, comment.id, actorId);
+      if (!updated) return res.status(404).json({ error: 'Comment not found' });
+      const author = comment.authorName || comment.authorEmail || 'a member';
+      const clean = comment.body.replace(/\s+/g, ' ').trim();
+      const excerpt = clean.length > 80 ? `${clean.slice(0, 77)}…` : clean;
+      await recordAudit(access.projectId, actorId, access.role === 'owner' ? 'researcher' : 'supervisor', {
+        action: 'comment.deleted',
+        objectKind: comment.objectKind,
+        objectId: comment.objectId,
+        summary: `Deleted a comment by ${author}: “${excerpt}”`,
+        metadata: {
+          commentId: comment.id,
+          commentAuthorId: comment.authorId,
+          commentAuthorName: comment.authorName,
+          excerpt,
+          deletedByOwner: access.role === 'owner' && comment.authorId !== actorId,
+        },
+      });
+      return res.json({ success: true, comment: updated });
     } catch (error) {
       return sendCommentError(res, error);
     }

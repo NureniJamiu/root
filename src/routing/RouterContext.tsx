@@ -29,7 +29,10 @@ export function RouterProvider({ children }: { readonly children: React.ReactNod
   const navigate = useCallback((to: AppRoute | string) => {
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', to);
-      setPathname(to);
+      // The route comes from the path alone; a query string (for example the
+      // `next` an invitation carries through sign-in) stays in the URL for the
+      // destination page to read.
+      setPathname(window.location.pathname || '/');
     }
   }, []);
 

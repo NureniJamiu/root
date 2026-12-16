@@ -447,6 +447,8 @@ CREATE TABLE IF NOT EXISTS "object_comment" (
   "status"            TEXT NOT NULL,               -- open | resolved
   "resolvedBy"        TEXT,
   "resolvedAt"        TEXT,
+  "deletedAt"         TEXT,                        -- tombstone: body withheld, replies kept
+  "deletedBy"         TEXT,
   "createdAt"         TEXT NOT NULL,
   "updatedAt"         TEXT NOT NULL
 );
@@ -555,6 +557,8 @@ function migrateLocalSchema(db: Database.Database): void {
   addMissingColumn(db, 'project', 'deletedAt', 'TEXT');
   addMissingColumn(db, 'project', 'purgeAfter', 'TEXT');
   addMissingColumn(db, 'ai_usage', 'projectId', 'TEXT');
+  addMissingColumn(db, 'object_comment', 'deletedAt', 'TEXT');
+  addMissingColumn(db, 'object_comment', 'deletedBy', 'TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS "idx_ai_usage_project" ON "ai_usage" ("projectId", "createdAt")');
 
   // Older files keyed dismissals by project alone; sharing needs one row per

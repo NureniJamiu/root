@@ -34,7 +34,7 @@ interface CommentsStore {
 function countsFor(comments: readonly ObjectComment[]): CommentCount[] {
   const counts = new Map<string, CommentCount>();
   for (const comment of comments) {
-    if (comment.status !== 'open' || comment.parentId) continue;
+    if (comment.status !== 'open' || comment.parentId || comment.deletedAt) continue;
     const key = `${comment.objectKind}:${comment.objectId}`;
     const existing = counts.get(key);
     counts.set(key, {
@@ -121,7 +121,8 @@ export const useCommentsStore = create<CommentsStore>((set, get) => ({
           ...state.byProject,
           [projectId]: withComments(
             current,
-            current.comments.filter((item) => item.id !== commentId && item.parentId !== commentId),
+            // Keep the tombstone (and its replies) so the thread stays readable.
+            current.comments.map((item) => (item.id === commentId ? (result.comment ?? item) : item)),
           ),
         },
       };
@@ -142,6 +143,11 @@ export function openCommentCount(
   id: string,
 ): number {
   return comments.filter(
-    (comment) => comment.objectKind === kind && comment.objectId === id && comment.status === 'open' && !comment.parentId,
+    (comment) =>
+      comment.objectKind === kind &&
+      comment.objectId === id &&
+      comment.status === 'open' &&
+      !comment.parentId &&
+      !comment.deletedAt,
   ).length;
 }
