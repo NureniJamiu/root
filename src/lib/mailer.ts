@@ -61,3 +61,24 @@ export function passwordResetMail(to: string, name: string, url: string): Mail {
     html: `<p>${escapeHtml(greeting)}</p><p>Someone asked to reset the password for your Root account. Open this link to choose a new one:</p><p><a href="${escapeHtml(url)}">Reset your password</a></p><p>The link works for one hour. If you didn't ask for this, you can ignore this email.</p>`,
   };
 }
+
+/** Tell someone they have been invited to review a shared project. */
+export function projectInviteMail(
+  to: string,
+  inviterName: string,
+  projectTitle: string,
+  role: 'supervisor' | 'viewer',
+  url: string,
+): Mail {
+  const who = inviterName.trim() || 'A researcher';
+  const access =
+    role === 'supervisor'
+      ? 'You can read the project and leave feedback on its research objects.'
+      : 'You can read the project.';
+  return {
+    to,
+    subject: `${who} invited you to review “${projectTitle}”`,
+    text: `${who} invited you to Root to review “${projectTitle}”.\n\n${access}\n\nOpen this link to accept:\n\n${url}\n\nThe invitation works once and for seven days.\n\nIf you weren't expecting this, you can ignore the email.`,
+    html: `<p>${escapeHtml(who)} invited you to Root to review <strong>${escapeHtml(projectTitle)}</strong>.</p><p>${escapeHtml(access)}</p><p><a href="${escapeHtml(url)}">Accept the invitation</a></p><p>The invitation works once and for seven days.</p><p>If you weren't expecting this, you can ignore the email.</p>`,
+  };
+}

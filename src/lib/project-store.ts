@@ -275,13 +275,13 @@ export function createProjectStore(sql: Sql, blobs?: BlobStore, options: Project
   }
 
   return {
-    /** Summaries of the user's projects; creates a first one if there are none. */
-    async list(userId: string): Promise<ProjectSummary[]> {
+    /** Summaries of the user's projects; creates a first one if they have none. */
+    async list(userId: string, options: { autoCreate?: boolean } = {}): Promise<ProjectSummary[]> {
       const rows = await sql.all<ProjectSummary>(
-        'SELECT id, title, nodeCount, createdAt, updatedAt FROM project WHERE userId = ? ORDER BY updatedAt DESC',
+        'SELECT id, title, nodeCount, createdAt, updatedAt FROM project WHERE userId = ? AND deletedAt IS NULL ORDER BY updatedAt DESC',
         userId,
       );
-      if (rows.length > 0) return rows;
+      if (rows.length > 0 || options.autoCreate === false) return rows;
       const { canvas: _canvas, ...summary } = await create(userId, { title: 'Interactive Graph' });
       return [summary];
     },

@@ -1486,9 +1486,10 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
 
     /**
      * Record (or update the fingerprint of) a dismissed observation for one
-     * project (Requirement 17.10). Upserts by `(projectId, key)` scoped to the
-     * owning `userId` so re-dismissing an observation after its concerned items
-     * changed stores the new fingerprint without affecting any other user.
+     * project (Requirement 17.10). Upserts by `(userId, projectId, key)` so
+     * each member of a shared project has their own dismissals and
+     * re-dismissing an observation after its concerned items changed stores
+     * the new fingerprint.
      */
     async dismissObservation(
       userId: string,
@@ -1499,8 +1500,7 @@ export function createLibraryStore(sql: Sql, blobs: BlobStore) {
       await sql.run(
         `INSERT INTO dismissed_observation (userId, projectId, key, fingerprint)
          VALUES (?, ?, ?, ?)
-         ON CONFLICT (projectId, key) DO UPDATE SET fingerprint = excluded.fingerprint
-         WHERE dismissed_observation.userId = excluded.userId`,
+         ON CONFLICT (userId, projectId, key) DO UPDATE SET fingerprint = excluded.fingerprint`,
         userId,
         projectId,
         key,

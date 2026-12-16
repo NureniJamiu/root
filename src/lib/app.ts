@@ -15,6 +15,8 @@ import express from 'express';
 import cors from 'cors';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 
+import { resolveAccess } from './access';
+import type { Access, Capability } from './access';
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore } from './blob-store';
@@ -29,7 +31,8 @@ import {
 import { createLibraryStore } from './library-store';
 import type { LibraryStore } from './library-store';
 import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
-import { devMailboxEnabled, lastMailTo } from './mailer';
+import { devMailboxEnabled, lastMailTo, projectInviteMail, sendMail } from './mailer';
+import { createMembershipStore, MembershipError } from './membership-store';
 import { createProjectStore, ProjectError } from './project-store';
 import type { ProjectStore } from './project-store';
 import type { Sql } from './sql';
@@ -177,6 +180,7 @@ export async function createApp({
   // Body parsers, sized per route: canvases carry inline images, documents do not.
   const canvasJson = express.json({ limit: '50mb' });
   const documentJson = express.json({ limit: '3mb' });
+  const smallJson = express.json({ limit: '64kb' });
   const imageBody = express.raw({ type: 'image/*', limit: '5mb' });
   const pdfBody = express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '5mb' });
 
@@ -189,6 +193,57 @@ export async function createApp({
   });
   const documents = createDocumentStore(sql, blobs);
   const searchIndex = createSearchIndex(sql);
+  const memberships = createMembershipStore(sql, {
+    ...(env.VITE_APP_URL ? { appUrl: env.VITE_APP_URL } : {}),
+  });
+
+  /* ------------------------------------------------------------------------ */
+  /* Project access                                                           */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Resolve the signed-in person's access to `:id`/`:pid`, refuse the request
+   * when they have none, and put the owner id and actor on `res.locals`.
+   *
+   * Stores keep taking the content owner as their `userId`, so `userId` is set
+   * to the owner here; per-person state uses `actorId`. The short-lived
+   * `access` object answers capability questions for the current route.
+   */
+  /** One route parameter as a plain string; Express types them broadly once a shared middleware is in the chain. */
+  function param(req: express.Request, name: string): string {
+    const value = (req.params as Record<string, string | string[] | undefined>)[name];
+    return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+  }
+
+  function requireProject(capability: Capability | ((req: express.Request) => Capability)): express.RequestHandler {
+    return async (req, res, next): Promise<void> => {
+      const projectId = param(req, 'pid') || param(req, 'id');
+      const actorId = res.locals.userId as string;
+      const access = await resolveAccess(sql, actorId, projectId);
+      if (!access) {
+        res.status(404).json({ error: 'Project not found' });
+        return;
+      }
+      const required = typeof capability === 'function' ? capability(req) : capability;
+      if (!access.can(required)) {
+        res.status(403).json({
+          error: required === 'comment' ? 'You cannot comment on this project.' : 'You cannot change this project.',
+          code: 'forbidden',
+        });
+        return;
+      }
+      res.locals.access = access;
+      res.locals.actorId = actorId;
+      res.locals.ownerId = access.ownerId;
+      res.locals.userId = access.ownerId;
+      next();
+    };
+  }
+
+  /** The access resolved for this request, when a route is behind `requireProject`. */
+  function accessOf(res: express.Response): Access | null {
+    return (res.locals.access as Access | undefined) ?? null;
+  }
 
   /* ------------------------------------------------------------------------ */
   /* Project API Routes                                                       */
@@ -203,21 +258,33 @@ export async function createApp({
     return res.status(500).json({ error: fallback });
   }
 
-  // 1. List all projects for current user (summaries only, excluding heavy canvas payloads)
+  // 1. List every project the person can open: owned first, then shared.
   app.get('/api/projects', async (_req, res) => {
     try {
-      return res.json(await projects.list(res.locals.userId));
+      const actorId = res.locals.userId as string;
+      const owned = await projects.list(actorId, { autoCreate: false });
+      const shared = await memberships.listSharedProjects(actorId);
+      if (owned.length === 0 && shared.length === 0) {
+        const created = await projects.create(actorId, { title: 'Interactive Graph' });
+        const { canvas: _canvas, ...summary } = created;
+        return res.json([{ ...summary, role: 'owner' }]);
+      }
+      return res.json([
+        ...owned.map((project) => ({ ...project, role: 'owner' })),
+        ...shared,
+      ]);
     } catch (error) {
       return sendError(res, error, 'Failed to fetch projects');
     }
   });
 
   // 2. Get single project with full canvas document
-  app.get('/api/projects/:id', async (req, res) => {
+  app.get('/api/projects/:id', requireProject('view'), async (req, res) => {
     try {
-      const project = await projects.get(res.locals.userId, req.params.id);
+      const project = await projects.get(res.locals.userId, param(req, 'id'));
       if (!project) return res.status(404).json({ error: 'Project not found' });
-      return res.json(project);
+      const access = accessOf(res)!;
+      return res.json({ ...project, role: access.role, scopeKind: access.scopeKind });
     } catch (error) {
       return sendError(res, error, 'Failed to fetch project');
     }
@@ -233,9 +300,9 @@ export async function createApp({
   });
 
   // 4. Update an existing project (title and/or canvas). Never creates one.
-  app.put('/api/projects/:id', canvasJson, async (req, res) => {
+  app.put('/api/projects/:id', requireProject('edit'), canvasJson, async (req, res) => {
     try {
-      const updated = await projects.update(res.locals.userId, req.params.id, req.body);
+      const updated = await projects.update(res.locals.userId, param(req, 'id'), req.body);
       if (!updated) return res.status(404).json({ error: 'Project not found' });
       return res.json({ success: true, ...updated });
     } catch (error) {
@@ -244,20 +311,164 @@ export async function createApp({
   });
 
   // 5. Delete project, with its documents, their images and its search index
-  app.delete('/api/projects/:id', async (req, res) => {
+  app.delete('/api/projects/:id', requireProject('manage'), async (req, res) => {
     try {
       const { userId } = res.locals;
-      const id = req.params.id;
-      if (!(await projects.owns(userId, id))) return res.status(404).json({ error: 'Project not found' });
+      const id = param(req, 'id');
       await sql.batch([
         ...documents.removeProjectStatements(id),
         ...searchIndex.removeProjectStatements(id),
+        ...memberships.removeProjectStatements(id),
         ...projects.removeStatements(userId, id),
       ]);
       await documents.removeProjectBlobs(id);
       return res.json({ success: true, id });
     } catch (error) {
       return sendError(res, error, 'Failed to delete project');
+    }
+  });
+
+  // 6. Members and invitations of a project.
+  app.get('/api/projects/:id/members', requireProject('view'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      const owner = await sql.first<{ id: string; name: string; email: string }>(
+        'SELECT id, name, email FROM "user" WHERE id = ?',
+        access.ownerId,
+      );
+      const members = await memberships.listMembers(param(req, 'id'));
+      const invites = access.can('manage') ? await memberships.listInvites(param(req, 'id')) : [];
+      return res.json({
+        owner: owner ? { userId: owner.id, name: owner.name, email: owner.email } : null,
+        members,
+        invites: invites.filter((invite) => !invite.acceptedAt && !invite.revokedAt),
+        role: access.role,
+        scopeKind: access.scopeKind,
+      });
+    } catch (error) {
+      return sendError(res, error, 'Failed to fetch members');
+    }
+  });
+
+  // 7. Invite a supervisor or viewer by email.
+  app.post('/api/projects/:id/invites', requireProject('manage'), smallJson, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const email = typeof body.email === 'string' ? body.email : '';
+      const role = body.role === 'viewer' ? 'viewer' : 'supervisor';
+      const scopeKind = body.scopeKind === 'objects' ? 'objects' : 'project';
+      const scope = Array.isArray(body.scope) ? body.scope : undefined;
+
+      const created = await memberships.createInvite({
+        projectId: param(req, 'id'),
+        email,
+        role,
+        scopeKind,
+        ...(scope ? { scope: scope as never } : {}),
+        invitedBy: res.locals.actorId as string,
+      });
+
+      const [project, inviter] = await Promise.all([
+        sql.first<{ title: string }>('SELECT title FROM project WHERE id = ?', param(req, 'id')),
+        sql.first<{ name: string }>('SELECT name FROM "user" WHERE id = ?', res.locals.actorId as string),
+      ]);
+      await sendMail(
+        projectInviteMail(
+          created.invite.email,
+          inviter?.name ?? '',
+          project?.title ?? 'a project',
+          role,
+          created.url,
+        ),
+      );
+
+      return res.status(201).json({ invite: created.invite, url: created.url });
+    } catch (error) {
+      if (error instanceof MembershipError) {
+        return res.status(error.status).json({ error: error.message, code: error.code });
+      }
+      return sendError(res, error, 'Failed to send the invitation');
+    }
+  });
+
+  // 8. Revoke a pending invitation.
+  app.delete('/api/projects/:id/invites/:inviteId', requireProject('manage'), async (req, res) => {
+    try {
+      const removed = await memberships.revokeInvite(param(req, 'id'), param(req, 'inviteId'));
+      if (!removed) return res.status(404).json({ error: 'Invitation not found' });
+      return res.json({ success: true, id: param(req, 'inviteId') });
+    } catch (error) {
+      return sendError(res, error, 'Failed to revoke the invitation');
+    }
+  });
+
+  // 9. Remove a member's access.
+  app.delete('/api/projects/:id/members/:userId', requireProject('manage'), async (req, res) => {
+    try {
+      const access = accessOf(res)!;
+      if (param(req, 'userId') === access.ownerId) {
+        return res.status(400).json({ error: 'The owner cannot be removed.' });
+      }
+      const removed = await memberships.removeMember(param(req, 'id'), param(req, 'userId'));
+      if (!removed) return res.status(404).json({ error: 'Member not found' });
+      return res.json({ success: true, userId: param(req, 'userId') });
+    } catch (error) {
+      return sendError(res, error, 'Failed to remove the member');
+    }
+  });
+
+  // 10. Replace a member's object grants (object-scoped sharing).
+  app.put('/api/projects/:id/members/:userId/grants', requireProject('manage'), smallJson, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const grants = Array.isArray(body.grants) ? body.grants : [];
+      await memberships.replaceGrants({
+        projectId: param(req, 'id'),
+        userId: param(req, 'userId'),
+        grants: grants as never,
+        grantedBy: res.locals.actorId as string,
+      });
+      return res.json({ success: true });
+    } catch (error) {
+      return sendError(res, error, 'Failed to update the member grants');
+    }
+  });
+
+  app.use('/api/invites', requireUser);
+
+  // 11. Preview an invitation for the signed-in account.
+  app.get('/api/invites/:token', async (req, res) => {
+    try {
+      const user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Not signed in' });
+      const preview = await memberships.previewInvite(param(req, 'token'), user);
+      if (!preview) return res.status(404).json({ error: 'Invitation not found' });
+      return res.json(preview);
+    } catch (error) {
+      return sendError(res, error, 'Failed to read the invitation');
+    }
+  });
+
+  // 12. Accept an invitation as the signed-in account.
+  app.post('/api/invites/:token/accept', async (req, res) => {
+    try {
+      const user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Not signed in' });
+      const result = await memberships.acceptInvite(param(req, 'token'), user);
+      if (!result.ok) {
+        const message =
+          result.reason === 'email-mismatch'
+            ? 'This invitation was sent to a different email address.'
+            : result.reason === 'expired'
+              ? 'This invitation has expired. Ask for a new one.'
+              : result.reason === 'revoked'
+                ? 'This invitation was revoked.'
+                : 'This invitation is no longer valid.';
+        return res.status(400).json({ error: message, code: result.reason });
+      }
+      return res.json({ success: true, projectId: result.projectId, role: result.role });
+    } catch (error) {
+      return sendError(res, error, 'Failed to accept the invitation');
     }
   });
 
@@ -277,25 +488,25 @@ export async function createApp({
     return res.status(500).json({ error: fallback });
   }
 
-  app.get('/api/projects/:pid/documents', async (req, res) => {
+  app.get('/api/projects/:pid/documents', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await documents.list(res.locals.userId, req.params.pid));
+      return res.json(await documents.list(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to fetch documents');
     }
   });
 
-  app.post('/api/projects/:pid/documents', documentJson, async (req, res) => {
+  app.post('/api/projects/:pid/documents', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.status(201).json(await documents.create(res.locals.userId, req.params.pid, req.body));
+      return res.status(201).json(await documents.create(res.locals.userId, param(req, 'pid'), req.body));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to create document');
     }
   });
 
-  app.get('/api/projects/:pid/documents/:id', async (req, res) => {
+  app.get('/api/projects/:pid/documents/:id', requireProject('view'), async (req, res) => {
     try {
-      const doc = await documents.get(res.locals.userId, req.params.pid, req.params.id);
+      const doc = await documents.get(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!doc) return res.status(404).json({ error: 'Document not found' });
       return res.json(doc);
     } catch (error) {
@@ -303,35 +514,35 @@ export async function createApp({
     }
   });
 
-  app.put('/api/projects/:pid/documents/:id', documentJson, async (req, res) => {
+  app.put('/api/projects/:pid/documents/:id', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.json(await documents.update(res.locals.userId, req.params.pid, req.params.id, req.body));
+      return res.json(await documents.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to save document');
     }
   });
 
-  app.delete('/api/projects/:pid/documents/:id', async (req, res) => {
+  app.delete('/api/projects/:pid/documents/:id', requireProject('edit'), async (req, res) => {
     try {
-      const removed = await documents.remove(res.locals.userId, req.params.pid, req.params.id);
+      const removed = await documents.remove(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!removed) return res.status(404).json({ error: 'Document not found' });
-      return res.json({ success: true, id: req.params.id });
+      return res.json({ success: true, id: param(req, 'id') });
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to delete document');
     }
   });
 
-  app.get('/api/projects/:pid/backlinks', async (req, res) => {
+  app.get('/api/projects/:pid/backlinks', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await documents.backlinks(res.locals.userId, req.params.pid));
+      return res.json(await documents.backlinks(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to fetch backlinks');
     }
   });
 
-  app.get('/api/projects/:pid/document-regions', async (req, res) => {
+  app.get('/api/projects/:pid/document-regions', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await documents.projectRegions(res.locals.userId, req.params.pid));
+      return res.json(await documents.projectRegions(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to fetch document regions');
     }
@@ -345,63 +556,63 @@ export async function createApp({
     return res.status(500).json({ error: fallback });
   }
 
-  app.get('/api/projects/:pid/formatting-profiles', async (req, res) => {
+  app.get('/api/projects/:pid/formatting-profiles', requireProject('view'), async (req, res) => {
     try {
-      return res.json(await formatting.list(res.locals.userId, req.params.pid));
+      return res.json(await formatting.list(res.locals.userId, param(req, 'pid')));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to fetch formatting profiles');
     }
   });
 
-  app.post('/api/projects/:pid/formatting-profiles', documentJson, async (req, res) => {
+  app.post('/api/projects/:pid/formatting-profiles', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.status(201).json(await formatting.create(res.locals.userId, req.params.pid, req.body));
+      return res.status(201).json(await formatting.create(res.locals.userId, param(req, 'pid'), req.body));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to create formatting profile');
     }
   });
 
-  app.post('/api/projects/:pid/formatting-profiles/upload', pdfBody, async (req, res) => {
+  app.post('/api/projects/:pid/formatting-profiles/upload', requireProject('edit'), pdfBody, async (req, res) => {
     try {
       const bytes = req.body instanceof Uint8Array ? req.body : new Uint8Array(0);
       const name = typeof req.query.name === 'string' && req.query.name.trim() ? req.query.name.trim() : 'guidelines.pdf';
-      return res.status(201).json(await formatting.extractFromPdf(res.locals.userId, req.params.pid, name, bytes));
+      return res.status(201).json(await formatting.extractFromPdf(res.locals.userId, param(req, 'pid'), name, bytes));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to extract guidelines PDF');
     }
   });
 
-  app.put('/api/projects/:pid/formatting-profiles/:id', documentJson, async (req, res) => {
+  app.put('/api/projects/:pid/formatting-profiles/:id', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      return res.json(await formatting.update(res.locals.userId, req.params.pid, req.params.id, req.body));
+      return res.json(await formatting.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body));
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to update formatting profile');
     }
   });
 
-  app.delete('/api/projects/:pid/formatting-profiles/:id', async (req, res) => {
+  app.delete('/api/projects/:pid/formatting-profiles/:id', requireProject('edit'), async (req, res) => {
     try {
-      const removed = await formatting.remove(res.locals.userId, req.params.pid, req.params.id);
+      const removed = await formatting.remove(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!removed) return res.status(404).json({ error: 'Formatting profile not found' });
-      return res.json({ success: true, id: req.params.id });
+      return res.json({ success: true, id: param(req, 'id') });
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to delete formatting profile');
     }
   });
 
-  app.post('/api/projects/:pid/assets', imageBody, async (req, res) => {
+  app.post('/api/projects/:pid/assets', requireProject('edit'), imageBody, async (req, res) => {
     try {
       const bytes = req.body instanceof Uint8Array ? req.body : new Uint8Array(0);
       const mime = (req.headers['content-type'] ?? '').split(';')[0]!.trim();
-      return res.status(201).json(await documents.putAsset(res.locals.userId, req.params.pid, mime, bytes));
+      return res.status(201).json(await documents.putAsset(res.locals.userId, param(req, 'pid'), mime, bytes));
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to upload image');
     }
   });
 
-  app.get('/api/projects/:pid/assets/:id', async (req, res) => {
+  app.get('/api/projects/:pid/assets/:id', requireProject('view'), async (req, res) => {
     try {
-      const asset = await documents.getAsset(res.locals.userId, req.params.pid, req.params.id);
+      const asset = await documents.getAsset(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!asset) return res.status(404).json({ error: 'Image not found' });
       res.setHeader('Content-Type', asset.mime);
       // Asset ids are never reused, so the bytes behind a URL never change.
@@ -472,7 +683,12 @@ export async function createApp({
   };
   app.use('/api/library', requireUser, createLibraryRouter(libraryRouterOpts));
   // `/api/projects` is already behind `requireUser` above.
+  app.use(
+    '/api/projects/:pid/inclusions',
+    requireProject((req) => (req.method === 'GET' ? 'view' : 'edit')),
+  );
   app.use('/api/projects/:pid/inclusions', createProjectInclusionsRouter(libraryRouterOpts));
+  app.use('/api/projects/:pid/observations', requireProject('view'));
   app.use('/api/projects/:pid/observations', createProjectObservationsRouter(libraryRouterOpts));
 
   /* ------------------------------------------------------------------------ */
