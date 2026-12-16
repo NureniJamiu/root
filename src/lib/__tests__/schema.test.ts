@@ -18,8 +18,23 @@ function names(db: Database.Database): Set<string> {
   return new Set(tables(db).map((t) => t.name));
 }
 
+/** The columns of every table, independent of how the table was created. */
+function shapes(db: Database.Database): Record<string, Array<Record<string, unknown>>> {
+  const out: Record<string, Array<Record<string, unknown>>> = {};
+  for (const { name } of db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all() as Array<{ name: string }>) {
+    out[name] = (
+      db.prepare(`PRAGMA table_info("${name}")`).all() as Array<Record<string, unknown>>
+    )
+      .map((c) => ({ name: c.name, type: c.type, notnull: c.notnull, dflt_value: c.dflt_value, pk: c.pk }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  }
+  return out;
+}
+
 describe('D1 migrations', () => {
-  it('add up to the same tables the local database gets', () => {
+  it('add up to the same tables and columns the local database gets', () => {
     const local = new Database(':memory:');
     ensureSchema(local);
 
@@ -28,7 +43,73 @@ describe('D1 migrations', () => {
     expect(files[0]).toBe('0001_init.sql');
     for (const file of files) d1.exec(fs.readFileSync(path.join(MIGRATIONS, file), 'utf8'));
 
-    expect(tables(d1)).toEqual(tables(local));
+    expect(tables(d1).map((t) => `${t.type}:${t.name}`)).toEqual(tables(local).map((t) => `${t.type}:${t.name}`));
+    expect(shapes(d1)).toEqual(shapes(local));
+  });
+
+  it('includes the collaboration and governance tables and indexes', () => {
+    const local = new Database(':memory:');
+    ensureSchema(local);
+    const present = names(local);
+    for (const name of [
+      'project_member',
+      'project_invite',
+      'object_grant',
+      'object_comment',
+      'change_event',
+      'project_snapshot',
+      'document_snapshot',
+      'project_seen',
+      'erasure_event',
+      'idx_project_member_user',
+      'idx_project_invite_project',
+      'idx_object_grant_user',
+      'idx_object_comment_target',
+      'idx_object_comment_project',
+      'idx_change_event_project',
+      'idx_change_event_object',
+      'idx_project_snapshot_project',
+      'idx_document_snapshot_document',
+      'idx_erasure_event_at',
+      'idx_ai_usage_project',
+    ]) {
+      expect(present, `missing ${name}`).toContain(name);
+    }
+  });
+
+  it('upgrades an older local file in place, keeping rows', () => {
+    const db = new Database(':memory:');
+    for (const file of fs
+      .readdirSync(MIGRATIONS)
+      .filter((f) => f.endsWith('.sql') && f !== '0005_collaboration.sql')
+      .sort()) {
+      db.exec(fs.readFileSync(path.join(MIGRATIONS, file), 'utf8'));
+    }
+    db.prepare(
+      "INSERT INTO project (id, userId, title, canvas, nodeCount, createdAt, updatedAt) VALUES ('p1', 'u1', 'Old project', '{}', 0, '', '')",
+    ).run();
+    db.prepare(
+      "INSERT INTO dismissed_observation (userId, projectId, key, fingerprint) VALUES ('u1', 'p1', 'k1', 'f1')",
+    ).run();
+
+    ensureSchema(db);
+
+    const projectColumns = (db.prepare('PRAGMA table_info("project")').all() as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    expect(projectColumns).toContain('deletedAt');
+    expect(projectColumns).toContain('purgeAfter');
+    expect(
+      (db.prepare('PRAGMA table_info("ai_usage")').all() as Array<{ name: string }>).map((c) => c.name),
+    ).toContain('projectId');
+
+    // The old dismissal survives, and a second person can now dismiss the same observation.
+    expect(db.prepare('SELECT COUNT(*) AS n FROM dismissed_observation').get()).toEqual({ n: 1 });
+    db.prepare(
+      "INSERT INTO dismissed_observation (userId, projectId, key, fingerprint) VALUES ('u2', 'p1', 'k1', 'f1')",
+    ).run();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM dismissed_observation').get()).toEqual({ n: 2 });
+    expect(db.prepare("SELECT title FROM project WHERE id = 'p1'").get()).toEqual({ title: 'Old project' });
   });
 
   it('includes the Evidence Library tables and indexes', () => {
