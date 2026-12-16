@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   allowedRelations,
   badgeIssuesByEdge,
@@ -23,6 +23,7 @@ import type { DragState } from '../canvas';
 import type { SaveStatus } from '../lib/save-queue';
 import { formatReference } from '../lib/citation';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { FeedbackPanel } from '../comments';
 import { IDEA_DRAG_MIME, MarkdownText, SourceCardInspector, typeColor } from '../nodes';
 import { ImageMosaic } from './ImageGallery';
@@ -186,6 +187,7 @@ function ConnectorPanel({
   readonly onOpenPassageAnchor?: ((anchor: PassageAnchor) => void) | undefined;
   readonly readOnly?: boolean;
 }): JSX.Element {
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const from = byId.get(edge.source);
   const to = byId.get(edge.target);
   const endpoints: readonly Node[] = from && to ? [from, to] : [];
@@ -316,13 +318,28 @@ function ConnectorPanel({
           <Button
             size="sm"
             variant="destructive"
-            onClick={() => canvasActions.removeEdge(edge.id)}
+            onClick={() => setConfirmingRemove(true)}
             className="font-mono text-[10px] h-8 justify-center"
             data-testid="btn-remove-connector"
           >
             Remove connector
           </Button>
         </>
+      )}
+
+      {confirmingRemove && (
+        <ConfirmDialog
+          testId="confirm-remove-connector"
+          confirmTestId="btn-confirm-remove-connector"
+          title="Remove this connection?"
+          description="The two ideas stay on the canvas."
+          confirmLabel="Remove connection"
+          onCancel={() => setConfirmingRemove(false)}
+          onConfirm={() => {
+            setConfirmingRemove(false);
+            canvasActions.removeEdge(edge.id);
+          }}
+        />
       )}
     </div>
   );

@@ -287,6 +287,9 @@ test.describe('E2E: canvas connectors', () => {
     await expect(page.getByTestId('connector-panel')).toBeVisible();
 
     await page.keyboard.press('Delete');
+    await expect(page.getByTestId('confirm-remove-connector')).toBeVisible();
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+    await page.getByTestId('btn-confirm-remove-connector').click();
     await expect(page.locator('.react-flow__edge')).toHaveCount(0);
     expect(await edges(page)).toHaveLength(0);
     await expect(card(page, NODE_A_ID)).toBeVisible();
@@ -306,6 +309,9 @@ test.describe('E2E: canvas connectors', () => {
     await expect(remove).toBeVisible();
 
     await remove.click();
+    await expect(page.getByTestId('confirm-remove-connector')).toBeVisible();
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+    await page.getByTestId('btn-confirm-remove-connector').click();
     await expect(page.locator('.react-flow__edge')).toHaveCount(0);
     expect(await edges(page)).toHaveLength(0);
   });
@@ -315,6 +321,9 @@ test.describe('E2E: canvas connectors', () => {
     const mid = await edgeMidpoint(page, EDGE_ID);
     await page.mouse.click(mid.x, mid.y);
     await page.getByTestId('btn-remove-connector').click();
+    await expect(page.getByTestId('confirm-remove-connector')).toBeVisible();
+    expect(await edges(page)).toHaveLength(1);
+    await page.getByTestId('btn-confirm-remove-connector').click();
     expect(await edges(page)).toHaveLength(0);
   });
 

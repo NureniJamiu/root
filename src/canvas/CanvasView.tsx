@@ -46,6 +46,7 @@ import 'reactflow/dist/style.css';
 import { canvasActions, computeFacingSides, ghostId, isDuplicateEdge, isGhostId, useAiProposalStore, useCanvasStore } from '../data';
 import type { NodeType, Position, Side, UUID } from '../data';
 import { FitViewIcon, NodeCard, ZoomInIcon, ZoomOutIcon } from '../nodes';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 import { AiReviewBar } from './AiReviewBar';
 import { BranchToolbarGroup, WalkthroughBar } from './BranchControls';
@@ -242,6 +243,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
 
   // Shift snaps dragging to the grid; otherwise movement is free.
   const [snap, setSnap] = useState(false);
+  const [confirmRemoveEdgeId, setConfirmRemoveEdgeId] = useState<UUID | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => setSnap(e.shiftKey);
     const onBlur = () => setSnap(false);
@@ -769,9 +771,9 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
 
   /* ------------------------------ keyboard ------------------------------ */
 
-  // Delete / Backspace removes the selected connector straight away (undo
-  // brings it back) or opens the delete prompt for the selected idea.
-  // Escape clears the selection.
+  // Delete / Backspace asks to confirm before removing the selected
+  // connector (undo brings it back) and opens the delete prompt for the
+  // selected idea. Escape clears the selection.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
@@ -788,7 +790,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (selection.edgeId) {
         e.preventDefault();
-        canvasActions.removeEdge(selection.edgeId);
+        setConfirmRemoveEdgeId(selection.edgeId);
       } else if (selection.nodeId) {
         e.preventDefault();
         canvasActions.openDeletePrompt(selection.nodeId);
@@ -973,6 +975,22 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
           {!readOnly && <BranchToolbarGroup selectedIds={selectedIds} />}
         </div>
       </div>
+
+      {confirmRemoveEdgeId !== null && (
+        <ConfirmDialog
+          testId="confirm-remove-connector"
+          confirmTestId="btn-confirm-remove-connector"
+          title="Remove this connection?"
+          description="The two ideas stay on the canvas."
+          confirmLabel="Remove connection"
+          onCancel={() => setConfirmRemoveEdgeId(null)}
+          onConfirm={() => {
+            const edgeId = confirmRemoveEdgeId;
+            setConfirmRemoveEdgeId(null);
+            canvasActions.removeEdge(edgeId);
+          }}
+        />
+      )}
     </div>
   );
 }

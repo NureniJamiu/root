@@ -25,6 +25,7 @@ import type { ReactNode } from 'react';
 import { useCanvasStore } from '../data';
 import { useLibraryStore } from '../library';
 import { IDEA_DRAG_MIME } from '../nodes';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 import { AiRewritePanel, REWRITE_LABELS, readSelection } from './aiRewrite';
 import type { RewriteJob } from './aiRewrite';
@@ -231,6 +232,7 @@ function LinkForm({ editor, onDone }: { readonly editor: Editor; readonly onDone
 
 function Toolbar({ editor, onPickImage }: { readonly editor: Editor; readonly onPickImage: () => void }): JSX.Element {
   const [linkOpen, setLinkOpen] = useState(false);
+  const [confirmingDeleteTable, setConfirmingDeleteTable] = useState(false);
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -340,7 +342,7 @@ function Toolbar({ editor, onPickImage }: { readonly editor: Editor; readonly on
           <ToolButton label="Add a column" onClick={() => c().addColumnAfter().run()}>
             ⊞
           </ToolButton>
-          <ToolButton label="Delete table" onClick={() => c().deleteTable().run()}>
+          <ToolButton label="Delete table" onClick={() => setConfirmingDeleteTable(true)}>
             ⊠
           </ToolButton>
         </>
@@ -356,6 +358,21 @@ function Toolbar({ editor, onPickImage }: { readonly editor: Editor; readonly on
       >
         @ Cite
       </ToolButton>
+
+      {confirmingDeleteTable && (
+        <ConfirmDialog
+          testId="confirm-delete-table"
+          confirmTestId="btn-confirm-delete-table"
+          title="Delete this table?"
+          description="The table and its contents will be removed from the document."
+          confirmLabel="Delete table"
+          onCancel={() => setConfirmingDeleteTable(false)}
+          onConfirm={() => {
+            setConfirmingDeleteTable(false);
+            c().deleteTable().run();
+          }}
+        />
+      )}
     </div>
   );
 }

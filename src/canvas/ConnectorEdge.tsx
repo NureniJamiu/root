@@ -23,6 +23,7 @@ import type { EdgeProps } from 'reactflow';
 
 import { canvasActions } from '../data';
 import type { RelationType } from '../data';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 import {
   EDGE_DASH,
@@ -72,6 +73,7 @@ function ConnectorEdgeImpl(props: EdgeProps<ConnectorEdgeData>): JSX.Element {
   } = props;
 
   const [hovered, setHovered] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (hideTimer.current !== null) clearTimeout(hideTimer.current);
@@ -192,7 +194,7 @@ function ConnectorEdgeImpl(props: EdgeProps<ConnectorEdgeData>): JSX.Element {
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  canvasActions.removeEdge(id);
+                  setConfirmingRemove(true);
                 }}
                 className="inline-flex items-center justify-center rounded-full bg-panel text-ink-read hover:bg-question-fill hover:text-white hover:border-question transition-colors cursor-pointer"
                 style={{ width: 20, height: 20, border: `1px solid ${color}` }}
@@ -204,6 +206,21 @@ function ConnectorEdgeImpl(props: EdgeProps<ConnectorEdgeData>): JSX.Element {
             </div>
           )}
         </EdgeLabelRenderer>
+      )}
+
+      {confirmingRemove && (
+        <ConfirmDialog
+          testId="confirm-remove-connector"
+          confirmTestId="btn-confirm-remove-connector"
+          title="Remove this connection?"
+          description="The two ideas stay on the canvas."
+          confirmLabel="Remove connection"
+          onCancel={() => setConfirmingRemove(false)}
+          onConfirm={() => {
+            setConfirmingRemove(false);
+            canvasActions.removeEdge(id);
+          }}
+        />
       )}
     </g>
   );

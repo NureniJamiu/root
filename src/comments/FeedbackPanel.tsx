@@ -12,6 +12,7 @@ import { affectedDownstream, canvasActions, nodeTypeLabel, useCanvasStore } from
 import type { UUID } from '../data';
 import { useOptionalAuth } from '../auth';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useCommentsStore, useProjectComments } from './store';
 import type { ObjectComment } from './api';
 
@@ -130,6 +131,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ readonly id: string; readonly isReply: boolean } | null>(null);
 
   const thread = useMemo(
     () =>
@@ -215,7 +217,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
                   }
                   onDelete={
                     !comment.deletedAt && (isOwner || currentUserId === comment.authorId)
-                      ? () => void run(() => remove(projectId, comment.id))
+                      ? () => setPendingDelete({ id: comment.id, isReply: false })
                       : undefined
                   }
                 />
@@ -226,7 +228,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
                         comment={reply}
                         onDelete={
                           !reply.deletedAt && (isOwner || currentUserId === reply.authorId)
-                            ? () => void run(() => remove(projectId, reply.id))
+                            ? () => setPendingDelete({ id: reply.id, isReply: true })
                             : undefined
                         }
                       />
@@ -290,6 +292,21 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
             </span>
           ))}
         </div>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          testId="confirm-delete-comment"
+          title={pendingDelete.isReply ? 'Delete this reply?' : 'Delete this comment?'}
+          description="The thread keeps a note that it was deleted."
+          confirmLabel="Delete"
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const { id } = pendingDelete;
+            setPendingDelete(null);
+            void run(() => remove(projectId, id));
+          }}
+        />
       )}
     </section>
   );

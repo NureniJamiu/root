@@ -66,6 +66,7 @@ import {
   verificationStatusLabel,
 } from '../nodes/sourceMeta';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { TextInput } from '../ui/TextInput';
 import * as libraryApi from './api';
 import { LibraryRequestError } from './api';
@@ -2177,15 +2178,19 @@ export function LibraryEntryDetail({
               </Button>
             </div>
           ) : (
-            <div
-              className="p-3 rounded-[2px] border border-danger/50 bg-danger-soft/40 flex flex-col gap-2"
-              role="dialog"
-              aria-label="Confirm library entry deletion"
-              data-testid="delete-confirmation-panel"
+            <ConfirmDialog
+              testId="delete-confirmation-panel"
+              confirmTestId="btn-delete-confirm"
+              cancelTestId="btn-delete-cancel"
+              title={`Delete “${title}” from your library?`}
+              confirmLabel="Confirm delete"
+              busy={deleting}
+              onCancel={() => {
+                setConfirmingDelete(false);
+                setDeleteError(null);
+              }}
+              onConfirm={() => void handleConfirmDelete()}
             >
-              <p className="m-0 font-serif text-[13.5px] font-medium text-ink-strong">
-                Delete &ldquo;{title}&rdquo; from your library?
-              </p>
               {inclusions.length > 0 ? (
                 <div className="font-serif text-[13px] text-ink-read">
                   <p className="m-0">This entry is included in the following projects:</p>
@@ -2218,31 +2223,7 @@ export function LibraryEntryDetail({
                   {deleteError}
                 </div>
               )}
-
-              <div className="flex items-center gap-2 pt-1">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  loading={deleting}
-                  onClick={() => void handleConfirmDelete()}
-                  data-testid="btn-delete-confirm"
-                >
-                  Confirm delete
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={deleting}
-                  onClick={() => {
-                    setConfirmingDelete(false);
-                    setDeleteError(null);
-                  }}
-                  data-testid="btn-delete-cancel"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </div>
+            </ConfirmDialog>
           )}
         </section>
       </div>

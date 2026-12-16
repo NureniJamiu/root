@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-export type ButtonVariant = 'primary' | 'cobalt' | 'secondary' | 'ghost' | 'destructive' | 'outline';
+export type ButtonVariant = 'primary' | 'cobalt' | 'secondary' | 'ghost' | 'destructive' | 'danger' | 'outline';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -52,6 +52,10 @@ export function Button({
     },
     destructive: {
       base: 'bg-transparent text-question border border-question hover:bg-question-fill hover:text-on-accent',
+      inline: {},
+    },
+    danger: {
+      base: 'bg-danger-fill text-on-accent border border-danger hover:bg-danger-strong hover:border-danger-strong',
       inline: {},
     },
     outline: {
