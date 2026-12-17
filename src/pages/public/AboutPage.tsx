@@ -6,35 +6,35 @@ const STEPS: readonly { n: string; title: string; body: string; color: string }[
   {
     n: '01',
     title: 'Map the question',
-    body: 'Start with a topic and let it branch. Mark each card as a topic, a finding, an open question or a conclusion, and connect them the way they actually relate.',
+    body: 'Start with a topic and let it branch. Mark each card as a topic, finding, question or conclusion — or use research types like objective, hypothesis and source. Connect them the way they actually relate.',
     color: 'rgb(var(--topic))',
   },
   {
     n: '02',
     title: 'Gather the evidence',
-    body: 'Notes, links and images live inside the idea they support. Collapse a branch when it is settled; reveal it one idea at a time when you explain it.',
+    body: 'Bring papers into your Evidence Library. Extracted items arrive anchored to the passage they came from and wait as candidates until you accept them. Notes, links and images live inside the idea they support.',
     color: 'rgb(var(--finding))',
   },
   {
     n: '03',
     title: 'Write it up',
-    body: 'Open a document beside the canvas. Cite ideas with @, embed a card, or outline a first draft from a whole branch. Each card shows which documents cite it.',
+    body: 'Open a document beside the canvas. Cite ideas with @, embed a card, or outline a draft from a branch. Citations link back to their cards, and reference lists are generated from those links.',
     color: 'rgb(var(--question))',
   },
 ];
 
 const PRINCIPLES: readonly { title: string; body: string }[] = [
   {
-    title: 'Thinking is not a list.',
-    body: 'Research loops back on itself. A canvas keeps the shape of the argument visible, so gaps and contradictions show up before they reach the draft.',
+    title: 'Every claim knows where it came from.',
+    body: 'Provenance is required on every card, connector and extracted item. A finding without a source passage, or an interpretation without the finding it derives from, is flagged as a gap.',
   },
   {
-    title: 'The map and the writing belong together.',
-    body: 'Switching between a mind-map tool and a word processor loses the links between them. In Root the document points back at the ideas it is built on.',
+    title: 'Checks don’t guess.',
+    body: 'Structural checks are deterministic queries over the typed graph — a conclusion with no backing finding, a question with no objective, a method that conflicts with your design. They flag the same thing every time because no generation is involved.',
   },
   {
-    title: 'Calm, and yours.',
-    body: 'A quiet interface with nothing to configure. Your projects and documents are saved to your account and nobody else can open them.',
+    title: 'AI proposes. You decide.',
+    body: 'AI suggestions arrive as candidates behind an explicit accept. It can help read a paper, propose a comparison or explain a rule, but nothing it produces becomes authoritative on its own — and the app says plainly that it detects neither plagiarism nor AI authorship.',
   },
 ];
 
@@ -43,8 +43,8 @@ export function AboutPage(): JSX.Element {
   return (
     <StaticPublicPage
       kicker="About Root"
-      title="A canvas for research, with the writing built in."
-      lede="Root is for students, researchers, writers and anyone working through a hard question. You map what you know on a canvas, then write it up in a document that stays connected to that map."
+      title="Research that shows its sources."
+      lede="Root is a research workspace for students and researchers. You map your question and findings on a canvas, keep papers and their evidence anchored to the passages they came from, and write it up in a document that cites real objects."
     >
       <PublicSection label="How it works">
         <ol className="m-0 p-0 list-none grid md:grid-cols-3 gap-8">
