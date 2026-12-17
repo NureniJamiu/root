@@ -71,7 +71,7 @@ describe('App Router & Auth Gating Structure', () => {
     });
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: /Every claim traces back to its source./i }, LAZY),
+      await screen.findByRole('heading', { level: 1, name: /Turn messy research into a clear first draft./i }, LAZY),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Start for free/i })).toBeInTheDocument();
   });

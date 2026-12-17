@@ -107,7 +107,7 @@ function Hero(): JSX.Element {
             style={{ fontSize: 'clamp(42px, 6.4vw, 100px)', textWrap: 'balance' } as CSSProperties}
           >
             <span className="lp-line" style={delay(100)}>
-              <span>Every claim traces back to its source.</span>
+              <span>Turn messy research into a clear first draft.</span>
             </span>
           </h1>
           <p
