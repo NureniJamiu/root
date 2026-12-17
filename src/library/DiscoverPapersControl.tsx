@@ -248,17 +248,16 @@ export function DiscoverPapersControl({
           disabled={!projectId}
           aria-expanded={popoverOpen}
           onClick={() => setPopoverOpen((v) => !v)}
-          className={`text-[12px] px-2 ${popoverOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+          className={`!px-2 text-[12px] ${popoverOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
           title="Suggest papers from the scholarly registry for this project"
+          aria-label="Suggest papers"
           icon={<DiscoverIcon className="w-3.5 h-3.5" />}
           data-testid="discover-papers-toggle"
-        >
-          Suggest papers
-        </Button>
+        />
 
         {popoverOpen && (
           <div
-            className="absolute right-0 top-[calc(100%+6px)] w-[340px] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50 flex flex-col gap-2"
+            className="absolute right-0 top-[calc(100%+6px)] w-[340px] max-w-[calc(100vw-1rem)] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50 flex flex-col gap-2"
             role="dialog"
             aria-label="Paper suggestions"
             data-testid="discover-papers-popover"

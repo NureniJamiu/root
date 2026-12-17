@@ -70,7 +70,7 @@ export function AiMenu({ onMapTopic, onOpenSettings, onOpenPanel, disabled = fal
       </Button>
       {open && (
         <div
-          className="absolute right-0 top-[calc(100%+6px)] w-[320px] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50 flex flex-col gap-3"
+          className="absolute right-0 top-[calc(100%+6px)] w-[320px] max-w-[calc(100vw-1rem)] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50 flex flex-col gap-3"
           role="dialog"
           aria-label="AI"
           data-testid="ai-menu"

@@ -67,6 +67,9 @@ import { draftFromSelection } from '../editor/draftFromSelection';
 import { uploadAsset } from '../lib/documents-api';
 import {
   AppHeader,
+  DownloadIcon,
+  HistoryIcon,
+  IntegrityIcon,
   MethodologyIcon,
   NodeInspectorRail,
   ReaderIcon,
@@ -1112,45 +1115,44 @@ export function AppShell(): JSX.Element {
                   size="sm"
                   variant="ghost"
                   onClick={() => setIsIntegrityOpen(true)}
-                  className="text-[12px] px-2"
+                  className="!px-2 text-[12px]"
                   title="See where the work came from and what checks found"
+                  aria-label="Integrity"
+                  icon={<IntegrityIcon className="w-3.5 h-3.5" />}
                   data-testid="btn-integrity"
-                >
-                  Integrity
-                </Button>
+                />
                 {isOwner && (
                 <>
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => setIsHistoryOpen(true)}
-                    className="text-[11px] px-2"
+                    className="!px-2 text-[11px]"
                     title="See what changed and restore an earlier version"
+                    aria-label="History"
+                    icon={<HistoryIcon className="w-3.5 h-3.5" />}
                     data-testid="btn-history"
-                  >
-                    History
-                  </Button>
+                  />
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => setIsExportOpen(true)}
-                    className="text-[11px] px-2"
+                    className="!px-2 text-[11px]"
                     title="Download the whole project"
+                    aria-label="Export"
+                    icon={<DownloadIcon className="w-3.5 h-3.5" />}
                     data-testid="btn-export"
-                  >
-                    Export
-                  </Button>
+                  />
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => setIsShareOpen(true)}
-                    className="text-[11px] px-2"
+                    className="!px-2 text-[11px]"
                     title="Invite a supervisor or viewer"
+                    aria-label="Share"
                     icon={<ShareIcon className="w-3.5 h-3.5" />}
                     data-testid="btn-share"
-                  >
-                    Share
-                  </Button>
+                  />
                 </>
                 )}
               </>
@@ -1163,13 +1165,12 @@ export function AppShell(): JSX.Element {
                 onClick={() => (reader.open ? setReader((r) => ({ ...r, open: false })) : openReader())}
                 aria-pressed={reader.open}
                 disabled={!isReady}
-                className={`text-[12px] px-2 ${reader.open ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                className={`!px-2 text-[12px] ${reader.open ? 'bg-sunken-2 text-ink-strong' : ''}`}
                 title="Read a web page and turn passages into cited cards"
+                aria-label="Read"
                 icon={<ReaderIcon className="w-3.5 h-3.5" />}
                 data-testid="btn-reader"
-              >
-                Read
-              </Button>
+              />
               ) : undefined
             }
             observationsSlot={
@@ -1188,12 +1189,14 @@ export function AppShell(): JSX.Element {
                 aria-expanded={isReadinessOpen}
                 aria-pressed={isReadinessOpen}
                 disabled={!isReady}
-                className={`text-[12px] px-2 ${isReadinessOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                className={`!px-2 text-[12px] ${isReadinessOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
                 title="Open Research Readiness Assessment"
+                aria-label={!isReadinessOpen && readinessErrorCount > 0
+                  ? `Readiness, ${readinessErrorCount} active ${readinessErrorCount === 1 ? 'error' : 'errors'}`
+                  : 'Readiness'}
                 icon={<ReadinessIcon className="w-3.5 h-3.5" />}
                 data-testid="readiness-toggle"
               >
-                <span>Readiness</span>
                 {!isReadinessOpen && readinessErrorCount > 0 && (
                   <span
                     className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger-fill text-white font-sans text-[11px] font-medium leading-none"
@@ -1224,13 +1227,12 @@ export function AppShell(): JSX.Element {
                 }
                 aria-pressed={isMethodologyOpen}
                 disabled={!isReady}
-                className={`text-[12px] px-2 ${isMethodologyOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                className={`!px-2 text-[12px] ${isMethodologyOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
                 title="Methodology diagnostic, consistency checks and instruments"
+                aria-label="Methodology"
                 icon={<MethodologyIcon className="w-3.5 h-3.5" />}
                 data-testid="btn-methodology"
-              >
-                Methodology
-              </Button>
+              />
               ) : undefined
             }
             discoverSlot={

@@ -162,3 +162,24 @@ export function DiscoverIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
     </svg>
   );
 }
+
+/** Integrity glyph: a shield with a check mark. */
+export function IntegrityIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg {...ICON_DEFAULTS} {...props}>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
+/** Export / download glyph. */
+export function DownloadIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg {...ICON_DEFAULTS} {...props}>
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M20 21H4" />
+    </svg>
+  );
+}

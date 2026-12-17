@@ -64,12 +64,12 @@ export function ObservationsToggle({
       disabled={disabled}
       aria-expanded={open}
       aria-pressed={open}
-      className={`text-[12px] px-2 ${open ? 'bg-sunken-2 text-ink-strong' : ''}`}
+      className={`!px-2 text-[12px] ${open ? 'bg-sunken-2 text-ink-strong' : ''}`}
       title="Open Observations panel"
+      aria-label={!open && count > 0 ? `Observations (${count})` : 'Observations'}
       icon={<ObservationsIcon className="w-3.5 h-3.5" />}
       data-testid="observations-toggle"
     >
-      <span>Observations</span>
       {!open && count > 0 && (
         <span
           className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-white font-sans text-[11px] font-medium leading-none"

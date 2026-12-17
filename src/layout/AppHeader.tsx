@@ -134,9 +134,9 @@ export function AppHeader({
   };
 
   return (
-    <header className="h-12 w-full bg-panel border-b border-rule flex items-center justify-between gap-4 pl-2 pr-2 shrink-0 select-none z-30">
+    <header className="min-h-12 w-full bg-panel border-b border-rule flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2 py-1.5 shrink-0 select-none z-30">
       {/* Left: sidebar affordance (only while collapsed) + project title */}
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex min-w-0 max-w-full items-center gap-2">
         {!isSidebarOpen && onToggleSidebar && (
           <>
             <button
@@ -163,7 +163,7 @@ export function AppHeader({
           </>
         )}
 
-        <div className={`flex items-center min-w-0 ${isSidebarOpen ? 'pl-2' : ''}`}>
+        <div className={`flex min-w-0 flex-1 items-center ${isSidebarOpen ? 'pl-2' : ''}`}>
           {isEditingTitle ? (
             <input
               type="text"
@@ -180,13 +180,13 @@ export function AppHeader({
               autoFocus
               maxLength={titleMaxLength}
               aria-label="Project title"
-              className="font-sans text-[17px] font-medium text-ink-strong border-b border-ink-strong bg-transparent outline-none px-1 py-0.5 min-w-[220px]"
+              className="font-sans text-[17px] font-medium text-ink-strong border-b border-ink-strong bg-transparent outline-none px-1 py-0.5 w-[220px] min-w-0 max-w-full"
             />
           ) : (
             <button
               type="button"
               onClick={() => !readOnly && setIsEditingTitle(true)}
-              className={`group flex items-center gap-1.5 min-w-0 py-1 px-1.5 rounded-[6px] transition-colors ${
+              className={`group flex max-w-[320px] items-center gap-1.5 min-w-0 py-1 px-1.5 rounded-[6px] transition-colors ${
                 readOnly ? 'cursor-default' : 'cursor-text hover:bg-sunken'
               }`}
               title={readOnly ? undefined : 'Rename project'}
@@ -199,7 +199,7 @@ export function AppHeader({
               )}
             </button>
           )}
-          <span className="ml-2 font-sans text-[11.5px] text-muted whitespace-nowrap shrink-0">
+          <span className="ml-2 hidden min-[1760px]:inline font-sans text-[11.5px] text-muted whitespace-nowrap shrink-0">
             {nodeCount} {nodeCount === 1 ? 'idea' : 'ideas'} · {connectionCount}{' '}
             {connectionCount === 1 ? 'connection' : 'connections'}
           </span>
@@ -207,7 +207,7 @@ export function AppHeader({
       </div>
 
       {/* Right: type highlight, help, primary action, inspector toggle */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1 min-[1600px]:w-auto min-[1600px]:flex-1 min-[1760px]:gap-1.5">
         {viewMode && onViewModeChange && (
           <div
             className="flex items-center h-8 border border-rule-2 rounded-[6px] p-0.5 bg-panel"
@@ -223,7 +223,7 @@ export function AppHeader({
                 aria-checked={viewMode === mode}
                 title={hint}
                 onClick={() => onViewModeChange(mode)}
-                className={`h-full px-2.5 rounded-[6px] font-sans text-[12px] font-medium transition-colors cursor-pointer ${
+                className={`h-full px-2 2xl:px-2.5 rounded-[6px] font-sans text-[12px] font-medium transition-colors cursor-pointer ${
                   viewMode === mode ? 'bg-inverse text-on-inverse' : 'text-muted hover:text-ink-strong hover:bg-sunken'
                 }`}
                 data-testid={`view-mode-${mode}`}
@@ -286,15 +286,15 @@ export function AppHeader({
             variant="ghost"
             onClick={() => setIsGuideOpen((v) => !v)}
             aria-expanded={isGuideOpen}
-            className={`text-[12px] px-2 ${isGuideOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+            aria-label="Guide"
+            title="Guide"
+            className={`!px-2 text-[12px] ${isGuideOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
             icon={<GuideIcon className="w-3.5 h-3.5" />}
             data-testid="btn-guide"
-          >
-            Guide
-          </Button>
+          />
           {isGuideOpen && (
             <div
-              className="absolute right-0 top-[calc(100%+6px)] w-[280px] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50"
+              className="absolute right-0 top-[calc(100%+6px)] w-[280px] max-w-[calc(100vw-1rem)] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50"
               role="dialog"
               aria-label="Canvas guide"
               data-testid="guide-popover"
