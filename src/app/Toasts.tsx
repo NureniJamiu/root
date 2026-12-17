@@ -1,4 +1,11 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
+import {
+  ToastContainer,
+  toast as reactToast,
+  type ToastOptions as ReactToastOptions,
+  type TypeOptions,
+  type UpdateOptions,
+} from 'react-toastify/unstyled';
 
 import { onSaveError as onStoreSaveError } from '../data';
 import { onLoadError, onSaveError as onPersistenceSaveError } from '../persistence';
@@ -49,38 +56,29 @@ export interface Toast {
 }
 
 let toastCounter = 0;
-let toasts: readonly Toast[] = [];
-const EMPTY_TOASTS: readonly Toast[] = [];
-const listeners = new Set<() => void>();
+const toasts = new Map<number, Toast>();
+const keyToId = new Map<string, number>();
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
 /** How long (ms) before a non-sticky toast auto-dismisses. */
 const TOAST_LIFETIME_MS = 4_000;
 
-function notify(): void {
-  for (const listener of listeners) listener();
-}
+reactToast.onChange((item) => {
+  if (item.status === 'removed' && typeof item.id === 'number') {
+    removeLocalToast(item.id);
+  }
+});
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function getSnapshot(): readonly Toast[] {
-  return toasts;
-}
-
-function getServerSnapshot(): readonly Toast[] {
-  return EMPTY_TOASTS;
-}
-
-function clearTimer(id: number): void {
+function removeLocalToast(id: number): void {
   const timer = timers.get(id);
   if (timer !== undefined) {
     clearTimeout(timer);
     timers.delete(id);
+  }
+  const toast = toasts.get(id);
+  toasts.delete(id);
+  if (toast?.key !== undefined && keyToId.get(toast.key) === id) {
+    keyToId.delete(toast.key);
   }
 }
 
@@ -95,43 +93,173 @@ function isSticky(toast: Toast): boolean {
   );
 }
 
-function scheduleDismiss(id: number, durationMs: number = TOAST_LIFETIME_MS): void {
-  clearTimer(id);
-  const toast = toasts.find((t) => t.id === id);
-  if (!toast || isSticky(toast)) return;
-  const timer = setTimeout(() => {
-    timers.delete(id);
-    removeToast(id);
-  }, durationMs);
-  timers.set(id, timer);
+function isProgressToast(kind: ToastKind): boolean {
+  return kind === 'loading' || kind === 'processing';
 }
 
-function removeToast(id: number): void {
-  clearTimer(id);
-  const next = toasts.filter((t) => t.id !== id);
-  if (next.length === toasts.length) return;
-  toasts = next;
-  notify();
+function scheduleDismiss(id: number, durationMs: number = TOAST_LIFETIME_MS): void {
+  const timer = timers.get(id);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    timers.delete(id);
+  }
+  const toast = toasts.get(id);
+  if (!toast || isSticky(toast)) return;
+  timers.set(
+    id,
+    setTimeout(() => {
+      timers.delete(id);
+      dismissToast(id);
+    }, durationMs),
+  );
 }
 
 /** Remove every toast (for tests and sign-out). */
 export function clearToasts(): void {
-  for (const id of timers.keys()) clearTimeout(timers.get(id));
+  for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
-  toasts = [];
-  notify();
+  toasts.clear();
+  keyToId.clear();
+  reactToast.dismiss();
+  reactToast.clearWaitingQueue();
 }
 
 /** Dismiss one toast by id. */
 export function dismissToast(id: number): void {
-  removeToast(id);
+  removeLocalToast(id);
+  reactToast.dismiss(id);
+}
+
+const TYPE_BY_KIND: Record<ToastKind, TypeOptions> = {
+  loading: 'info',
+  processing: 'info',
+  info: 'info',
+  success: 'success',
+  warning: 'warning',
+  error: 'error',
+};
+
+const TONE_TOKEN: Record<ToastKind, string> = {
+  loading: 'topic',
+  processing: 'topic',
+  info: 'topic',
+  success: 'finding',
+  warning: 'evidence',
+  error: 'question',
+};
+
+// react-toastify debounces updates by 100ms by default. Keyed progress → result
+// updates and imperative updates should replace the toast immediately instead.
+const IMMEDIATE_UPDATE = { delay: undefined } as unknown as UpdateOptions;
+
+function reactToastOptions(toast: Toast, durationMs?: number): ReactToastOptions {
+  return {
+    toastId: toast.id,
+    type: TYPE_BY_KIND[toast.kind],
+    autoClose: isSticky(toast) ? false : (durationMs ?? TOAST_LIFETIME_MS),
+    isLoading: isProgressToast(toast.kind),
+    closeButton: false,
+    customProgressBar: true,
+    closeOnClick: false,
+    draggable: false,
+    pauseOnHover: false,
+    pauseOnFocusLoss: false,
+    icon: false,
+  };
+}
+
+function updateOptions(toast: Toast, durationMs?: number): UpdateOptions {
+  return {
+    ...reactToastOptions(toast, durationMs),
+    render: <ToastCard toast={toast} />,
+    ...IMMEDIATE_UPDATE,
+  };
+}
+
+function ToastCard({ toast }: { readonly toast: Toast }): JSX.Element {
+  const token = TONE_TOKEN[toast.kind];
+  return (
+    <div
+      data-testid="toast"
+      data-kind={toast.kind}
+      role={toast.kind === 'error' ? 'alert' : 'status'}
+      aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+      className="pointer-events-auto flex max-w-full items-center gap-2.5 rounded-[8px] border bg-panel px-3.5 py-2.5 font-sans text-[13px] leading-[19px] text-ink-strong shadow-[0_8px_24px_-14px_rgb(var(--shadow)/0.35)]"
+      style={{ borderColor: `rgb(var(--${token}) / 0.45)` }}
+    >
+      {isProgressToast(toast.kind) ? (
+        <span
+          aria-hidden="true"
+          data-testid="toast-spinner"
+          className="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-t-transparent animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]"
+          style={{ borderColor: `rgb(var(--${token}))`, borderTopColor: 'transparent' }}
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 shrink-0 rounded-full"
+          style={{ background: `rgb(var(--${token}))` }}
+        />
+      )}
+      <span className="min-w-0 break-words" style={{ letterSpacing: '-0.01em' }}>
+        {toast.message}
+      </span>
+      {toast.retry && (
+        <button
+          type="button"
+          onClick={() => {
+            const retry = toast.retry;
+            dismissToast(toast.id);
+            retry?.();
+          }}
+          className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-ink-strong underline underline-offset-2 hover:text-topic cursor-pointer"
+          data-testid="toast-retry"
+        >
+          Retry
+        </button>
+      )}
+      {toast.reload && (
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-ink-strong underline underline-offset-2 hover:text-topic cursor-pointer"
+          data-testid="toast-reload"
+        >
+          Reload
+        </button>
+      )}
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            const action = toast.action;
+            dismissToast(toast.id);
+            action?.onClick();
+          }}
+          className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-topic underline underline-offset-2 hover:text-topic-strong cursor-pointer"
+          data-testid="toast-action"
+        >
+          {toast.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => dismissToast(toast.id)}
+        aria-label="Dismiss"
+        className="shrink-0 bg-transparent border-0 p-0 leading-none text-muted hover:text-ink-strong cursor-pointer"
+        style={{ fontFamily: 'inherit', fontSize: 14 }}
+        data-testid="toast-dismiss"
+      >
+        ✕
+      </button>
+    </div>
+  );
 }
 
 /** Update an existing toast in place, for example when a loading request finishes. */
 export function updateToast(id: number, update: ToastUpdate): boolean {
-  const index = toasts.findIndex((t) => t.id === id);
-  if (index === -1) return false;
-  const prev = toasts[index]!;
+  const prev = toasts.get(id);
+  if (!prev) return false;
   const next: Toast = {
     id: prev.id,
     message: update.message ?? prev.message,
@@ -142,8 +270,8 @@ export function updateToast(id: number, update: ToastUpdate): boolean {
     ...(update.retry !== undefined ? { retry: update.retry } : {}),
     ...(update.action !== undefined ? { action: update.action } : {}),
   };
-  toasts = toasts.map((t, i) => (i === index ? next : t));
-  notify();
+  toasts.set(id, next);
+  reactToast.update(id, updateOptions(next, update.durationMs));
   scheduleDismiss(id, update.durationMs);
   return true;
 }
@@ -153,25 +281,29 @@ export function updateToast(id: number, update: ToastUpdate): boolean {
  * progress toast can turn into its success or error result.
  */
 export function showToast(message: string, options: ToastOptions = {}): number {
-  const existing = options.key !== undefined ? toasts.find((t) => t.key === options.key) : undefined;
-  if (existing) {
-    // A keyed update replaces the transient state of the previous toast:
-    // a loading toast turning into a result must not inherit stale sticky
-    // flags or action buttons from the earlier state.
-    const next: Toast = {
-      id: existing.id,
-      message,
-      kind: options.kind ?? existing.kind,
-      ...(existing.key !== undefined ? { key: existing.key } : {}),
-      ...(options.persistent !== undefined ? { persistent: options.persistent } : {}),
-      ...(options.reload !== undefined ? { reload: options.reload } : {}),
-      ...(options.retry !== undefined ? { retry: options.retry } : {}),
-      ...(options.action !== undefined ? { action: options.action } : {}),
-    };
-    toasts = toasts.map((t) => (t.id === existing.id ? next : t));
-    notify();
-    scheduleDismiss(existing.id, options.durationMs);
-    return existing.id;
+  if (options.key !== undefined) {
+    const existingId = keyToId.get(options.key);
+    const existing = existingId !== undefined ? toasts.get(existingId) : undefined;
+    if (existing) {
+      // A keyed update replaces the transient state of the previous toast:
+      // a loading toast turning into a result must not inherit stale sticky
+      // flags or action buttons from the earlier state.
+      const next: Toast = {
+        id: existing.id,
+        message,
+        kind: options.kind ?? existing.kind,
+        ...(existing.key !== undefined ? { key: existing.key } : {}),
+        ...(options.persistent !== undefined ? { persistent: options.persistent } : {}),
+        ...(options.reload !== undefined ? { reload: options.reload } : {}),
+        ...(options.retry !== undefined ? { retry: options.retry } : {}),
+        ...(options.action !== undefined ? { action: options.action } : {}),
+      };
+      toasts.set(next.id, next);
+      reactToast.update(next.id, updateOptions(next, options.durationMs));
+      scheduleDismiss(next.id, options.durationMs);
+      return next.id;
+    }
+    if (existingId !== undefined) keyToId.delete(options.key);
   }
 
   const id = ++toastCounter;
@@ -185,8 +317,9 @@ export function showToast(message: string, options: ToastOptions = {}): number {
     ...(options.retry !== undefined ? { retry: options.retry } : {}),
     ...(options.action !== undefined ? { action: options.action } : {}),
   };
-  toasts = [...toasts, toast];
-  notify();
+  toasts.set(id, toast);
+  if (options.key !== undefined) keyToId.set(options.key, id);
+  reactToast(<ToastCard toast={toast} />, reactToastOptions(toast, options.durationMs));
   scheduleDismiss(id, options.durationMs);
   return id;
 }
@@ -222,26 +355,11 @@ export function showInfo(message: string, options: Omit<ToastOptions, 'kind'> = 
   return showToast(message, { ...options, kind: 'info' });
 }
 
-const TONE_TOKEN: Record<ToastKind, string> = {
-  loading: 'topic',
-  processing: 'topic',
-  info: 'topic',
-  success: 'finding',
-  warning: 'evidence',
-  error: 'question',
-};
-
-function isProgressToast(kind: ToastKind): boolean {
-  return kind === 'loading' || kind === 'processing';
-}
-
 /**
  * Subscribes to the data-store and persistence error buses and renders each
  * notification as a dismissable toast with a state-specific tone and action.
  */
 export function ToastSurface(): JSX.Element {
-  const current = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-
   useEffect(() => {
     // Schema-level errors from the data store.
     const unsubStore = onStoreSaveError((detail) => {
@@ -264,95 +382,24 @@ export function ToastSurface(): JSX.Element {
     };
   }, []);
 
-  if (current.length === 0) return <></>;
-
   return (
-    <div
-      data-testid="toast-surface"
-      role="status"
-      aria-live="polite"
-      className="fixed top-4 right-4 z-[100] flex flex-col items-end gap-2 w-[max-content] max-w-[min(420px,calc(100vw-32px))] pointer-events-none"
-    >
-      {current.map((toast) => {
-        const token = TONE_TOKEN[toast.kind];
-        return (
-          <div
-            key={toast.id}
-            data-testid="toast"
-            data-kind={toast.kind}
-            role={toast.kind === 'error' ? 'alert' : 'status'}
-            aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
-            className="pointer-events-auto flex items-center gap-2.5 rounded-[8px] border bg-panel px-3.5 py-2.5 font-sans text-[13px] leading-[19px] text-ink-strong shadow-[0_8px_24px_-14px_rgb(var(--shadow)/0.35)] max-w-full"
-            style={{ borderColor: `rgb(var(--${token}) / 0.45)` }}
-          >
-            {isProgressToast(toast.kind) ? (
-              <span
-                aria-hidden="true"
-                data-testid="toast-spinner"
-                className="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-t-transparent animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]"
-                style={{ borderColor: `rgb(var(--${token}))`, borderTopColor: 'transparent' }}
-              />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ background: `rgb(var(--${token}))` }}
-              />
-            )}
-            <span className="min-w-0 break-words" style={{ letterSpacing: '-0.01em' }}>
-              {toast.message}
-            </span>
-            {toast.retry && (
-              <button
-                type="button"
-                onClick={() => {
-                  const retry = toast.retry;
-                  dismissToast(toast.id);
-                  retry?.();
-                }}
-                className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-ink-strong underline underline-offset-2 hover:text-topic cursor-pointer"
-                data-testid="toast-retry"
-              >
-                Retry
-              </button>
-            )}
-            {toast.reload && (
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-ink-strong underline underline-offset-2 hover:text-topic cursor-pointer"
-                data-testid="toast-reload"
-              >
-                Reload
-              </button>
-            )}
-            {toast.action && (
-              <button
-                type="button"
-                onClick={() => {
-                  const action = toast.action;
-                  dismissToast(toast.id);
-                  action?.onClick();
-                }}
-                className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-topic underline underline-offset-2 hover:text-topic-strong cursor-pointer"
-                data-testid="toast-action"
-              >
-                {toast.action.label}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => dismissToast(toast.id)}
-              aria-label="Dismiss"
-              className="shrink-0 bg-transparent border-0 p-0 leading-none text-muted hover:text-ink-strong cursor-pointer"
-              style={{ fontFamily: 'inherit', fontSize: 14 }}
-              data-testid="toast-dismiss"
-            >
-              ✕
-            </button>
-          </div>
-        );
-      })}
+    <div data-testid="toast-surface" className="contents">
+      <ToastContainer
+        position="top-right"
+        transition={false}
+        autoClose={TOAST_LIFETIME_MS}
+        closeButton={false}
+        customProgressBar
+        closeOnClick={false}
+        draggable={false}
+        pauseOnHover={false}
+        pauseOnFocusLoss={false}
+        role="presentation"
+        theme="light"
+        aria-label="Notifications"
+        className="pointer-events-none fixed top-4 right-4 z-[100] flex w-[max-content] max-w-[min(420px,calc(100vw-32px))] flex-col items-end gap-2"
+        toastClassName="max-w-full"
+      />
     </div>
   );
 }
