@@ -1125,6 +1125,7 @@ export function AppShell(): JSX.Element {
             activeTypeFilter={activeTypeFilter}
             onSelectTypeFilter={setActiveTypeFilter}
             onNavigateHome={() => navigateTo('/')}
+            saveStatus={saveStatus}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             readOnly={!isOwner}
@@ -1142,16 +1143,6 @@ export function AppShell(): JSX.Element {
                 />
                 {isOwner && (
                 <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setIsHistoryOpen(true)}
-                    className="!px-2 text-[11px]"
-                    title="See what changed and restore an earlier version"
-                    aria-label="History"
-                    icon={<HistoryIcon className="w-3.5 h-3.5" />}
-                    data-testid="btn-history"
-                  />
                   <Button
                     size="sm"
                     variant="ghost"
@@ -1176,6 +1167,22 @@ export function AppShell(): JSX.Element {
                 )}
               </>
             }
+            historySlot={
+              isOwner ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setIsHistoryOpen(true)}
+                  className="text-[12px]"
+                  title="See what changed and restore an earlier version"
+                  aria-label="History"
+                  icon={<HistoryIcon className="w-3.5 h-3.5" />}
+                  data-testid="btn-history"
+                >
+                  Version history
+                </Button>
+              ) : undefined
+            }
             readerSlot={
               isOwner ? (
               <Button
@@ -1184,12 +1191,14 @@ export function AppShell(): JSX.Element {
                 onClick={() => (reader.open ? setReader((r) => ({ ...r, open: false })) : openReader())}
                 aria-pressed={reader.open}
                 disabled={!isReady}
-                className={`!px-2 text-[12px] ${reader.open ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                className={`text-[12px] ${reader.open ? 'bg-sunken-2 text-ink-strong' : ''}`}
                 title="Read a web page and turn passages into cited cards"
                 aria-label="Read"
                 icon={<ReaderIcon className="w-3.5 h-3.5" />}
                 data-testid="btn-reader"
-              />
+              >
+                Read web page
+              </Button>
               ) : undefined
             }
             observationsSlot={
@@ -1389,7 +1398,6 @@ export function AppShell(): JSX.Element {
                 onOpenEditor={isOwner ? (id) => canvasActions.openEditor(id) : undefined}
                 onAddChild={(id) => toolbarCallbacks.onAddChild(id)}
                 dragInfo={dragInfo}
-                saveStatus={saveStatus}
                 onOpenDocumentAt={handleOpenDocumentAt}
                 onInsertInDocument={isOwner && showDocs && activeDocument ? handleInsertInDocument : undefined}
                 onDraftFromBranch={isOwner && isReady ? handleDraftFromBranch : undefined}

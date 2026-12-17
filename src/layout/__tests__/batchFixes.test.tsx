@@ -219,6 +219,9 @@ describe('Batch Fixes Verification', () => {
     fireEvent.click(screen.getByTestId('btn-toggle-inspector'));
     expect(onToggleInspector).toHaveBeenCalledTimes(1);
 
+    // Secondary utilities stay tucked away until the overflow menu opens.
+    expect(screen.queryByTestId('type-filter-select')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('btn-header-menu'));
     fireEvent.change(screen.getByTestId('type-filter-select'), { target: { value: 'question' } });
     expect(onSelectTypeFilter).toHaveBeenCalledWith('question');
 
@@ -247,6 +250,41 @@ describe('Batch Fixes Verification', () => {
     expect(screen.getByLabelText('Root')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('btn-toggle-sidebar'));
     expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+  });
+
+  it('AppHeader shows the save state beside the title and tucks tools in a menu', () => {
+    render(
+      <AppHeader
+        title="My Canvas"
+        nodeCount={1}
+        connectionCount={0}
+        onAddNode={vi.fn()}
+        saveStatus="saving"
+        historySlot={
+          <button type="button" data-testid="test-history">
+            Version history
+          </button>
+        }
+        readerSlot={
+          <button type="button" data-testid="test-reader">
+            Read web page
+          </button>
+        }
+        onSelectTypeFilter={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('save-status')).toHaveAttribute('data-status', 'saving');
+    expect(screen.queryByTestId('test-history')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('test-reader')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('btn-header-menu'));
+    expect(screen.getByTestId('header-menu')).toBeInTheDocument();
+    expect(screen.getByTestId('test-history')).toBeInTheDocument();
+    expect(screen.getByTestId('test-reader')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('header-menu')).not.toBeInTheDocument();
   });
 
   it('CanvasView toolbar is the single home for pan, zoom, fit, root and auto layout', () => {

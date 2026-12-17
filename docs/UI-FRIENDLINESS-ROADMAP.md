@@ -59,8 +59,8 @@
   - **Methodology** (moved out of the top bar)
 - [x] **Bottom Utility Area:** Help/Guide trigger, Settings link, and the clickable Profile trigger.
 
-### Step 6: Dashboard Top Bar Tidyness
-- [ ] **Declutter `AppHeader.tsx`:** With `Library` and `Methodology` moved to the sidebar, keep the top bar focused on:
+### Step 6: Dashboard Top Bar Tidyness (Done)
+- [x] **Declutter `AppHeader.tsx`:** With `Library` and `Methodology` moved to the sidebar, keep the top bar focused on:
   - **Left:** Sidebar toggle (when collapsed), editable Project Title, and a subtle `Saved / Saving…` indicator (moved from `NodeInspectorRail.tsx`).
   - **Center/Right:** Focused view switcher (`Canvas | Split | Write`), `AI` assistant, `Share`, `+ Add Idea`, and `Inspector` toggle.
   - **Overflow (`···`) Menu:** Move secondary utilities (`History`, `Type filter`, `Read web page`) into a clean menu.

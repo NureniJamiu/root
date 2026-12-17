@@ -229,3 +229,14 @@ export function SettingsIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
     </svg>
   );
 }
+
+/** Overflow glyph: three horizontal dots. */
+export function MoreIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg {...ICON_DEFAULTS} {...props}>
+      <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

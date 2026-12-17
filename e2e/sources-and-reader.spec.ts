@@ -31,6 +31,7 @@ test('extract a passage from the reader as a cited finding', async ({ dashboard:
     await route.fulfill({ json: PAGE });
   });
 
+  await page.getByTestId('btn-header-menu').click();
   await page.getByTestId('btn-reader').click();
   await page.getByTestId('source-reader-url').fill('news.example.com/sleep');
   await page.getByTestId('source-reader-go').click();
@@ -60,6 +61,7 @@ test('extract a passage from the reader as a cited finding', async ({ dashboard:
 
 test('a selection that runs past the end of the page text still extracts the passage', async ({ dashboard: page }) => {
   await page.route('**/api/reader', (route) => route.fulfill({ json: PAGE }));
+  await page.getByTestId('btn-header-menu').click();
   await page.getByTestId('btn-reader').click();
   await page.getByTestId('source-reader-url').fill('news.example.com/sleep');
   await page.getByTestId('source-reader-go').click();
@@ -85,6 +87,7 @@ test('the extract actions stay on one line inside the reader for a word at the e
   // A taller, wrapped toolbar covered the passage, so the third click of a triple-click landed on it.
   const long = 'People who slept after learning remembered twenty percent more of the word list the next day than those who stayed awake all night long.';
   await page.route('**/api/reader', (route) => route.fulfill({ json: { ...PAGE, blocks: [{ kind: 'paragraph', text: long }] } }));
+  await page.getByTestId('btn-header-menu').click();
   await page.getByTestId('btn-reader').click();
   await page.getByTestId('source-reader-url').fill('news.example.com/sleep');
   await page.getByTestId('source-reader-go').click();
@@ -150,6 +153,7 @@ test('paste text from a site the reader cannot open', async ({ dashboard: page }
   await page.route('**/api/reader', (route) =>
     route.fulfill({ status: 422, json: { error: 'This site checks for a real browser before showing the page, so the reader cannot open it. Open it in your browser and paste the text instead.' } }),
   );
+  await page.getByTestId('btn-header-menu').click();
   await page.getByTestId('btn-reader').click();
   await page.getByTestId('source-reader-url').fill('https://journal.example.org/paper');
   await page.getByTestId('source-reader-go').click();
@@ -175,6 +179,7 @@ const PAPER = [
 
 test('open a PDF from the computer and extract a passage', async ({ dashboard: page }) => {
   const { makePdf } = await import('./pdf');
+  await page.getByTestId('btn-header-menu').click();
   await page.getByTestId('btn-reader').click();
   await page.getByTestId('source-reader-file').setInputFiles({
     name: 'older-adults.pdf',
@@ -206,6 +211,7 @@ test('read a PDF link through the server', async ({ dashboard: page }) => {
       body: makePdf(PAPER),
     }),
   );
+  await page.getByTestId('btn-header-menu').click();
   await page.getByTestId('btn-reader').click();
   await page.getByTestId('source-reader-url').fill('https://example.org/papers/older-adults.pdf');
   await page.getByTestId('source-reader-go').click();

@@ -20,7 +20,6 @@ import { useLibraryStore } from '../library';
 import type { LibraryEntryDetail } from '../library';
 import { needsPassagePrompt, sourceCardForEvidenceEdge } from '../canvas';
 import type { DragState } from '../canvas';
-import type { SaveStatus } from '../lib/save-queue';
 import { formatReference } from '../lib/citation';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -35,8 +34,6 @@ export interface NodeInspectorRailProps {
   readonly onAddChild?: (parentId: UUID) => void;
   readonly onClose?: () => void;
   readonly dragInfo?: DragState | null;
-  /** State of the project's save pipeline; drives the "Saved" indicator. */
-  readonly saveStatus?: SaveStatus;
   /** Open a document and show where it cites `nodeId`. */
   readonly onOpenDocumentAt?: (documentId: string, nodeId: UUID) => void;
   /** Insert the idea's card into the open document (set only while one is open). */
@@ -70,30 +67,6 @@ export interface NodeInspectorRailProps {
   readonly projectId?: string;
   readonly canComment?: boolean;
   readonly isOwner?: boolean;
-}
-
-const SAVE_LABELS: Record<SaveStatus, string> = {
-  saved: 'Saved',
-  saving: 'Saving…',
-  error: 'Not saved — retrying',
-};
-
-function SaveIndicator({ status }: { readonly status: SaveStatus }): JSX.Element {
-  return (
-    <div
-      className="flex items-center gap-1.5 font-sans text-[11.5px] text-muted"
-      role="status"
-      data-testid="save-status"
-      data-status={status}
-    >
-      <span
-        className={`w-1.5 h-1.5 rounded-full ${
-          status === 'error' ? 'bg-danger-fill' : status === 'saving' ? 'bg-muted' : 'bg-accent'
-        }`}
-      />
-      <span className={status === 'error' ? 'text-danger' : undefined}>{SAVE_LABELS[status]}</span>
-    </div>
-  );
 }
 
 /** Small heading over a section of the read-only view. */
@@ -617,7 +590,6 @@ export function NodeInspectorRail({
   onOpenEditor,
   onClose,
   dragInfo,
-  saveStatus = 'saved',
   onOpenDocumentAt,
   onInsertInDocument,
   onDraftFromBranch,
@@ -992,9 +964,9 @@ export function NodeInspectorRail({
         )}
       </div>
 
-      {/* Footer: drag position while moving the idea, otherwise the save state */}
-      <div className="border-t border-rule bg-panel px-4 py-3 flex flex-col gap-3 shrink-0 select-none">
-        {isSelectedDragging && dragInfo ? (
+      {/* Footer: drag position while moving the idea */}
+      {isSelectedDragging && dragInfo && (
+        <div className="border-t border-rule bg-panel px-4 py-3 flex flex-col gap-3 shrink-0 select-none">
           <div className="flex items-center justify-between font-sans text-[11px] text-ink-3">
             <span>
               POSITION: <strong className="text-topic">X: {dragInfo.currentX} Y: {dragInfo.currentY}</strong>
@@ -1006,10 +978,8 @@ export function NodeInspectorRail({
               </strong>
             </span>
           </div>
-        ) : (
-          <SaveIndicator status={saveStatus} />
-        )}
-      </div>
+        </div>
+      )}
     </aside>
   );
 }

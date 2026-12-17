@@ -97,6 +97,7 @@ test('a supervisor reads, cannot edit, and comments on a shared project', async 
   await expect(owner.getByTestId('feedback-panel').getByText(/Deleted by/)).toBeVisible();
   await expect(owner.getByTestId('feedback-panel')).not.toContainText('This objective needs a measurable outcome.');
 
+  await owner.getByTestId('btn-header-menu').click();
   await owner.getByTestId('btn-history').click();
   await expect(owner.getByTestId('history-drawer')).toContainText('Deleted a comment by');
   await expect(owner.getByTestId('history-drawer')).toContainText('This objective needs a measurable outcome.');
