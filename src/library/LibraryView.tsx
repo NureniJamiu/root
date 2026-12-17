@@ -1,17 +1,17 @@
 /**
  * `LibraryView` — the Researcher's personal Evidence_Library screen.
  *
- * Displays all Library_Entries owned by the Researcher across projects with:
+ * Displays all Library_Entries owned by the Researcher across projects as flat
+ * rows divided by hairline rules:
  *   - Title, authors, publication year, container (all rendered as plain text)
- *   - Origin badge (`researcher`, `import`, `ai`) (Requirement 15.8)
- *   - Content_State label (`"Reference only, no text"` for `metadata-only`
- *     plus an Attach PDF action and unavailable AI extraction indicator;
- *     `"Processing"`, `"Full text"`, `"Failed"`) (Requirements 6.2, 6.6)
- *   - Active/latest Ingestion_Job status, Pipeline_Stage, creation time to the
- *     minute in local time, and failure stage + plain-language reason + Retry
- *     button for failed jobs (Requirements 4.2, 4.3, 4.4, 4.5, 4.11)
+ *   - One essential status indicator per row: the Content_State label
+ *     (`"Reference only, no text"` for `metadata-only` plus an Attach PDF
+ *     action and unavailable AI extraction indicator; `"Processing"`,
+ *     `"Full text"`, `"Failed"`) (Requirements 6.2, 6.6)
+ *   - Transient ingestion progress and failure details surface through toasts;
+ *     a failed row keeps only a compact Retry action (Requirements 4.2–4.5)
  *   - Source_Quality label on the entry and each Project_Inclusion's project
- *     name, Inclusion_Status, Origin, AI reason (plain text), and separately
+ *     name, plain-text Inclusion_Status, Origin, AI reason, and separately
  *     labelled Source_Relevance (Requirements 15.8, 16.5)
  *
  * Polling (Requirements 4.2–4.5, 4.7, 4.9, 6.6):
@@ -25,19 +25,19 @@
  * Extension slots for downstream tasks:
  *   - `entryPointsSlot`: Task 14.2 Entry_Point controls (upload, DOI, URL,
  *     Library_Search, BibTeX/RIS import/export).
- *   - `renderDetail`: Task 14.3 Entry detail view when an entry is selected.
+ *   - `renderDetail`: Task 14.3 Entry detail view shown in a centered modal when an entry is selected.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import type { PassageAnchor } from '../data/anchor';
-import type {
-  ContentState,
-  IngestionStage,
-  JobStatus,
-} from '../lib/library-store';
+import type { ContentState, IngestionStage, JobStatus } from '../lib/library-store';
+import { showError, showInfo, showLoading, showProcessing, showSuccess, showWarning } from '../app/Toasts';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { LearnLink } from '../ui/LearnLink';
 import * as libraryApi from './api';
 import type {
   InclusionStatus,
@@ -66,7 +66,7 @@ export interface LibraryViewProps {
   readonly projects?: readonly LibraryProjectSummary[];
   /** Currently active project id in the workspace, if any. */
   readonly activeProjectId?: string | null;
-  /** Controlled selected entry id (for Task 14.3 detail pane / external links). */
+  /** Controlled selected entry id (opens the detail modal / for external links). */
   readonly selectedEntryId?: string | null;
   /** Called when the user selects or deselects an entry row. */
   readonly onSelectEntry?: (entryId: string | null) => void;
@@ -74,7 +74,7 @@ export interface LibraryViewProps {
   readonly onClose?: () => void;
   /** Slot for Task 14.2 Entry_Point controls (upload, DOI, URL, search, import/export). */
   readonly entryPointsSlot?: ReactNode;
-  /** Slot for Task 14.3 entry detail view rendered alongside the list when an entry is selected. */
+  /** Slot for the entry detail view rendered in the modal when an entry is selected. */
   readonly renderDetail?: ((entry: LibraryEntrySummary, onClose: () => void) => ReactNode) | null;
   /** Called when the user clicks a passage anchor in the detail view to open SourceReader. */
   readonly onOpenAnchor?: ((anchor: PassageAnchor) => void) | undefined;
@@ -263,43 +263,19 @@ function readMetadata(metadata: Readonly<Record<string, unknown>>): ParsedMetada
 }
 
 /* -------------------------------------------------------------------------- */
-/* Badge style helpers                                                        */
+/* Status dot helpers                                                         */
 /* -------------------------------------------------------------------------- */
 
-function contentStateBadgeClass(state: ContentState): string {
+function contentStateDotClass(state: ContentState): string {
   switch (state) {
     case 'full-text':
-      return 'border-finding/40 text-finding bg-finding/5';
+      return 'bg-finding';
     case 'processing':
-      return 'border-topic/40 text-topic bg-topic-soft/40';
+      return 'bg-topic';
     case 'metadata-only':
-      return 'border-rule-strong text-ink-3 bg-sunken';
+      return 'bg-muted/70';
     case 'failed':
-      return 'border-danger/50 text-danger bg-danger-soft';
-  }
-}
-
-function jobStatusBadgeClass(status: JobStatus): string {
-  switch (status) {
-    case 'queued':
-      return 'border-rule-strong text-ink-2 bg-sunken';
-    case 'running':
-      return 'border-topic/40 text-topic bg-topic-soft/40';
-    case 'succeeded':
-      return 'border-finding/40 text-finding bg-finding/5';
-    case 'failed':
-      return 'border-danger/50 text-danger bg-danger-soft';
-  }
-}
-
-function inclusionStatusBadgeClass(status: InclusionStatus): string {
-  switch (status) {
-    case 'accepted':
-      return 'border-finding/40 text-finding bg-finding/5';
-    case 'candidate':
-      return 'border-evidence/50 text-evidence bg-evidence/10';
-    case 'rejected':
-      return 'border-rule-strong text-muted bg-sunken';
+      return 'bg-danger';
   }
 }
 
@@ -324,7 +300,6 @@ interface LibraryEntryRowProps {
   readonly onRetryJob: (entryId: string, jobId: string) => void;
   readonly attaching: boolean;
   readonly retrying: boolean;
-  readonly rowError: string | null;
 }
 
 function LibraryEntryRow({
@@ -339,16 +314,12 @@ function LibraryEntryRow({
   onRetryJob,
   attaching,
   retrying,
-  rowError,
 }: LibraryEntryRowProps): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const meta = useMemo(() => readMetadata(entry.metadata), [entry.metadata]);
 
   const effectiveJobStatus: JobStatus | null = job?.status ?? entry.jobStatus;
-  const effectiveJobStage: IngestionStage | null = job?.stage ?? entry.jobStage;
-  const failedStage: IngestionStage | null =
-    effectiveJobStatus === 'failed' ? (job?.failedStage ?? effectiveJobStage) : null;
-  const failureReason: string | null = effectiveJobStatus === 'failed' ? (job?.reason ?? null) : null;
+  const canRetry = effectiveJobStatus === 'failed' && job !== null;
   const isMetadataOnly = entry.contentState === 'metadata-only';
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -378,43 +349,46 @@ function LibraryEntryRow({
             className="mt-1 h-3.5 w-3.5 shrink-0 accent-ink-strong cursor-pointer"
           />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <button
                 type="button"
                 onClick={() => onSelect(entry.id)}
-                className="text-left font-serif text-[16px] leading-[22px] font-medium text-ink-strong hover:text-accent transition-colors cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
+                className="text-left font-sans text-[16px] leading-[22px] font-medium text-ink-strong hover:text-accent transition-colors cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
                 data-testid={`library-entry-select-${entry.id}`}
               >
                 {meta.title}
               </button>
 
               <span
-                className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] border border-rule-2 font-mono text-[9.5px] uppercase tracking-[0.06em] text-ink-3 bg-paper"
-                data-testid={`library-entry-origin-${entry.id}`}
-              >
-                Origin: {originLabel(entry.origin)}
-              </span>
-
-              <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${contentStateBadgeClass(entry.contentState)}`}
+                className="inline-flex items-center gap-1.5 font-sans text-[12px] text-ink-3"
                 data-testid={`library-entry-content-state-${entry.id}`}
               >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${contentStateDotClass(entry.contentState)}`}
+                  aria-hidden="true"
+                />
                 {contentStateLabel(entry.contentState)}
               </span>
             </div>
 
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-serif text-[13px] leading-[19px] text-ink-read">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-[13px] leading-[19px] text-ink-read">
               {meta.authors && (
                 <span data-testid={`library-entry-authors-${entry.id}`}>{meta.authors}</span>
               )}
               {meta.year && (
-                <span className="font-mono text-[11px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
+                <span className="font-sans text-[12px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
                   ({meta.year})
                 </span>
               )}
               {meta.container && (
                 <span className="italic text-ink-3">{meta.container}</span>
               )}
+              <span
+                className="font-sans text-[12px] text-muted"
+                data-testid={`library-entry-origin-${entry.id}`}
+              >
+                Origin: {originLabel(entry.origin)}
+              </span>
             </div>
           </div>
         </div>
@@ -422,12 +396,25 @@ function LibraryEntryRow({
         {/* Right: Source_Quality + metadata-only actions */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <span
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-rule-2 bg-paper font-mono text-[10px] tracking-[0.04em] text-ink-2"
+            className="inline-flex items-center gap-1 font-sans text-[12px] text-ink-2"
             data-testid={`library-entry-quality-${entry.id}`}
           >
-            <span className="uppercase text-muted">Quality:</span>
-            <span className="text-ink-strong">{qualityLabel(entry.sourceQuality)}</span>
+            <span className="text-muted">Quality:</span>
+            <span className="text-ink-2">{qualityLabel(entry.sourceQuality)}</span>
           </span>
+
+          {canRetry && job && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={retrying}
+              title={job.reason ?? undefined}
+              onClick={() => onRetryJob(entry.id, job.id)}
+              data-testid={`btn-retry-job-${entry.id}`}
+            >
+              Retry
+            </Button>
+          )}
 
           {isMetadataOnly && (
             <>
@@ -464,90 +451,10 @@ function LibraryEntryRow({
         </div>
       </div>
 
-      {/* Job progress / status / creation time / failure */}
-      {effectiveJobStatus !== null && (
-        <div
-          className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]"
-          data-testid={`library-entry-job-${entry.id}`}
-        >
-          <span
-            className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${jobStatusBadgeClass(effectiveJobStatus)}`}
-            data-testid={`library-entry-job-status-${entry.id}`}
-          >
-            Job: {jobStatusLabel(effectiveJobStatus)}
-          </span>
-
-          {effectiveJobStage !== null && (effectiveJobStatus === 'running' || effectiveJobStatus === 'queued') && (
-            <span
-              className="font-mono text-[10.5px] text-ink-2"
-              data-testid={`library-entry-job-stage-${entry.id}`}
-            >
-              Stage: {pipelineStageLabel(effectiveJobStage)}
-            </span>
-          )}
-
-          {job?.createdAt && (
-            <span
-              className="font-mono text-[10.5px] text-muted"
-              data-testid={`library-entry-job-created-${entry.id}`}
-            >
-              Started {formatLocalDateTimeToMinute(job.createdAt)}
-            </span>
-          )}
-
-          {effectiveJobStatus === 'failed' && (
-            <div
-              className="w-full mt-1 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-danger/40 bg-danger-soft text-danger"
-              role="alert"
-              data-testid={`library-entry-job-failure-${entry.id}`}
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                {failedStage && (
-                  <span
-                    className="font-mono text-[10px] uppercase tracking-[0.06em] font-medium"
-                    data-testid={`library-entry-failed-stage-${entry.id}`}
-                  >
-                    Failed in {pipelineStageLabel(failedStage)}:
-                  </span>
-                )}
-                <span
-                  className="font-serif text-[13px] leading-[18px]"
-                  data-testid={`library-entry-failure-reason-${entry.id}`}
-                >
-                  {failureReason || 'Ingestion failed.'}
-                </span>
-              </div>
-              {job && (
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  loading={retrying}
-                  onClick={() => onRetryJob(entry.id, job.id)}
-                  data-testid={`btn-retry-job-${entry.id}`}
-                >
-                  Retry
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Per-row action error (e.g. attach PDF rejected or retry rejected) */}
-      {rowError && (
-        <div
-          className="mt-2 px-3 py-2 rounded-[2px] border border-danger/40 bg-danger-soft font-serif text-[13px] text-danger"
-          role="alert"
-          data-testid={`library-entry-error-${entry.id}`}
-        >
-          {rowError}
-        </div>
-      )}
-
       {/* Project inclusions: project name, status, origin, AI reason (plain text), and separate Source_Relevance */}
       {inclusions.length > 0 && (
         <ul
-          className="mt-3 pt-2.5 border-t border-rule m-0 p-0 list-none flex flex-col gap-1.5"
+          className="mt-2.5 pt-2 border-t border-rule m-0 p-0 list-none flex flex-col gap-1.5"
           aria-label="Project inclusions"
           data-testid={`library-entry-inclusions-${entry.id}`}
         >
@@ -557,27 +464,25 @@ function LibraryEntryRow({
               className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[12px]"
               data-testid={`library-entry-inclusion-${entry.id}-${inclusion.projectId}`}
             >
-              <span className="font-serif text-[13px] font-medium text-ink-strong">
+              <span className="font-sans text-[12.5px] font-medium text-ink-strong">
                 {projectTitle}
               </span>
-              <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${inclusionStatusBadgeClass(inclusion.status)}`}
-              >
+              <span className="font-sans text-[12px] text-ink-3">
                 {inclusionStatusLabel(inclusion.status)}
               </span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.04em] text-muted">
+              <span className="font-sans text-[12px] text-muted">
                 Origin: {originLabel(inclusion.origin)}
               </span>
               <span
-                className="font-mono text-[10px] tracking-[0.04em] text-ink-2"
+                className="font-sans text-[12px] text-ink-2"
                 data-testid={`library-entry-relevance-${entry.id}-${inclusion.projectId}`}
               >
-                <span className="uppercase text-muted">Relevance:</span>{' '}
-                <span className="text-ink-strong">{relevanceLabel(inclusion.relevance)}</span>
+                <span className="text-muted">Relevance:</span>{' '}
+                <span className="text-ink-2">{relevanceLabel(inclusion.relevance)}</span>
               </span>
               {inclusion.origin === 'ai' && inclusion.reason && (
                 <p
-                  className="w-full m-0 font-serif text-[12.5px] leading-[18px] text-ink-read"
+                  className="w-full m-0 font-sans text-[12.5px] leading-[18px] text-ink-read"
                   data-testid={`library-entry-ai-reason-${entry.id}-${inclusion.projectId}`}
                 >
                   {inclusion.reason}
@@ -626,8 +531,11 @@ export function LibraryView({
 
   const [attachingIds, setAttachingIds] = useState<Readonly<Record<string, boolean>>>({});
   const [retryingIds, setRetryingIds] = useState<Readonly<Record<string, boolean>>>({});
-  const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
   const [exportSelectedIds, setExportSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [deleteTarget, setDeleteTarget] = useState<{ readonly ids: readonly string[]; readonly isAll: boolean } | null>(
+    null,
+  );
+  const [deletingSelected, setDeletingSelected] = useState(false);
 
   const orderedExportIds = useMemo(
     () => entries.filter((e) => exportSelectedIds.has(e.id)).map((e) => e.id),
@@ -651,6 +559,14 @@ export function LibraryView({
     setExportSelectedIds(new Set());
   }, []);
 
+  const handleRequestDeleteSelected = useCallback(() => {
+    if (orderedExportIds.length === 0) return;
+    setDeleteTarget({
+      ids: [...orderedExportIds],
+      isAll: orderedExportIds.length === entries.length,
+    });
+  }, [entries.length, orderedExportIds]);
+
   const handleRefresh = useCallback(async () => {
     await libraryActions.refreshEntries();
     if (activeProjectId) {
@@ -664,6 +580,18 @@ export function LibraryView({
     for (const p of projects) map.set(p.id, p.title || 'Untitled Project');
     return map;
   }, [projects]);
+
+  const affectedProjectTitles = useMemo(() => {
+    if (!deleteTarget) return [];
+    const selected = new Set(deleteTarget.ids);
+    const names: string[] = [];
+    for (const [projectId, list] of Object.entries(inclusionsByProject)) {
+      if (!list.some((inc) => selected.has(inc.entryId))) continue;
+      const name = projectTitleById.get(projectId) ?? projectId;
+      if (!names.includes(name)) names.push(name);
+    }
+    return names;
+  }, [deleteTarget, inclusionsByProject, projectTitleById]);
 
   // Keep activeProjectId synced in the library store when provided.
   useEffect(() => {
@@ -778,12 +706,9 @@ export function LibraryView({
 
   const handleAttachFile = useCallback(
     async (entryId: string, file: File) => {
+      const key = `library-attach-${entryId}`;
       setAttachingIds((prev) => ({ ...prev, [entryId]: true }));
-      setRowErrors((prev) => {
-        if (!prev[entryId]) return prev;
-        const { [entryId]: _cleared, ...rest } = prev;
-        return rest;
-      });
+      showLoading('Attaching PDF…', { key });
       try {
         if (onAttachPdf) {
           await onAttachPdf(entryId, file);
@@ -799,9 +724,15 @@ export function LibraryView({
           });
           if (res.job) libraryActions.setJobs([res.job]);
         }
+        showSuccess('PDF attached.', { key });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to attach PDF.';
-        setRowErrors((prev) => ({ ...prev, [entryId]: message }));
+        showError(message, {
+          key,
+          retry: () => {
+            void handleAttachFile(entryId, file);
+          },
+        });
       } finally {
         setAttachingIds((prev) => {
           const { [entryId]: _done, ...rest } = prev;
@@ -813,12 +744,9 @@ export function LibraryView({
   );
 
   const handleRetryJob = useCallback(async (entryId: string, jobId: string) => {
+    const key = `library-job-${jobId}`;
     setRetryingIds((prev) => ({ ...prev, [entryId]: true }));
-    setRowErrors((prev) => {
-      if (!prev[entryId]) return prev;
-      const { [entryId]: _cleared, ...rest } = prev;
-      return rest;
-    });
+    showLoading('Retrying ingestion…', { key });
     try {
       const retried = await libraryApi.retryJob(jobId);
       libraryActions.setJobs([retried]);
@@ -831,10 +759,23 @@ export function LibraryView({
           jobStage: retried.stage,
         });
       }
+      if (retried.status === 'succeeded') {
+        showSuccess('Ingestion finished.', { key });
+      } else if (retried.status === 'failed') {
+        showError(
+          `Could not ingest this source${retried.reason ? `: ${retried.reason}` : '.'}`,
+          { key },
+        );
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'This ingestion job is already in progress or finished.';
-      setRowErrors((prev) => ({ ...prev, [entryId]: message }));
+      showError(message, {
+        key,
+        retry: () => {
+          void handleRetryJob(entryId, jobId);
+        },
+      });
     } finally {
       setRetryingIds((prev) => {
         const { [entryId]: _done, ...rest } = prev;
@@ -843,10 +784,138 @@ export function LibraryView({
     }
   }, []);
 
+  const handleConfirmDeleteSelected = useCallback(async () => {
+    if (!deleteTarget) return;
+    const ids = deleteTarget.ids;
+    setDeletingSelected(true);
+
+    const deletedIds = new Set<string>();
+    try {
+      for (const id of ids) {
+        try {
+          await libraryActions.deleteEntry(id);
+          deletedIds.add(id);
+        } catch {
+          /* partial failures are reported below; failed entries stay selected */
+        }
+      }
+    } finally {
+      setDeletingSelected(false);
+      setDeleteTarget(null);
+    }
+
+    if (deletedIds.size > 0) {
+      setExportSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deletedIds) next.delete(id);
+        return next;
+      });
+    }
+
+    const count = ids.length;
+    const noun = count === 1 ? 'source' : 'sources';
+    const failed = count - deletedIds.size;
+    const key = 'library-delete-selected';
+    if (failed === 0) {
+      showSuccess(`Deleted ${count} ${noun} from your library.`, { key });
+    } else if (deletedIds.size === 0) {
+      showError('Could not delete the selected sources. Try again.', { key });
+    } else {
+      showWarning(`Deleted ${deletedIds.size} of ${count} sources; ${failed} could not be deleted.`, {
+        key,
+      });
+    }
+  }, [deleteTarget]);
+
+  // Surface background ingestion progress and completion/failure as toasts
+  // instead of leaving a persistent polling badge in the header.
+  const jobStatusRef = useRef<Map<string, JobStatus>>(new Map());
+  useEffect(() => {
+    const prevStatuses = jobStatusRef.current;
+    const nextStatuses = new Map<string, JobStatus>();
+    for (const job of Object.values(jobsById)) {
+      nextStatuses.set(job.id, job.status);
+      const prev = prevStatuses.get(job.id);
+      const key = `library-job-${job.id}`;
+      const entry = entries.find((e) => e.id === job.entryId);
+      const metaTitle = entry?.metadata.title;
+      const title =
+        typeof metaTitle === 'string' && metaTitle.trim().length > 0
+          ? `“${metaTitle.trim()}”`
+          : 'this source';
+      const active = job.status === 'queued' || job.status === 'running';
+      if (active) {
+        if (prev === job.status) continue;
+        showProcessing(
+          job.status === 'queued' ? `Queued to ingest ${title}…` : `Ingesting ${title}…`,
+          { key },
+        );
+      } else if (prev === 'queued' || prev === 'running') {
+        if (job.status === 'succeeded') {
+          showSuccess(`Finished ingesting ${title}.`, { key });
+        } else if (job.status === 'failed') {
+          showError(
+            `Could not ingest ${title}${job.reason ? `: ${job.reason}` : '.'}`,
+            {
+              key,
+              retry: () => {
+                void handleRetryJob(job.entryId, job.id);
+              },
+            },
+          );
+        } else {
+          showInfo(`Ingestion stopped for ${title}.`, { key });
+        }
+      } else if (job.status === 'failed' && prev === undefined) {
+        showError(
+          `Could not ingest ${title}${job.reason ? `: ${job.reason}` : '.'}`,
+          {
+            key,
+            retry: () => {
+              void handleRetryJob(job.entryId, job.id);
+            },
+          },
+        );
+      }
+    }
+    jobStatusRef.current = nextStatuses;
+  }, [jobsById, entries, handleRetryJob]);
+
+  // Initial/background load failures surface as an error toast with retry.
+  useEffect(() => {
+    if (!storeError) return;
+    showError(storeError, {
+      key: 'library-load',
+      retry: () => {
+        if (useLibraryStore.getState().loaded) {
+          void libraryActions.refreshEntries().catch(() => {});
+        } else {
+          void libraryActions.loadEntries().catch(() => {});
+        }
+      },
+    });
+  }, [storeError]);
+
   const selectedEntry = useMemo(
     () => (selectedId ? entries.find((e) => e.id === selectedId) ?? null : null),
     [entries, selectedId],
   );
+  const detailOpen = selectedEntry !== null && renderDetail !== null;
+
+  // Close the detail modal on Escape and keep the library behind it from scrolling.
+  useEffect(() => {
+    if (!detailOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') selectEntry(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [detailOpen, selectEntry]);
 
   return (
     <section
@@ -857,24 +926,15 @@ export function LibraryView({
       {/* Top header ribbon */}
       <div className="px-5 py-3 bg-panel border-b border-rule flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-baseline gap-3 min-w-0">
-          <h1 className="m-0 font-serif text-[22px] leading-[28px] font-normal text-ink-strong tracking-tight">
+          <h1 className="m-0 font-sans text-[22px] leading-[28px] font-normal text-ink-strong tracking-tight">
             Evidence Library
           </h1>
           <span
-            className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted"
+            className="font-sans text-[11.5px] uppercase tracking-[0.06em] text-muted"
             data-testid="library-entry-count"
           >
             {entries.length} {entries.length === 1 ? 'source' : 'sources'}
           </span>
-          {hasActiveJobs && (
-            <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] border border-topic/40 bg-topic-soft/40 font-mono text-[9.5px] uppercase tracking-[0.06em] text-topic"
-              data-testid="library-polling-indicator"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-topic animate-pulse" aria-hidden="true" />
-              Ingesting in background
-            </span>
-          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -905,6 +965,7 @@ export function LibraryView({
               onRefresh={handleRefresh}
               onSelectAllForExport={handleSelectAllForExport}
               onClearExportSelection={handleClearExportSelection}
+              onDeleteSelected={handleRequestDeleteSelected}
             />
           )}
           {activeProjectId && (
@@ -915,22 +976,12 @@ export function LibraryView({
         </div>
       )}
 
-      {/* Main body: list + optional detail pane (populated by Task 14.3) */}
+      {/* Main body: full-width list; selected entry opens in a centered modal */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <div className="flex-1 min-w-0 h-full overflow-y-auto" data-testid="library-entry-list">
-          {storeError && !loaded && (
-            <div
-              className="m-5 px-4 py-3 rounded-[2px] border border-danger/40 bg-danger-soft text-danger font-serif text-[13px]"
-              role="alert"
-              data-testid="library-load-error"
-            >
-              {storeError}
-            </div>
-          )}
-
           {loading && !loaded && entries.length === 0 && (
             <div
-              className="px-5 py-8 font-mono text-[11px] uppercase tracking-[0.06em] text-muted"
+              className="px-5 py-8 font-sans text-[11px] uppercase tracking-[0.06em] text-muted"
               data-testid="library-loading"
             >
               Loading library…
@@ -938,13 +989,51 @@ export function LibraryView({
           )}
 
           {loaded && entries.length === 0 && !storeError && (
-            <div className="px-5 py-10 max-w-[520px]" data-testid="library-empty">
-              <p className="m-0 font-serif text-[16px] leading-[24px] text-ink-strong">
-                Your evidence library is empty.
-              </p>
-              <p className="mt-1 m-0 font-serif text-[13px] leading-[20px] text-ink-3">
-                Sources you add are stored once in your personal library and can be included across any of your projects.
-              </p>
+            <div className="px-5 py-10 max-w-[560px] flex flex-col gap-4" data-testid="library-empty">
+              <div className="flex flex-col gap-1">
+                <p className="m-0 font-sans text-[17px] leading-[25px] text-ink-strong">
+                  Your evidence library is empty.
+                </p>
+                <p className="m-0 font-sans text-[13px] leading-[20px] text-ink-3">
+                  Sources you add are stored once in your personal library and can be included across any of your
+                  projects.
+                </p>
+              </div>
+              <ol className="m-0 p-0 list-none flex flex-col gap-2.5" data-testid="library-empty-steps">
+                {[
+                  {
+                    title: 'Add a source',
+                    body:
+                      entryPointsSlot !== null
+                        ? 'Upload a PDF, paste a DOI or URL, or search the scholarly registry above.'
+                        : 'Upload a PDF, paste a DOI or URL, or search the scholarly registry.',
+                  },
+                  {
+                    title: 'Read and annotate',
+                    body: 'Open a source to highlight passages and review extracted findings.',
+                  },
+                  {
+                    title: 'Use it in your projects',
+                    body: 'Include accepted sources on a project canvas to support your ideas and writing.',
+                  },
+                ].map((step, i) => (
+                  <li key={step.title} className="flex gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="mt-[1px] w-5 h-5 rounded-full bg-subtle text-ink-3 font-sans text-[11px] flex items-center justify-center shrink-0"
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="flex flex-col gap-0.5">
+                      <span className="font-sans text-[13px] font-medium text-ink-strong">{step.title}</span>
+                      <span className="font-sans text-[12.5px] leading-[19px] text-ink-3">{step.body}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <LearnLink testId="library-empty-learn" className="self-start">
+                New to the Evidence Library? See how it works
+              </LearnLink>
             </div>
           )}
 
@@ -962,34 +1051,77 @@ export function LibraryView({
               onRetryJob={(entryId, jobId) => void handleRetryJob(entryId, jobId)}
               attaching={Boolean(attachingIds[entry.id])}
               retrying={Boolean(retryingIds[entry.id])}
-              rowError={rowErrors[entry.id] ?? null}
             />
           ))}
         </div>
-
-        {selectedEntry && renderDetail !== null && (
-          <aside
-            className="w-[520px] max-w-[55%] h-full border-l border-rule bg-panel overflow-y-auto shrink-0"
-            aria-label="Entry details"
-            data-testid="library-detail-slot"
-          >
-            {renderDetail ? (
-              renderDetail(selectedEntry, () => selectEntry(null))
-            ) : (
-              <LibraryEntryDetail
-                entry={selectedEntry}
-                allEntries={entries}
-                projects={projects}
-                activeProjectId={activeProjectId}
-                onClose={() => selectEntry(null)}
-                onSelectEntry={(id) => selectEntry(id)}
-                onOpenAnchor={onOpenAnchor}
-                onAttachPdf={onAttachPdf}
-              />
-            )}
-          </aside>
-        )}
       </div>
+
+      {detailOpen &&
+        createPortal(
+          <div
+            className="root-modal-backdrop fixed inset-0 z-[44] flex items-center justify-center p-4"
+            data-testid="library-detail-backdrop"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) selectEntry(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Entry details"
+              data-testid="library-detail-slot"
+              className="root-modal-panel w-[920px] max-w-[calc(100vw-2rem)] max-h-[min(880px,calc(100vh-2rem))] bg-panel text-ink border border-rule-2 rounded-[10px] overflow-hidden flex flex-col shadow-xl"
+            >
+              {renderDetail ? (
+                renderDetail(selectedEntry!, () => selectEntry(null))
+              ) : (
+                <LibraryEntryDetail
+                  entry={selectedEntry!}
+                  allEntries={entries}
+                  projects={projects}
+                  activeProjectId={activeProjectId}
+                  onClose={() => selectEntry(null)}
+                  onSelectEntry={(id) => selectEntry(id)}
+                  onOpenAnchor={onOpenAnchor}
+                  onAttachPdf={onAttachPdf}
+                />
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {deleteTarget && deleteTarget.ids.length > 0 && (
+        <ConfirmDialog
+          testId="delete-selected-confirmation"
+          confirmTestId="btn-delete-selected-confirm"
+          cancelTestId="btn-delete-selected-cancel"
+          title={
+            deleteTarget.isAll
+              ? `Delete all ${deleteTarget.ids.length} ${deleteTarget.ids.length === 1 ? 'source' : 'sources'} from your library?`
+              : `Delete ${deleteTarget.ids.length} selected ${deleteTarget.ids.length === 1 ? 'source' : 'sources'} from your library?`
+          }
+          description="This permanently deletes their text, extracted findings and annotations, and removes them from any projects that include them. This cannot be undone."
+          confirmLabel={deleteTarget.isAll ? 'Delete all' : 'Delete selected'}
+          busy={deletingSelected}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => handleConfirmDeleteSelected()}
+        >
+          {affectedProjectTitles.length > 0 && (
+            <div className="mt-2 font-sans text-[13px] leading-[19px] text-ink-read">
+              <p className="m-0">Included in:</p>
+              <ul
+                className="mt-1 mb-0 pl-5 list-disc"
+                data-testid="delete-selected-projects"
+              >
+                {affectedProjectTitles.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </ConfirmDialog>
+      )}
     </section>
   );
 }

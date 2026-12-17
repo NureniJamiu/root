@@ -180,17 +180,17 @@ export function FormattingDrawer({
     >
       <div className="flex items-center justify-between gap-3 pb-2 border-b border-rule">
         <div>
-          <span className="block font-mono text-[9.5px] uppercase tracking-[0.08em] text-accent">
+          <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
             Institutional Formatting &amp; Compliance
           </span>
-          <h3 className="m-0 font-serif text-[17px] font-medium text-ink-strong">
+          <h3 className="m-0 font-sans text-[17px] font-medium text-ink-strong">
             Extract guideline rules, confirm layout, and validate structure
           </h3>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="h-7 px-2 rounded-[2px] font-mono text-[10px] text-muted hover:text-ink-strong hover:bg-sunken cursor-pointer"
+          className="h-7 px-2 rounded-[6px] font-sans text-[11px] text-muted hover:text-ink-strong hover:bg-sunken cursor-pointer"
           data-testid="btn-close-formatting-drawer"
         >
           Close
@@ -202,7 +202,7 @@ export function FormattingDrawer({
           type="button"
           disabled={uploading}
           onClick={() => fileRef.current?.click()}
-          className="h-7 px-2.5 rounded-[2px] border border-accent bg-paper font-mono text-[9.5px] text-accent hover:bg-sunken cursor-pointer disabled:opacity-50"
+          className="h-7 px-2.5 rounded-[6px] border border-accent bg-paper font-sans text-[11px] text-accent hover:bg-sunken cursor-pointer disabled:opacity-50"
           data-testid="btn-upload-guidelines-pdf"
         >
           {uploading ? 'Extracting PDF…' : 'Upload guidelines PDF'}
@@ -225,7 +225,7 @@ export function FormattingDrawer({
             type="button"
             disabled={saving}
             onClick={() => void handleApplyPreset(preset.id)}
-            className="h-7 px-2.5 rounded-[2px] border border-rule-strong bg-paper font-mono text-[9.5px] text-ink hover:border-ink cursor-pointer"
+            className="h-7 px-2.5 rounded-[6px] border border-rule-strong bg-paper font-sans text-[11px] text-ink hover:border-ink cursor-pointer"
             data-testid={`btn-formatting-preset-${preset.id}`}
           >
             + {preset.name}
@@ -240,7 +240,7 @@ export function FormattingDrawer({
               key={p.id}
               type="button"
               onClick={() => setSelectedId(p.id)}
-              className={`h-6 px-2 rounded-[2px] font-mono text-[9.5px] border cursor-pointer ${
+              className={`h-6 px-2 rounded-[6px] font-sans text-[11px] border cursor-pointer ${
                 selectedId === p.id
                   ? 'border-ink bg-sunken-2 text-ink-strong'
                   : 'border-rule bg-paper text-muted hover:text-ink'
@@ -254,12 +254,12 @@ export function FormattingDrawer({
       )}
 
       {inspected && draftRules && (
-        <div className="mt-3 p-3 rounded-[2px] border border-rule bg-paper flex flex-col gap-3" data-testid="formatting-profile-editor">
+        <div className="mt-3 p-3 rounded-[6px] border border-rule bg-paper flex flex-col gap-3" data-testid="formatting-profile-editor">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="font-serif text-[15px] font-medium text-ink-strong">{inspected.name}</span>
+              <span className="font-sans text-[15px] font-medium text-ink-strong">{inspected.name}</span>
               <span
-                className={`font-mono text-[9px] uppercase px-1.5 py-0.5 rounded-[2px] ${
+                className={`font-sans text-[11px] uppercase px-1.5 py-0.5 rounded-[6px] ${
                   inspected.status === 'proposed'
                     ? 'bg-warning-soft text-warning border border-warning/30'
                     : 'bg-sunken text-accent'
@@ -272,7 +272,7 @@ export function FormattingDrawer({
             <button
               type="button"
               onClick={() => setPendingRemove(inspected)}
-              className="font-mono text-[9.5px] text-muted hover:text-danger cursor-pointer"
+              className="font-sans text-[11px] text-muted hover:text-danger cursor-pointer"
               data-testid="btn-delete-formatting-profile"
             >
               Remove
@@ -280,26 +280,26 @@ export function FormattingDrawer({
           </div>
 
           {inspected.anchors.length > 0 && (
-            <div className="p-2 rounded-[2px] bg-sunken flex flex-col gap-1" data-testid="proposed-rule-anchors">
-              <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
+            <div className="p-2 rounded-[6px] bg-sunken flex flex-col gap-1" data-testid="proposed-rule-anchors">
+              <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-muted">
                 Extracted Guideline Passages (verify against uploaded PDF)
               </span>
               {inspected.anchors.map((a, idx) => (
-                <div key={idx} className="font-serif text-[12.5px] text-ink-read" data-testid="proposed-rule-anchor">
-                  <span className="font-mono text-[9.5px] text-accent mr-1.5">[{a.field} · p. {a.page}]</span>
+                <div key={idx} className="font-sans text-[12.5px] text-ink-read" data-testid="proposed-rule-anchor">
+                  <span className="font-sans text-[11px] text-accent mr-1.5">[{a.field} · p. {a.page}]</span>
                   “{a.quote}”
                 </div>
               ))}
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-sans text-[11px]">
             <label className="flex flex-col gap-1 text-muted">
               <span>Page Size</span>
               <select
                 value={draftRules.pageSize}
                 onChange={(e) => setDraftRules({ ...draftRules, pageSize: e.target.value as 'A4' | 'Letter' })}
-                className="h-7 px-1.5 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-1.5 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-page-size"
               >
                 <option value="A4">A4</option>
@@ -312,7 +312,7 @@ export function FormattingDrawer({
               <select
                 value={draftRules.fontFamily}
                 onChange={(e) => setDraftRules({ ...draftRules, fontFamily: e.target.value as FormattingFontFamily })}
-                className="h-7 px-1.5 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-1.5 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-font"
               >
                 {FORMATTING_FONTS.map((f) => (
@@ -331,7 +331,7 @@ export function FormattingDrawer({
                 max={16}
                 value={draftRules.bodyFontSizePt}
                 onChange={(e) => setDraftRules({ ...draftRules, bodyFontSizePt: Number(e.target.value) || 12 })}
-                className="h-7 px-2 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-2 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-font-size"
               />
             </label>
@@ -341,7 +341,7 @@ export function FormattingDrawer({
               <select
                 value={String(draftRules.lineSpacing)}
                 onChange={(e) => setDraftRules({ ...draftRules, lineSpacing: Number(e.target.value) })}
-                className="h-7 px-1.5 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-1.5 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-line-spacing"
               >
                 <option value="1">1.0 (Single)</option>
@@ -364,7 +364,7 @@ export function FormattingDrawer({
                     marginsMm: { ...draftRules.marginsMm, left: Number(e.target.value) || 25 },
                   })
                 }
-                className="h-7 px-2 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-2 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-margin-left"
               />
             </label>
@@ -383,7 +383,7 @@ export function FormattingDrawer({
                     marginsMm: { ...draftRules.marginsMm, top: v, right: v, bottom: v },
                   });
                 }}
-                className="h-7 px-2 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-2 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-margin-other"
               />
             </label>
@@ -393,7 +393,7 @@ export function FormattingDrawer({
               <select
                 value={draftRules.citationStyle}
                 onChange={(e) => setDraftRules({ ...draftRules, citationStyle: e.target.value as CitationStyle })}
-                className="h-7 px-1.5 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-1.5 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-citation-style"
               >
                 {CITATION_STYLES.map((s) => (
@@ -418,7 +418,7 @@ export function FormattingDrawer({
                     abstractMaxWords: e.target.value === '' ? null : Number(e.target.value),
                   })
                 }
-                className="h-7 px-2 rounded-[2px] border border-rule bg-panel text-ink"
+                className="h-7 px-2 rounded-[6px] border border-rule bg-panel text-ink"
                 data-testid="input-fmt-abstract-max"
               />
             </label>
@@ -429,7 +429,7 @@ export function FormattingDrawer({
               <button
                 type="button"
                 onClick={() => onSelectProfile(null)}
-                className="h-7 px-2.5 rounded-[2px] border border-rule bg-panel font-mono text-[9.5px] text-muted hover:text-ink cursor-pointer"
+                className="h-7 px-2.5 rounded-[6px] border border-rule bg-panel font-sans text-[11px] text-muted hover:text-ink cursor-pointer"
                 data-testid="btn-detach-formatting-profile"
               >
                 Detach from document
@@ -439,7 +439,7 @@ export function FormattingDrawer({
               type="button"
               disabled={saving}
               onClick={() => void handleConfirmOrSave()}
-              className="h-7 px-3 rounded-[2px] bg-accent text-on-accent font-mono text-[10px] hover:bg-accent-strong cursor-pointer disabled:opacity-50"
+              className="h-7 px-3 rounded-[6px] bg-accent text-on-accent font-sans text-[11px] hover:bg-accent-strong cursor-pointer disabled:opacity-50"
               data-testid="btn-confirm-formatting-profile"
             >
               {inspected.status === 'proposed' ? 'Confirm & Apply Profile' : 'Save & Apply to Document'}
@@ -449,15 +449,15 @@ export function FormattingDrawer({
       )}
 
       <div className="mt-3 pt-2.5 border-t border-rule" data-testid="formatting-validation-section">
-        <span className="block font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted mb-1.5">
+        <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">
           Deterministic Compliance Check
         </span>
         {inspected?.status === 'proposed' ? (
-          <p className="m-0 font-serif text-[13.5px] italic text-ink-3" data-testid="formatting-unconfirmed-notice">
+          <p className="m-0 font-sans text-[13.5px] italic text-ink-3" data-testid="formatting-unconfirmed-notice">
             Confirm the proposed formatting profile above to activate structural and word-count validation.
           </p>
         ) : validationIssues.length === 0 ? (
-          <p className="m-0 font-serif text-[14px] text-accent" data-testid="formatting-validation-clean">
+          <p className="m-0 font-sans text-[14px] text-accent" data-testid="formatting-validation-clean">
             All structural, heading-hierarchy, word-count, and citation checks pass.
           </p>
         ) : (
@@ -465,11 +465,11 @@ export function FormattingDrawer({
             {validationIssues.map((iss) => (
               <li
                 key={iss.id}
-                className="px-2.5 py-1.5 rounded-[2px] border border-warning/30 bg-warning-soft/40 flex flex-col gap-0.5"
+                className="px-2.5 py-1.5 rounded-[6px] border border-warning/30 bg-warning-soft/40 flex flex-col gap-0.5"
                 data-testid={`formatting-issue-${iss.kind}`}
               >
-                <span className="font-serif text-[13.5px] font-medium text-ink-strong">{iss.label}</span>
-                <span className="font-serif text-[12.5px] text-ink-read">{iss.hint}</span>
+                <span className="font-sans text-[13.5px] font-medium text-ink-strong">{iss.label}</span>
+                <span className="font-sans text-[12.5px] text-ink-read">{iss.hint}</span>
               </li>
             ))}
           </ul>

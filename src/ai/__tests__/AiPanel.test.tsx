@@ -100,7 +100,7 @@ describe('AI panel', () => {
     fireEvent.click(screen.getByTestId('ai-review-run'));
     expect(await screen.findByText('No findings.')).toBeTruthy();
     expect(screen.getByText('Unsupported · rule')).toBeTruthy();
-    expect(screen.getByTestId('ai-review-severity')).toHaveTextContent('Actual error');
+    expect(screen.getByTestId('ai-review-severity')).toHaveTextContent('Missing or broken');
     fireEvent.click(screen.getByTestId('ai-review-open-readiness'));
     expect(onOpenReadiness).toHaveBeenCalledTimes(1);
     unmount();

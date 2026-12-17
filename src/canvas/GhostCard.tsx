@@ -46,7 +46,7 @@ function GhostCardImpl({ data }: NodeProps<GhostCardData>): JSX.Element {
           aiProposalActions.toggle(idea.key);
         }
       }}
-      className="relative rounded-[3px] bg-panel cursor-pointer transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-topic"
+      className="relative rounded-[6px] bg-panel cursor-pointer transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-topic"
       style={{
         width: 290,
         border: `1.5px dashed ${included ? accent : 'rgb(var(--rule-2))'}`,
@@ -64,12 +64,12 @@ function GhostCardImpl({ data }: NodeProps<GhostCardData>): JSX.Element {
       ))}
       <div className="p-3 flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[9px] uppercase tracking-wider" style={{ color: accent }}>
+          <span className="font-sans text-[11px] uppercase tracking-wider" style={{ color: accent }}>
             {nodeTypeLabel(idea.type)} · suggested
           </span>
           <span
             aria-hidden="true"
-            className="inline-flex items-center justify-center w-4 h-4 rounded-[2px] text-[10px] leading-none"
+            className="inline-flex items-center justify-center w-4 h-4 rounded-[6px] text-[11px] leading-none"
             style={{
               border: `1px solid ${included ? accent : 'rgb(var(--rule-2))'}`,
               background: included ? accent : 'transparent',

@@ -62,7 +62,7 @@ export function IntakeDialog({ onComplete, onSkip, aiAvailable, rerun = false }:
   };
 
   const field =
-    'w-full bg-panel text-ink border border-rule-strong rounded-[3px] outline-none px-3 py-2 font-serif text-[14px] focus:border-topic';
+    'w-full bg-panel text-ink border border-rule-strong rounded-[6px] outline-none px-3 py-2 font-sans text-[13.5px] focus:border-topic';
 
   return (
     <div
@@ -75,14 +75,14 @@ export function IntakeDialog({ onComplete, onSkip, aiAvailable, rerun = false }:
         role="dialog"
         aria-modal="true"
         aria-labelledby="intake-title"
-        className="root-modal-panel w-[480px] max-w-full bg-panel text-ink border border-rule-2 rounded-[4px] p-6 flex flex-col gap-4"
+        className="root-modal-panel w-[480px] max-w-full bg-panel text-ink border border-rule-2 rounded-[8px] p-6 flex flex-col gap-4"
         data-testid="intake"
       >
         <div className="flex flex-col gap-1">
-          <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-3">
+          <span className="font-sans text-[12px] font-medium text-ink-3">
             {rerun ? 'Starting point' : 'New project'}
           </span>
-          <h2 id="intake-title" className="m-0 font-serif text-[22px] font-light text-ink-strong">
+          <h2 id="intake-title" className="m-0 font-sans text-[22px] font-light text-ink-strong">
             {(answer && TITLES[answer]) ?? 'Where are you with this research?'}
           </h2>
         </div>
@@ -94,11 +94,11 @@ export function IntakeDialog({ onComplete, onSkip, aiAvailable, rerun = false }:
                 <button
                   type="button"
                   onClick={() => choose(o.answer)}
-                  className="w-full text-left px-3 py-2.5 border border-rule-2 rounded-[3px] bg-panel hover:border-topic hover:bg-sunken cursor-pointer flex flex-col gap-0.5"
+                  className="w-full text-left px-3 py-2.5 border border-rule-2 rounded-[6px] bg-panel hover:border-topic hover:bg-sunken cursor-pointer flex flex-col gap-0.5 transition-colors"
                   data-testid={`intake-${o.answer}`}
                 >
-                  <span className="font-serif text-[14px] text-ink-strong">{o.label}</span>
-                  <span className="font-serif text-[12.5px] text-ink-3">{o.hint}</span>
+                  <span className="font-sans text-[14px] text-ink-strong">{o.label}</span>
+                  <span className="font-sans text-[12.5px] text-ink-3">{o.hint}</span>
                 </button>
               </li>
             ))}
@@ -136,7 +136,7 @@ export function IntakeDialog({ onComplete, onSkip, aiAvailable, rerun = false }:
               className={`${field} resize-y`}
               data-testid="intake-objectives"
             />
-            <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink-3">
+            <p className="m-0 font-sans text-[12.5px] leading-[18px] text-ink-3">
               AI suggests cards from what you paste. Nothing is added until you choose which to keep. You can leave
               this empty and add them yourself.
             </p>
@@ -147,7 +147,7 @@ export function IntakeDialog({ onComplete, onSkip, aiAvailable, rerun = false }:
           <button
             type="button"
             onClick={answer === null ? onSkip : () => setAnswer(null)}
-            className="bg-transparent border-0 p-0 font-mono text-[11px] text-ink-3 hover:text-ink-strong cursor-pointer"
+            className="bg-transparent border-0 p-0 font-sans text-[12px] font-medium text-ink-3 hover:text-ink-strong cursor-pointer"
             data-testid={answer === null ? 'intake-skip' : 'intake-back'}
           >
             {answer === null ? (rerun ? 'Keep things as they are' : 'Start with a blank canvas') : 'Back'}

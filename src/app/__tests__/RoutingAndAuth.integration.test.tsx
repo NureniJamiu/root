@@ -46,9 +46,12 @@ let mockSession: { data: { user: { id: string; email: string; name?: string } } 
 
 vi.mock('../../lib/auth-client', () => ({
   authClient: {
-    useSession: () => mockSession,
+    useSession: () => ({ ...mockSession, refetch: vi.fn() }),
     signIn: { email: vi.fn() },
     signOut: vi.fn(),
+    updateUser: vi.fn(),
+    changeEmail: vi.fn(),
+    changePassword: vi.fn(),
   },
 }));
 
@@ -125,5 +128,48 @@ describe('App Router & Auth Gating Structure', () => {
     // AppHeader workbench title and the signed-in profile should be visible
     expect(await screen.findByText(/Untitled Project/i, {}, LAZY)).toBeInTheDocument();
     expect(screen.getByTestId('rail-user-profile')).toHaveTextContent('test@root.app');
+  });
+
+  it.each(['/profile', '/settings'])('gates %s redirecting unauthenticated users to login', async (route) => {
+    window.history.pushState({}, '', route);
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    expect(await screen.findByRole('heading', { name: /Sign In/i }, LAZY)).toBeInTheDocument();
+  });
+
+  it('allows access to the profile page when user is authenticated', async () => {
+    mockSession = {
+      data: { user: { id: 'usr_1', email: 'test@root.app', name: 'Tester' } },
+      isPending: false,
+    };
+    window.history.pushState({}, '', '/profile');
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    expect(await screen.findByTestId('profile-page', {}, LAZY)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Profile' })).toBeInTheDocument();
+    expect(screen.getByTestId('profile-name-input')).toHaveValue('Tester');
+    expect(screen.getByTestId('profile-email')).toHaveValue('test@root.app');
+  });
+
+  it('allows access to the settings page when user is authenticated', async () => {
+    mockSession = {
+      data: { user: { id: 'usr_1', email: 'test@root.app', name: 'Tester' } },
+      isPending: false,
+    };
+    window.history.pushState({}, '', '/settings');
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    expect(await screen.findByTestId('settings-page', {}, LAZY)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByTestId('rail-user-profile')).not.toBeInTheDocument();
   });
 });

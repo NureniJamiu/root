@@ -57,7 +57,7 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
             setOpen(true);
             if (!source) onChange({ kind: 'web' });
           }}
-          className="self-start h-8 px-3 font-mono text-[11px] text-ink bg-panel border border-dashed border-rule-strong rounded-[2px] hover:border-ink-strong transition-colors cursor-pointer"
+          className="self-start h-8 px-3 font-sans text-[12px] font-medium text-ink bg-panel border border-dashed border-rule-strong rounded-[6px] hover:border-ink-strong transition-colors cursor-pointer"
           data-testid="node-editor-add-source"
         >
           + Add a source
@@ -70,14 +70,14 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
   const set = (patch: Partial<Source>): void => onChange({ ...s, ...patch });
   const field = (key: 'title' | 'container' | 'doi', label: string, placeholder: string) => (
     <label className="flex flex-col gap-1">
-      <span className="font-mono text-[9.5px] text-muted">{label}</span>
+      <span className="font-sans text-[11.5px] font-medium text-muted">{label}</span>
       <input
         type="text"
         value={s[key] ?? ''}
         onChange={(e) => set({ [key]: e.target.value })}
         maxLength={SOURCE_TEXT_MAX}
         placeholder={placeholder}
-        className={`${inputClass} h-9 px-2.5 font-serif text-[14px]`}
+        className={`${inputClass} h-9 px-2.5 ${key === 'doi' ? 'font-sans text-[12px]' : 'font-sans text-[14px]'}`}
         data-testid={`node-editor-source-${key}`}
       />
     </label>
@@ -91,14 +91,14 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
         <button
           type="button"
           onClick={() => setConfirmingRemove(true)}
-          className="font-mono text-[10px] text-muted hover:text-danger cursor-pointer"
+          className="font-sans text-[11.5px] font-medium text-muted hover:text-danger cursor-pointer"
           data-testid="node-editor-remove-source"
         >
           Remove source
         </button>
       </span>
 
-      <div className="flex flex-col gap-2.5 p-3 border border-rule rounded-[3px] bg-panel-2">
+      <div className="flex flex-col gap-2.5 p-3 border border-rule rounded-[6px] bg-panel-2">
         <div className="flex flex-wrap gap-1" role="group" aria-label="Kind of source">
           {KINDS.map((k) => (
             <button
@@ -106,7 +106,7 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
               type="button"
               onClick={() => set({ kind: k.kind })}
               aria-pressed={s.kind === k.kind}
-              className={`h-7 px-2.5 rounded-[2px] border font-mono text-[10.5px] cursor-pointer transition-colors ${
+              className={`h-7 px-2.5 rounded-[6px] border font-sans text-[11.5px] font-medium cursor-pointer transition-colors ${
                 s.kind === k.kind ? 'bg-panel border-ink-strong text-ink-strong' : 'border-rule text-ink-3 hover:text-ink-strong'
               }`}
               data-testid={`node-editor-source-kind-${k.kind}`}
@@ -117,7 +117,7 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
         </div>
 
         <label className="flex flex-col gap-1">
-          <span className="font-mono text-[9.5px] text-muted">Web address</span>
+          <span className="font-sans text-[11.5px] font-medium text-muted">Web address</span>
           <input
             type="url"
             value={s.url ?? ''}
@@ -128,7 +128,7 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
             }}
             maxLength={SOURCE_URL_MAX}
             placeholder="https://"
-            className={`${inputClass} h-9 px-2.5 font-mono text-[12px]`}
+            className={`${inputClass} h-9 px-2.5 font-sans text-[12.5px]`}
             data-testid="node-editor-source-url"
           />
         </label>
@@ -136,13 +136,13 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
         {field('title', 'Title', 'Title of the page, article or book')}
 
         <label className="flex flex-col gap-1">
-          <span className="font-mono text-[9.5px] text-muted">Authors, one per line</span>
+          <span className="font-sans text-[11.5px] font-medium text-muted">Authors, one per line</span>
           <textarea
             value={(s.authors ?? []).join('\n')}
             onChange={(e) => set({ authors: e.target.value.split('\n') })}
             rows={2}
             placeholder={'Ada Lovelace\nWorld Health Organization'}
-            className={`${inputClass} px-2.5 py-1.5 font-serif text-[14px] leading-[20px] resize-y`}
+            className={`${inputClass} px-2.5 py-1.5 font-sans text-[14px] leading-[20px] resize-y`}
             data-testid="node-editor-source-authors"
           />
         </label>
@@ -150,20 +150,20 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
         <div className="grid grid-cols-[1fr_140px] gap-2">
           {field('container', CONTAINER_LABEL[s.kind], s.kind === 'web' ? 'BBC News' : '')}
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[9.5px] text-muted">Published</span>
+            <span className="font-sans text-[11.5px] font-medium text-muted">Published</span>
             <input
               type="text"
               value={s.published ?? ''}
               onChange={(e) => set({ published: e.target.value })}
               placeholder="2024-03-18"
               aria-invalid={dateInvalid}
-              className={`${inputClass} h-9 px-2.5 font-mono text-[12px] ${dateInvalid ? 'border-danger' : ''}`}
+              className={`${inputClass} h-9 px-2.5 font-sans text-[12.5px] ${dateInvalid ? 'border-danger' : ''}`}
               data-testid="node-editor-source-published"
             />
           </label>
         </div>
         {dateInvalid && (
-          <span className="font-mono text-[10px] text-danger -mt-1" role="alert">
+          <span className="font-sans text-[11.5px] text-danger -mt-1" role="alert">
             Use a year, or year-month-day: 2024 or 2024-03-18.
           </span>
         )}
@@ -171,14 +171,14 @@ export function SourceFields({ source, onChange, labelClass, inputClass }: Sourc
         {s.kind !== 'web' && field('doi', 'DOI', '10.1000/xyz123')}
 
         <label className="flex flex-col gap-1">
-          <span className="font-mono text-[9.5px] text-muted">Quote</span>
+          <span className="font-sans text-[11.5px] font-medium text-muted">Quote</span>
           <textarea
             value={s.quote ?? ''}
             onChange={(e) => set({ quote: e.target.value })}
             maxLength={SOURCE_QUOTE_MAX}
             rows={2}
             placeholder="The passage this idea comes from"
-            className={`${inputClass} px-2.5 py-1.5 font-serif italic text-[14px] leading-[20px] resize-y`}
+            className={`${inputClass} px-2.5 py-1.5 font-sans italic text-[14px] leading-[20px] resize-y`}
             data-testid="node-editor-source-quote"
           />
         </label>

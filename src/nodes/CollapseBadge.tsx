@@ -26,7 +26,7 @@ export function CollapseBadge({ nodeId }: CollapseBadgeProps): JSX.Element {
         e.stopPropagation();
         canvasActions.setCollapsed(nodeId, false);
       }}
-      className="inline-flex items-center gap-1 font-mono text-[9px] font-medium leading-[12px] px-1.5 py-0.5 rounded-[2px] select-none hover:bg-sunken-2 hover:border-ink transition-colors cursor-pointer"
+      className="inline-flex items-center gap-1 font-sans text-[11px] font-medium leading-[12px] px-1.5 py-0.5 rounded-[6px] select-none hover:bg-sunken-2 hover:border-ink transition-colors cursor-pointer"
       style={{
         border: '1px solid rgb(var(--rule-strong))',
         background: 'rgb(var(--sunken))',

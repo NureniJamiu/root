@@ -125,7 +125,7 @@ export function HoverToolbar({ node }: HoverToolbarProps): JSX.Element {
       data-testid="hover-toolbar"
     >
       <div
-        className="flex flex-row items-center gap-1 rounded-[4px] bg-panel p-[3px]"
+        className="flex flex-row items-center gap-1 rounded-[6px] bg-panel p-[3px]"
         style={{ border: '1px solid rgb(var(--rule-2))', boxShadow: '0 4px 12px rgb(var(--shadow) / 0.10)' }}
       >
         <span
@@ -137,7 +137,7 @@ export function HoverToolbar({ node }: HoverToolbarProps): JSX.Element {
             e.dataTransfer.effectAllowed = 'copy';
           }}
           onMouseDown={(e) => e.stopPropagation()}
-          className="nodrag inline-flex items-center justify-center rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken cursor-grab"
+          className="nodrag inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken cursor-grab"
           style={{ width: 16, height: 22 }}
           title="Drag into a document"
           aria-label="Drag into a document"
@@ -259,7 +259,7 @@ function ToolbarButton({
         // into a canvas drag.
         e.stopPropagation();
       }}
-      className={`inline-flex items-center justify-center rounded-[2px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-topic cursor-pointer ${
+      className={`inline-flex items-center justify-center rounded-[6px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-topic cursor-pointer ${
         variant === 'destructive'
           ? 'hover:bg-question-fill hover:text-on-accent hover:border-question'
           : 'hover:bg-sunken hover:border-ink-strong hover:text-ink-strong'

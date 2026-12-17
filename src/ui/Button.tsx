@@ -28,7 +28,7 @@ export function Button({
   ...rest
 }: ButtonProps): JSX.Element {
   const sizeClasses: Record<ButtonSize, string> = {
-    sm: 'h-7 px-3 py-1 text-[11px] gap-1.5',
+    sm: 'h-7 px-3 py-1 text-[12px] gap-1.5',
     md: 'h-9 px-4 py-1.5 text-[13px] gap-2',
     lg: 'h-10 px-5 py-2 text-[14px] gap-2.5',
   };
@@ -77,7 +77,7 @@ export function Button({
       type="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center font-mono font-medium rounded-[2px] transition-colors duration-150 select-none whitespace-nowrap ${loading ? 'relative cursor-wait' : 'cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'} ${sizeClasses[size]} ${base} ${className}`}
+      className={`inline-flex items-center justify-center font-sans font-medium rounded-[6px] transition-colors duration-150 select-none whitespace-nowrap ${loading ? 'relative cursor-wait' : 'cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'} ${sizeClasses[size]} ${base} ${className}`}
       style={{
         boxShadow: 'none',
         ...inline,

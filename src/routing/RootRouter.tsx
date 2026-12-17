@@ -10,6 +10,8 @@ const AboutPage = lazy(() => import('../pages/public/AboutPage').then((m) => ({ 
 const PricingPage = lazy(() => import('../pages/public/PricingPage').then((m) => ({ default: m.PricingPage })));
 const PrivacyPage = lazy(() => import('../pages/public/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
 const DashboardPage = lazy(() => import('../pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const ProfilePage = lazy(() => import('../pages/account/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const SettingsPage = lazy(() => import('../pages/account/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 function RouteFallback(): JSX.Element {
   return <div className="min-h-screen bg-paper" aria-busy="true" />;
@@ -39,6 +41,10 @@ function Route(): JSX.Element {
       return <InvitePage />;
     case '/dashboard':
       return <DashboardPage />;
+    case '/profile':
+      return <ProfilePage />;
+    case '/settings':
+      return <SettingsPage />;
     default:
       return <LandingPage />;
   }

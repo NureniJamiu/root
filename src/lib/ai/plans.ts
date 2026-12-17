@@ -117,7 +117,7 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   'ai.research': 'Research a question',
   'ai.extract': 'Extract evidence',
   'ai.discover': 'Discover literature',
-  'ai.observe': 'Observations',
+  'ai.observe': 'AI checks',
   'ai.methodology': 'Methodology proposal',
   'ai.interpret': 'Compare with literature',
   'ai.script': 'Walkthrough script',

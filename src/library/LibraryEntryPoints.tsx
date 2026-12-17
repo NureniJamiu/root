@@ -22,11 +22,11 @@ import type { ChangeEvent, FormEvent } from 'react';
 
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/TextInput';
+import { showError, showInfo, showLoading, showSuccess, showWarning } from '../app/Toasts';
 import * as libraryApi from './api';
 import { LibraryRequestError } from './api';
 import type {
   CreateEntryResponse,
-  DuplicateNotice,
   ExportReferencesResponse,
   LibrarySearchResponse,
   LibrarySearchResult,
@@ -60,6 +60,8 @@ export interface LibraryEntryPointsProps {
   readonly onSelectAllForExport?: () => void;
   /** Clear the current export selection. */
   readonly onClearExportSelection?: () => void;
+  /** Ask for confirmation before deleting the currently selected entries. */
+  readonly onDeleteSelected?: () => void;
   /** Optional download handler (defaults to Blob + anchor click; injectable for tests). */
   readonly onDownloadFile?: (res: ExportReferencesResponse) => void;
 }
@@ -134,6 +136,7 @@ export function LibraryEntryPoints({
   onRefresh,
   onSelectAllForExport,
   onClearExportSelection,
+  onDeleteSelected,
   onDownloadFile,
 }: LibraryEntryPointsProps): JSX.Element {
   const pdfInputRef = useRef<HTMLInputElement>(null);
@@ -152,10 +155,10 @@ export function LibraryEntryPoints({
   const [addingSearchIdx, setAddingSearchIdx] = useState<number | null>(null);
   const [addedSearchIndices, setAddedSearchIndices] = useState<ReadonlySet<number>>(() => new Set());
 
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [duplicateNotice, setDuplicateNotice] = useState<DuplicateNotice | null>(null);
   const [importReport, setImportReport] = useState<ReferenceImportResult | null>(null);
   const [searchResponse, setSearchResponse] = useState<LibrarySearchResponse | null>(null);
+
+  const ENTRY_TOAST_KEY = 'library-entry-points';
 
   const runRefresh = useCallback(async () => {
     if (onRefresh) {
@@ -171,11 +174,15 @@ export function LibraryEntryPoints({
   );
 
   const handleEntryCreated = useCallback(
-    async (res: CreateEntryResponse) => {
+    async (res: CreateEntryResponse, successMessage: string) => {
       if (res.duplicate) {
-        setDuplicateNotice(res.duplicate);
+        const duplicate = res.duplicate;
+        showInfo(`${duplicate.message} ${duplicate.title}`, {
+          key: ENTRY_TOAST_KEY,
+          action: { label: 'Open', onClick: () => onOpenEntry(duplicate.id) },
+        });
       } else {
-        setDuplicateNotice(null);
+        showSuccess(successMessage, { key: ENTRY_TOAST_KEY });
       }
       try {
         await runRefresh();
@@ -183,7 +190,7 @@ export function LibraryEntryPoints({
         /* refresh failure should not hide the created/duplicate result */
       }
     },
-    [runRefresh],
+    [ENTRY_TOAST_KEY, onOpenEntry, runRefresh],
   );
 
   /* ---- 1. PDF upload ---- */
@@ -193,13 +200,12 @@ export function LibraryEntryPoints({
     if (!file) return;
 
     setUploadingPdf(true);
-    setErrorMessage(null);
-    setDuplicateNotice(null);
+    showLoading('Uploading PDF…', { key: ENTRY_TOAST_KEY });
     try {
       const res = await libraryApi.createEntryFromFile(file, entryOpts());
-      await handleEntryCreated(res);
+      await handleEntryCreated(res, 'PDF added to your library.');
     } catch (err) {
-      setErrorMessage(formatApiError(err, 'Failed to upload PDF.'));
+      showError(formatApiError(err, 'Failed to upload PDF.'), { key: ENTRY_TOAST_KEY });
     } finally {
       setUploadingPdf(false);
     }
@@ -212,14 +218,13 @@ export function LibraryEntryPoints({
     if (!trimmed) return;
 
     setSubmittingDoi(true);
-    setErrorMessage(null);
-    setDuplicateNotice(null);
+    showLoading('Adding by DOI…', { key: ENTRY_TOAST_KEY });
     try {
       const res = await libraryApi.createEntryFromDoi(trimmed, entryOpts());
       setDoiInput('');
-      await handleEntryCreated(res);
+      await handleEntryCreated(res, 'Reference added from DOI.');
     } catch (err) {
-      setErrorMessage(formatApiError(err, 'Failed to add entry from DOI.'));
+      showError(formatApiError(err, 'Failed to add entry from DOI.'), { key: ENTRY_TOAST_KEY });
     } finally {
       setSubmittingDoi(false);
     }
@@ -232,14 +237,13 @@ export function LibraryEntryPoints({
     if (!trimmed) return;
 
     setSubmittingUrl(true);
-    setErrorMessage(null);
-    setDuplicateNotice(null);
+    showLoading('Adding from URL…', { key: ENTRY_TOAST_KEY });
     try {
       const res = await libraryApi.createEntryFromUrl(trimmed, entryOpts());
       setUrlInput('');
-      await handleEntryCreated(res);
+      await handleEntryCreated(res, 'Reference added from URL.');
     } catch (err) {
-      setErrorMessage(formatApiError(err, 'Failed to add entry from URL.'));
+      showError(formatApiError(err, 'Failed to add entry from URL.'), { key: ENTRY_TOAST_KEY });
     } finally {
       setSubmittingUrl(false);
     }
@@ -252,14 +256,23 @@ export function LibraryEntryPoints({
     if (!trimmed) return;
 
     setSearching(true);
-    setErrorMessage(null);
+    showLoading('Searching the scholarly registry…', { key: ENTRY_TOAST_KEY });
     setAddedSearchIndices(new Set());
     try {
       const res = await libraryApi.searchLibrary(trimmed);
       setSearchResponse(res);
+      if (res.empty || res.results.length === 0) {
+        showInfo(res.message || 'No works matched your search.', { key: ENTRY_TOAST_KEY });
+      } else {
+        const count = Math.min(res.results.length, LIBRARY_SEARCH_MAX_RESULTS);
+        showSuccess(`Found ${count} ${count === 1 ? 'work' : 'works'}.`, { key: ENTRY_TOAST_KEY });
+      }
     } catch (err) {
       setSearchResponse(null);
-      setErrorMessage(formatApiError(err, 'The scholarly registry is unavailable. Please try again.'));
+      showError(
+        formatApiError(err, 'The scholarly registry is unavailable. Please try again.'),
+        { key: ENTRY_TOAST_KEY },
+      );
     } finally {
       setSearching(false);
     }
@@ -267,8 +280,7 @@ export function LibraryEntryPoints({
 
   const handleAddSearchResult = async (result: LibrarySearchResult, idx: number) => {
     setAddingSearchIdx(idx);
-    setErrorMessage(null);
-    setDuplicateNotice(null);
+    showLoading('Adding reference…', { key: ENTRY_TOAST_KEY });
     try {
       const res = await libraryApi.createEntryFromSearchResult(
         searchResultToMetadata(result),
@@ -279,9 +291,9 @@ export function LibraryEntryPoints({
         next.add(idx);
         return next;
       });
-      await handleEntryCreated(res);
+      await handleEntryCreated(res, 'Reference added to your library.');
     } catch (err) {
-      setErrorMessage(formatApiError(err, 'Failed to add search result.'));
+      showError(formatApiError(err, 'Failed to add search result.'), { key: ENTRY_TOAST_KEY });
     } finally {
       setAddingSearchIdx(null);
     }
@@ -294,8 +306,7 @@ export function LibraryEntryPoints({
     if (!file) return;
 
     setImportingRefs(true);
-    setErrorMessage(null);
-    setDuplicateNotice(null);
+    showLoading('Importing references…', { key: ENTRY_TOAST_KEY });
     setImportReport(null);
     try {
       const content = await readFileAsText(file);
@@ -305,13 +316,24 @@ export function LibraryEntryPoints({
         ...(activeProjectId ? { projectId: activeProjectId } : {}),
       });
       setImportReport(report);
+      if (report.incomplete || report.skipped.length > 0) {
+        showWarning(
+          `Imported ${report.added} ${report.added === 1 ? 'reference' : 'references'}; ${report.skipped.length} skipped.`,
+          { key: ENTRY_TOAST_KEY },
+        );
+      } else {
+        showSuccess(
+          `Imported ${report.added} ${report.added === 1 ? 'reference' : 'references'}.`,
+          { key: ENTRY_TOAST_KEY },
+        );
+      }
       try {
         await runRefresh();
       } catch {
         /* keep the import report visible even if refresh fails */
       }
     } catch (err) {
-      setErrorMessage(formatApiError(err, 'Failed to import references.'));
+      showError(formatApiError(err, 'Failed to import references.'), { key: ENTRY_TOAST_KEY });
     } finally {
       setImportingRefs(false);
     }
@@ -319,13 +341,13 @@ export function LibraryEntryPoints({
 
   /* ---- 6. Reference export (.bib / .ris) ---- */
   const handleExport = async (format: ReferenceFormat) => {
-    setErrorMessage(null);
     if (selectedEntryIds.length < 1 || selectedEntryIds.length > REFERENCE_EXPORT_MAX_ENTRIES) {
-      setErrorMessage(REFERENCE_EXPORT_RANGE_ERROR);
+      showWarning(REFERENCE_EXPORT_RANGE_ERROR, { key: ENTRY_TOAST_KEY });
       return;
     }
 
     setExportingFormat(format);
+    showLoading('Preparing reference export…', { key: ENTRY_TOAST_KEY });
     try {
       const res = await libraryApi.exportReferences({
         entryIds: selectedEntryIds,
@@ -336,8 +358,9 @@ export function LibraryEntryPoints({
       } else {
         triggerReferenceDownload(res);
       }
+      showSuccess('Reference export downloaded.', { key: ENTRY_TOAST_KEY });
     } catch (err) {
-      setErrorMessage(formatApiError(err, 'Failed to export references.'));
+      showError(formatApiError(err, 'Failed to export references.'), { key: ENTRY_TOAST_KEY });
     } finally {
       setExportingFormat(null);
     }
@@ -396,7 +419,7 @@ export function LibraryEntryPoints({
         {/* Export selected references */}
         <div className="flex flex-wrap items-center gap-2" data-testid="reference-export-controls">
           <span
-            className="font-mono text-[10.5px] uppercase tracking-[0.05em] text-muted"
+            className="font-sans text-[11.5px] uppercase tracking-[0.05em] text-muted"
             data-testid="export-selection-count"
           >
             {selectedEntryIds.length} selected
@@ -419,6 +442,22 @@ export function LibraryEntryPoints({
               data-testid="btn-export-clear-selection"
             >
               Clear
+            </Button>
+          )}
+          {selectedEntryIds.length > 0 && onDeleteSelected && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={onDeleteSelected}
+              data-testid={
+                totalEntryCount > 0 && selectedEntryIds.length === totalEntryCount
+                  ? 'btn-delete-all'
+                  : 'btn-delete-selected'
+              }
+            >
+              {totalEntryCount > 0 && selectedEntryIds.length === totalEntryCount
+                ? 'Delete all'
+                : `Delete ${selectedEntryIds.length} selected`}
             </Button>
           )}
           <Button
@@ -520,70 +559,15 @@ export function LibraryEntryPoints({
         </form>
       </div>
 
-      {/* Error / rejection / limit / registry-unavailable banner */}
-      {errorMessage && (
-        <div
-          className="flex items-start justify-between gap-3 px-3 py-2 rounded-[2px] border border-danger/40 bg-danger-soft text-danger font-serif text-[13px]"
-          role="alert"
-          data-testid="entry-points-error"
-        >
-          <span>{errorMessage}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setErrorMessage(null)}
-            aria-label="Dismiss error"
-            data-testid="btn-dismiss-entry-error"
-          >
-            Dismiss
-          </Button>
-        </div>
-      )}
-
-      {/* Duplicate notice with Open control (Requirement 3.3) */}
-      {duplicateNotice && (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-topic/40 bg-topic-soft/40 text-ink-strong font-serif text-[13px]"
-          role="status"
-          data-testid="entry-points-duplicate-notice"
-        >
-          <div className="min-w-0 flex-1">
-            <span>{duplicateNotice.message}</span>{' '}
-            <strong className="font-medium" data-testid="duplicate-notice-title">
-              {duplicateNotice.title}
-            </strong>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => onOpenEntry(duplicateNotice.id)}
-              data-testid="btn-open-duplicate"
-            >
-              Open
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setDuplicateNotice(null)}
-              aria-label="Dismiss duplicate notice"
-              data-testid="btn-dismiss-duplicate"
-            >
-              Dismiss
-            </Button>
-          </div>
-        </div>
-      )}
-
       {/* BibTeX / RIS import report (Requirements 2.8, 2.13, 3.3, 8.2, 8.3, 8.10) */}
       {importReport && (
         <div
-          className="px-3 py-2.5 rounded-[2px] border border-rule-strong bg-panel flex flex-col gap-2"
+          className="px-3 py-2.5 rounded-[6px] border border-rule-strong bg-panel flex flex-col gap-2"
           role="status"
           data-testid="reference-import-report"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-2">
+            <div className="flex flex-wrap items-center gap-3 font-sans text-[11px] text-ink-2">
               <span className="uppercase tracking-[0.05em] text-ink-strong font-medium">
                 Reference import
               </span>
@@ -605,7 +589,7 @@ export function LibraryEntryPoints({
 
           {importReport.incomplete && (
             <div
-              className="px-2.5 py-1.5 rounded-[2px] border border-danger/40 bg-danger-soft text-danger font-serif text-[12.5px]"
+              className="px-2.5 py-1.5 rounded-[6px] border border-danger/40 bg-danger-soft text-danger font-sans text-[12.5px]"
               role="alert"
               data-testid="import-report-incomplete"
             >
@@ -630,14 +614,14 @@ export function LibraryEntryPoints({
                   data-testid={`import-skipped-${item.position}`}
                 >
                   <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="font-mono text-[10.5px] text-ink-strong">
+                    <span className="font-sans text-[11.5px] text-ink-strong">
                       Entry #{item.position} (line {item.line})
                     </span>
-                    <span className="font-serif text-[12.5px] text-danger">{item.reason}</span>
+                    <span className="font-sans text-[12.5px] text-danger">{item.reason}</span>
                   </div>
                   {item.raw && (
                     <pre
-                      className="m-0 px-2 py-1 rounded-[2px] bg-sunken border border-rule font-mono text-[11px] text-ink-read whitespace-pre-wrap break-words"
+                      className="m-0 px-2 py-1 rounded-[6px] bg-sunken border border-rule font-sans text-[11px] text-ink-read whitespace-pre-wrap break-words"
                       data-testid={`import-skipped-raw-${item.position}`}
                     >
                       {item.raw}
@@ -653,11 +637,11 @@ export function LibraryEntryPoints({
       {/* Library_Search results (Requirements 2.6, 2.7) */}
       {searchResponse && (
         <div
-          className="px-3 py-2.5 rounded-[2px] border border-rule-strong bg-panel flex flex-col gap-2"
+          className="px-3 py-2.5 rounded-[6px] border border-rule-strong bg-panel flex flex-col gap-2"
           data-testid="library-search-results"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted">
+            <span className="font-sans text-[11.5px] uppercase tracking-[0.06em] text-muted">
               Search results for &ldquo;{searchResponse.query}&rdquo; ({visibleSearchResults.length})
             </span>
             <Button
@@ -672,7 +656,7 @@ export function LibraryEntryPoints({
 
           {searchResponse.empty || visibleSearchResults.length === 0 ? (
             <p
-              className="m-0 font-serif text-[13px] text-ink-3"
+              className="m-0 font-sans text-[13px] text-ink-3"
               data-testid="library-search-empty"
             >
               {searchResponse.message || 'No works matched your search.'}
@@ -689,11 +673,11 @@ export function LibraryEntryPoints({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-serif text-[14px] leading-[19px] font-medium text-ink-strong">
+                        <span className="font-sans text-[14px] leading-[19px] font-medium text-ink-strong">
                           {result.title}
                         </span>
                         <span
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.05em] ${
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.05em] ${
                             result.openAccess
                               ? 'border-finding/40 text-finding bg-finding/5'
                               : 'border-rule-2 text-muted bg-sunken'
@@ -703,10 +687,10 @@ export function LibraryEntryPoints({
                           {result.openAccess ? 'Open access' : 'No open-access text'}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-serif text-[12.5px] text-ink-read">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-[12.5px] text-ink-read">
                         {result.authors.length > 0 && <span>{result.authors.join(', ')}</span>}
                         {result.year !== null && (
-                          <span className="font-mono text-[11px] text-ink-3">({result.year})</span>
+                          <span className="font-sans text-[11px] text-ink-3">({result.year})</span>
                         )}
                         {result.container && <span className="italic text-ink-3">{result.container}</span>}
                       </div>

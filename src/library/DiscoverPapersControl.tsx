@@ -20,6 +20,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { aiConfigActions, useAiFeature } from '../ai/aiConfig';
 import { useCanvasStore } from '../data';
+import { DiscoverIcon } from '../layout/panelIcons';
+import { dismissToast, showError, showInfo, showLoading, showSuccess } from '../app/Toasts';
 import { Button } from '../ui/Button';
 import * as libraryApi from './api';
 import { libraryActions } from './useLibraryStore';
@@ -48,17 +50,6 @@ export interface DiscoverPapersControlProps {
   readonly onOpenLibrary?: () => void;
   /** Optional override for framing-card presence; defaults to reading `useCanvasStore`. */
   readonly hasFramingCard?: boolean;
-  /**
-   * Presentation variant:
-   * - `'inline'` (default): renders the control directly (used in Library_View and standalone).
-   * - `'compact'`: renders a header trigger button that opens a popover with the control.
-   */
-  readonly variant?: 'inline' | 'compact';
-}
-
-interface DiscoverResultSummary {
-  readonly candidateCount: number;
-  readonly skippedCount: number;
 }
 
 function formatDiscoverError(err: unknown): string {
@@ -70,28 +61,10 @@ function formatDiscoverError(err: unknown): string {
   return `${msg} You can try again.`;
 }
 
-function DiscoverIcon({ className }: { readonly className?: string }): JSX.Element {
-  return (
-    <svg
-      className={className ?? 'w-3.5 h-3.5'}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <circle cx="11" cy="11" r="7" />
-      <path d="m21 21-4.3-4.3" />
-      <path d="M11 8v6M8 11h6" />
-    </svg>
-  );
-}
-
 export function DiscoverPapersControl({
   projectId,
   onOpenLibrary,
   hasFramingCard: hasFramingCardOverride,
-  variant = 'inline',
 }: DiscoverPapersControlProps): JSX.Element {
   const aiDiscoverAllowed = useAiFeature('ai.discover');
   const canvasNodes = useCanvasStore((s) => s.canvas.nodes);
@@ -105,46 +78,27 @@ export function DiscoverPapersControl({
   );
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<DiscoverResultSummary | null>(null);
-  const [popoverOpen, setPopoverOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   // Reset transient state and cancel any in-flight request when project changes or on unmount.
   useEffect(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     setLoading(false);
-    setError(null);
-    setResult(null);
     return () => {
       abortRef.current?.abort();
       abortRef.current = null;
     };
   }, [projectId]);
 
-  // Close compact popover on outside pointerdown or Escape.
-  useEffect(() => {
-    if (variant !== 'compact' || !popoverOpen) return undefined;
-    const onDown = (e: PointerEvent): void => {
-      if (!popoverRef.current?.contains(e.target as globalThis.Node)) {
-        setPopoverOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setPopoverOpen(false);
-    };
-    window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [variant, popoverOpen]);
+  const handleOpenLibrary = useCallback(() => {
+    onOpenLibrary?.();
+  }, [onOpenLibrary]);
 
-  const handleDiscover = useCallback(async () => {
+  const DISCOVER_TOAST_KEY = 'discover-papers';
+
+  async function handleDiscover(): Promise<void> {
     if (!aiDiscoverAllowed || !projectId || !hasFramingCard || loading) return;
 
     abortRef.current?.abort();
@@ -152,12 +106,14 @@ export function DiscoverPapersControl({
     abortRef.current = controller;
 
     setLoading(true);
-    setError(null);
-    setResult(null);
+    const loadingId = showLoading('Finding papers…', { key: DISCOVER_TOAST_KEY });
 
     try {
       const response = await libraryApi.discoverProjectLiterature(projectId, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        dismissToast(loadingId);
+        return;
+      }
 
       if (response.allowance) {
         aiConfigActions.setAllowance(response.allowance);
@@ -168,27 +124,47 @@ export function DiscoverPapersControl({
         libraryActions.loadProjectInclusions(projectId, controller.signal).catch(() => {}),
       ]);
 
-      if (controller.signal.aborted) return;
-      setResult({
-        candidateCount: response.candidates.length,
-        skippedCount: response.skippedCount,
-      });
+      if (controller.signal.aborted) {
+        dismissToast(loadingId);
+        return;
+      }
+      const candidateCount = response.candidates.length;
+      const skippedCount = response.skippedCount;
+      if (candidateCount > 0) {
+        const message = `Suggested ${candidateCount} ${candidateCount === 1 ? 'paper' : 'papers'} as candidate ${candidateCount === 1 ? 'inclusion' : 'inclusions'} for review.`;
+        showSuccess(message, {
+          key: DISCOVER_TOAST_KEY,
+          ...(onOpenLibrary
+            ? { action: { label: 'Review in Library', onClick: handleOpenLibrary } }
+            : {}),
+        });
+      } else if (skippedCount > 0) {
+        showInfo(`No new papers were suggested (${skippedCount} already in this project).`, {
+          key: DISCOVER_TOAST_KEY,
+        });
+      } else {
+        showInfo('No matching papers were found for this project\u2019s framing cards.', {
+          key: DISCOVER_TOAST_KEY,
+        });
+      }
     } catch (err) {
-      if (err instanceof libraryApi.LibraryRequestError && err.code === 'aborted') return;
-      if (controller.signal.aborted) return;
-      setError(formatDiscoverError(err));
+      if (controller.signal.aborted || (err instanceof libraryApi.LibraryRequestError && err.code === 'aborted')) {
+        dismissToast(loadingId);
+        return;
+      }
+      showError(formatDiscoverError(err), {
+        key: DISCOVER_TOAST_KEY,
+        retry: () => {
+          void handleDiscover();
+        },
+      });
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
         setLoading(false);
       }
     }
-  }, [aiDiscoverAllowed, projectId, hasFramingCard, loading]);
-
-  const handleOpenLibrary = useCallback(() => {
-    setPopoverOpen(false);
-    onOpenLibrary?.();
-  }, [onOpenLibrary]);
+  }
 
   const canRun = Boolean(projectId) && aiDiscoverAllowed && hasFramingCard && !loading;
 
@@ -213,7 +189,7 @@ export function DiscoverPapersControl({
 
         {!aiDiscoverAllowed && (
           <span
-            className="font-serif text-[12.5px] leading-[18px] text-ink-read"
+            className="font-sans text-[12.5px] leading-[18px] text-ink-read"
             data-testid="discover-papers-pro-required"
           >
             Paper suggestions require the Pro plan.
@@ -223,97 +199,15 @@ export function DiscoverPapersControl({
 
       {aiDiscoverAllowed && projectId && !hasFramingCard && (
         <p
-          className="m-0 font-serif text-[12.5px] leading-[18px] text-ink-3"
+          className="m-0 font-sans text-[12.5px] leading-[18px] text-ink-3"
           data-testid="discover-papers-missing-framing"
         >
           Add at least one topic, problem, objective, or research-question card to this project before requesting paper suggestions.
         </p>
       )}
 
-      {error && (
-        <div
-          role="alert"
-          className="px-2.5 py-2 rounded-[2px] border border-danger/40 bg-danger-soft font-serif text-[12.5px] leading-[18px] text-danger"
-          data-testid="discover-papers-error"
-        >
-          {error}
-        </div>
-      )}
-
-      {result && (
-        <div
-          role="status"
-          className="px-2.5 py-2 rounded-[2px] border border-rule-strong bg-canvas flex flex-wrap items-center justify-between gap-2"
-          data-testid="discover-papers-result"
-        >
-          <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink-strong">
-            {result.candidateCount > 0
-              ? `Suggested ${result.candidateCount} ${result.candidateCount === 1 ? 'paper' : 'papers'} as candidate ${result.candidateCount === 1 ? 'inclusion' : 'inclusions'} for review.${onOpenLibrary ? '' : ' Accept or reject them below.'}`
-              : result.skippedCount > 0
-                ? `No new papers were suggested (${result.skippedCount} already in this project).`
-                : 'No matching papers were found for this project\u2019s framing cards.'}
-          </p>
-          {onOpenLibrary && result.candidateCount > 0 && (
-            <Button
-              size="sm"
-              variant="cobalt"
-              onClick={handleOpenLibrary}
-              data-testid="discover-papers-open-library"
-            >
-              Review in Library
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   );
-
-  if (variant === 'compact') {
-    return (
-      <div className="relative" ref={popoverRef}>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={!projectId}
-          aria-expanded={popoverOpen}
-          onClick={() => setPopoverOpen((v) => !v)}
-          className={`text-[11px] px-2 ${popoverOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
-          title="Suggest papers from the scholarly registry for this project"
-          icon={<DiscoverIcon className="w-3.5 h-3.5" />}
-          data-testid="discover-papers-toggle"
-        >
-          Suggest papers
-        </Button>
-
-        {popoverOpen && (
-          <div
-            className="absolute right-0 top-[calc(100%+6px)] w-[340px] bg-panel border border-rule-strong rounded-[2px] p-3 z-50 flex flex-col gap-2"
-            role="dialog"
-            aria-label="Paper suggestions"
-            data-testid="discover-papers-popover"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
-                Paper suggestions
-              </span>
-              <button
-                type="button"
-                onClick={() => setPopoverOpen(false)}
-                className="font-mono text-[10px] text-muted hover:text-ink-strong cursor-pointer bg-transparent border-0 p-0"
-                aria-label="Close paper suggestions"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="m-0 font-serif text-[12px] leading-[17px] text-ink-3">
-              Finds up to 10 works from the scholarly registry using this project&apos;s framing cards. Suggestions appear as candidates in your Library for you to accept or reject.
-            </p>
-            {body}
-          </div>
-        )}
-      </div>
-    );
-  }
 
   return body;
 }

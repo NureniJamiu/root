@@ -125,7 +125,7 @@ function SourcePreview({
         EVIDENCE LIBRARY{page !== null ? ` · P. ${page}` : ''}
       </span>
       <span className="idea-preview-title">{title}</span>
-      {subtitle && <span className="font-mono text-[10px] text-muted">{subtitle}</span>}
+      {subtitle && <span className="font-sans text-[11px] text-muted">{subtitle}</span>}
       {quote && (
         <span className="idea-preview-body italic text-ink-read">
           “{quote.length > 180 ? `${quote.slice(0, 180).trimEnd()}…` : quote}”

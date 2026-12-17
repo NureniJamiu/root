@@ -10,16 +10,13 @@
  *   - In-place row updates preserving keyboard focus and selection
  */
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastSurface, clearToasts } from '../../app/Toasts';
 import * as libraryApi from '../api';
 import type { IngestionJob, LibraryEntrySummary, ProjectInclusion } from '../api';
-import {
-  LIBRARY_POLL_INTERVAL_MS,
-  LibraryView,
-  formatLocalDateTimeToMinute,
-} from '../LibraryView';
+import { LIBRARY_POLL_INTERVAL_MS, LibraryView } from '../LibraryView';
 import { libraryActions } from '../useLibraryStore';
 
 function makeEntry(
@@ -80,15 +77,26 @@ function makeInclusion(
   };
 }
 
+function renderWithToasts(ui: JSX.Element): ReturnType<typeof render> {
+  return render(
+    <>
+      {ui}
+      <ToastSurface />
+    </>,
+  );
+}
+
 describe('LibraryView', () => {
   beforeEach(() => {
     libraryActions.reset();
+    clearToasts();
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.useRealTimers();
     libraryActions.reset();
+    clearToasts();
   });
 
   it('renders Origin, Content_State, Source_Quality, inclusions with separate Source_Relevance, and plain-text AI reason', async () => {
@@ -136,7 +144,7 @@ describe('LibraryView', () => {
     });
 
     await act(async () => {
-      render(
+      renderWithToasts(
         <LibraryView
           projects={[
             { id: 'p1', title: 'Climate Review' },
@@ -170,7 +178,7 @@ describe('LibraryView', () => {
     expect(aiReason.querySelector('b')).toBeNull();
   });
 
-  it('shows job status, stage, local-time creation minute, and failed stage/reason with Retry', async () => {
+  it('routes failed ingestion details through error toast and keeps a compact Retry action on the row', async () => {
     const failedEntry = makeEntry({
       id: 'e-fail',
       contentState: 'failed',
@@ -202,17 +210,15 @@ describe('LibraryView', () => {
     const retrySpy = vi.spyOn(libraryApi, 'retryJob').mockResolvedValue(retriedJob);
 
     await act(async () => {
-      render(<LibraryView />);
+      renderWithToasts(<LibraryView />);
     });
 
-    expect(screen.getByTestId('library-entry-job-status-e-fail')).toHaveTextContent('Job: Failed');
-    expect(screen.getByTestId('library-entry-job-created-e-fail')).toHaveTextContent(
-      formatLocalDateTimeToMinute(createdAt),
-    );
-    expect(screen.getByTestId('library-entry-failed-stage-e-fail')).toHaveTextContent(
-      'Failed in Processing:',
-    );
-    expect(screen.getByTestId('library-entry-failure-reason-e-fail')).toHaveTextContent(
+    // The row keeps one status indicator (Failed) plus a compact Retry action;
+    // transient stage/created/failure details surface as an error toast.
+    expect(screen.getByTestId('library-entry-content-state-e-fail')).toHaveTextContent('Failed');
+    expect(screen.queryByTestId('library-entry-job-e-fail')).not.toBeInTheDocument();
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+    expect(screen.getByTestId('toast')).toHaveTextContent(
       'The PDF is password-protected and could not be read.',
     );
 
@@ -221,8 +227,68 @@ describe('LibraryView', () => {
     });
 
     expect(retrySpy).toHaveBeenCalledWith('job-fail');
-    expect(screen.getByTestId('library-entry-job-status-e-fail')).toHaveTextContent('Job: Queued');
     expect(screen.getByTestId('library-entry-content-state-e-fail')).toHaveTextContent('Processing');
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'processing');
+  });
+
+  it('shows friendly next steps and a learning link when the library is empty', async () => {
+    vi.spyOn(libraryApi, 'listEntries').mockResolvedValue([]);
+    vi.spyOn(libraryApi, 'listJobs').mockResolvedValue([]);
+
+    await act(async () => {
+      renderWithToasts(<LibraryView entryPointsSlot={null} />);
+    });
+
+    const empty = screen.getByTestId('library-empty');
+    expect(empty).toHaveTextContent('Your evidence library is empty.');
+    expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Add a source');
+    expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Read and annotate');
+    expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Use it in your projects');
+    expect(screen.getByTestId('library-empty-learn')).toHaveAttribute('href', '/about');
+  });
+
+  it('deletes all selected entries after a warning confirmation', async () => {
+    const e1 = makeEntry({ id: 'e1', metadata: { title: 'First Paper' } });
+    const e2 = makeEntry({ id: 'e2', metadata: { title: 'Second Paper' } });
+
+    vi.spyOn(libraryApi, 'listEntries').mockResolvedValue([e1, e2]);
+    vi.spyOn(libraryApi, 'listJobs').mockResolvedValue([]);
+    vi.spyOn(libraryApi, 'listProjectInclusions').mockResolvedValue([
+      makeInclusion({ projectId: 'p1', entryId: 'e1' }),
+    ]);
+    const deleteSpy = vi
+      .spyOn(libraryApi, 'deleteEntry')
+      .mockImplementation(async (id) => ({ deleted: true, id }));
+
+    await act(async () => {
+      renderWithToasts(<LibraryView projects={[{ id: 'p1', title: 'Climate Review' }]} />);
+    });
+    await waitFor(() => expect(screen.getByTestId('library-entry-e1')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('btn-export-select-all'));
+    const deleteAll = screen.getByTestId('btn-delete-all');
+    expect(deleteAll).toHaveTextContent('Delete all');
+    fireEvent.click(deleteAll);
+
+    const dialog = screen.getByTestId('delete-selected-confirmation');
+    expect(dialog).toHaveTextContent('Delete all 2 sources from your library?');
+    expect(dialog).toHaveTextContent('This cannot be undone.');
+    expect(screen.getByTestId('delete-selected-projects')).toHaveTextContent('Climate Review');
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('btn-delete-selected-cancel'));
+    expect(screen.queryByTestId('delete-selected-confirmation')).not.toBeInTheDocument();
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('btn-delete-all'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('btn-delete-selected-confirm'));
+    });
+
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledTimes(2));
+    expect(deleteSpy.mock.calls.map((call) => call[0])).toEqual(['e1', 'e2']);
+    await waitFor(() => expect(screen.getByTestId('library-empty')).toBeInTheDocument());
+    expect(screen.getByTestId('toast')).toHaveTextContent('Deleted 2 sources from your library.');
   });
 
   it('polls every ~3s only while a job is queued/running, updates rows in place preserving focus, and stops when finished', async () => {
@@ -264,17 +330,17 @@ describe('LibraryView', () => {
     });
 
     await act(async () => {
-      render(<LibraryView />);
+      renderWithToasts(<LibraryView />);
     });
 
     // Initial state: metadata-only with active running job
     expect(screen.getByTestId('library-entry-content-state-e-poll')).toHaveTextContent(
       'Reference only, no text',
     );
-    expect(screen.getByTestId('library-entry-job-stage-e-poll')).toHaveTextContent(
-      'Stage: Processing',
-    );
-    expect(screen.getByTestId('library-polling-indicator')).toBeInTheDocument();
+    expect(screen.queryByTestId('library-entry-job-e-poll')).not.toBeInTheDocument();
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'processing');
+    expect(screen.getByTestId('toast')).toHaveTextContent(/Ingesting.*e-poll/i);
+    expect(screen.getByTestId('toast-spinner')).toBeInTheDocument();
 
     // Focus the entry title button before the poll tick
     const titleBtn = screen.getByTestId('library-entry-select-e-poll');
@@ -289,7 +355,8 @@ describe('LibraryView', () => {
     expect(listEntriesSpy).toHaveBeenCalledTimes(2);
     expect(listJobsSpy).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('library-entry-content-state-e-poll')).toHaveTextContent('Full text');
-    expect(screen.queryByTestId('library-polling-indicator')).not.toBeInTheDocument();
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'success');
+    expect(screen.queryByTestId('toast-spinner')).not.toBeInTheDocument();
     // Keyboard focus remained on the exact same DOM node
     expect(document.activeElement).toBe(titleBtn);
 

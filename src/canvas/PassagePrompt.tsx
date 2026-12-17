@@ -264,7 +264,7 @@ export function PassagePrompt({
         aria-modal="true"
         aria-labelledby="passage-prompt-title"
         aria-describedby="passage-prompt-body"
-        className="root-modal-panel w-[480px] max-w-full bg-panel text-ink border border-rule-2 rounded-[4px] overflow-hidden flex flex-col max-h-[85vh]"
+        className="root-modal-panel w-[480px] max-w-full bg-panel text-ink border border-rule-2 rounded-[8px] overflow-hidden flex flex-col max-h-[85vh]"
         data-testid="passage-prompt"
       >
         {/* Header */}
@@ -272,18 +272,18 @@ export function PassagePrompt({
           <span className="absolute left-0 top-0 h-[3px] w-full bg-topic" aria-hidden="true" />
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-col gap-1 min-w-0">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
+              <span className="font-sans text-[12px] font-medium text-muted">
                 Passage anchor
               </span>
               <h2
                 id="passage-prompt-title"
-                className="font-serif text-[20px] leading-[26px] font-normal text-ink-strong m-0"
+                className="font-sans text-[20px] leading-[26px] font-normal text-ink-strong m-0"
               >
                 Anchor this connector to a passage
               </h2>
               <p
                 id="passage-prompt-body"
-                className="font-serif text-[13.5px] leading-[20px] text-ink-read m-0"
+                className="font-sans text-[13.5px] leading-[20px] text-ink-read m-0"
               >
                 Back &ldquo;{relText}&rdquo; from <span className="font-medium text-ink-strong">{sourceTitle}</span>{' '}
                 with a passage from the paper or an existing evidence item.
@@ -293,10 +293,10 @@ export function PassagePrompt({
               type="button"
               onClick={onClose}
               aria-label="Close passage prompt"
-              className="p-1 rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer shrink-0"
+              className="p-1.5 rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer shrink-0"
               data-testid="passage-prompt-x"
             >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M18 6 6 18M6 6l12 12" />
               </svg>
             </button>
@@ -307,7 +307,7 @@ export function PassagePrompt({
         <div className="px-6 py-4 flex flex-col gap-4 overflow-y-auto">
           {entryId === null ? (
             <p
-              className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[2px] px-3 py-2 font-serif text-[13px] leading-[19px] text-danger"
+              className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[6px] px-3 py-2 font-sans text-[13px] leading-[19px] text-danger"
               data-testid="passage-prompt-no-entry"
             >
               This source card is not linked to a library entry. Close to keep the connector unanchored.
@@ -320,13 +320,13 @@ export function PassagePrompt({
                   type="button"
                   disabled={!canSelectInReader}
                   onClick={() => onSelectPassageInReader(edge.id, entryId, sourceTitle)}
-                  className="w-full text-left px-3.5 py-2.5 rounded-[3px] border border-rule-2 bg-paper hover:border-topic hover:bg-sunken transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex flex-col gap-0.5"
+                  className="w-full text-left px-3.5 py-2.5 rounded-[6px] border border-rule-2 bg-paper hover:border-topic hover:bg-sunken transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex flex-col gap-0.5"
                   data-testid="passage-prompt-select-passage"
                 >
-                  <span className="font-mono text-[11px] font-medium text-ink-strong">
+                  <span className="font-sans text-[12.5px] font-medium text-ink-strong">
                     Select a passage
                   </span>
-                  <span className="font-serif text-[12.5px] leading-[18px] text-ink-3">
+                  <span className="font-sans text-[12.5px] leading-[18px] text-ink-3">
                     {isMetadataOnly
                       ? 'Full text is not available for this metadata-only entry.'
                       : 'Open the paper in the Source Reader and highlight the backing passage.'}
@@ -337,25 +337,25 @@ export function PassagePrompt({
               {/* Choice 2: Pick an accepted/verified Evidence_Item */}
               <div className="flex flex-col gap-2" data-testid="passage-prompt-items">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
+                  <span className="font-sans text-[12px] font-medium text-muted">
                     Pick an Evidence_Item
                   </span>
                   {!loading && !loadError && (
-                    <span className="font-mono text-[9.5px] text-faint">
+                    <span className="font-sans text-[11.5px] text-faint">
                       {items.length} {items.length === 1 ? 'item' : 'items'}
                     </span>
                   )}
                 </div>
 
                 {loading && (
-                  <p className="m-0 font-serif text-[13px] italic text-faint" data-testid="passage-prompt-loading">
+                  <p className="m-0 font-sans text-[13px] italic text-faint" data-testid="passage-prompt-loading">
                     Loading evidence items…
                   </p>
                 )}
 
                 {loadError && (
                   <p
-                    className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[2px] px-2.5 py-2 font-serif text-[12.5px] text-danger"
+                    className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[6px] px-2.5 py-2 font-sans text-[12.5px] text-danger"
                     role="alert"
                     data-testid="passage-prompt-error"
                   >
@@ -365,7 +365,7 @@ export function PassagePrompt({
 
                 {!loading && !loadError && items.length === 0 && (
                   <p
-                    className="m-0 font-serif text-[13px] italic text-faint"
+                    className="m-0 font-sans text-[13px] italic text-faint"
                     data-testid="passage-prompt-empty-items"
                   >
                     No accepted or verified evidence items with a passage anchor yet.
@@ -379,19 +379,19 @@ export function PassagePrompt({
                         <button
                           type="button"
                           onClick={() => handlePickItem(item)}
-                          className="w-full text-left px-3 py-2.5 rounded-[3px] border border-rule bg-paper hover:border-topic hover:bg-sunken transition-colors cursor-pointer flex flex-col gap-1"
+                          className="w-full text-left px-3 py-2.5 rounded-[6px] border border-rule bg-paper hover:border-topic hover:bg-sunken transition-colors cursor-pointer flex flex-col gap-1"
                           data-testid={`passage-prompt-item-${item.id}`}
                         >
-                          <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
+                          <div className="flex items-center justify-between gap-2 font-sans text-[11px] font-medium text-muted">
                             <span>{DIMENSION_LABELS[item.dimensionId] ?? item.dimensionId}</span>
                             <span>
                               {item.reviewStatus} · p. {item.anchor!.page}
                             </span>
                           </div>
-                          <span className="font-serif text-[13.5px] leading-[19px] text-ink-strong">
+                          <span className="font-sans text-[13.5px] leading-[19px] text-ink-strong">
                             {item.text}
                           </span>
-                          <blockquote className="m-0 pl-2.5 border-l-2 border-rule-strong font-serif italic text-[12px] leading-[17px] text-ink-3 line-clamp-2">
+                          <blockquote className="m-0 pl-2.5 border-l-2 border-rule-strong font-sans italic text-[12px] leading-[17px] text-ink-3 line-clamp-2">
                             {item.anchor!.quote}
                           </blockquote>
                         </button>
@@ -406,7 +406,7 @@ export function PassagePrompt({
 
         {/* Footer */}
         <div className="flex flex-row items-center justify-between px-6 py-3.5 border-t border-rule bg-panel-2 shrink-0">
-          <span className="font-mono text-[10px] text-muted">
+          <span className="font-sans text-[11.5px] text-muted">
             Closing keeps the connector unanchored.
           </span>
           <Button

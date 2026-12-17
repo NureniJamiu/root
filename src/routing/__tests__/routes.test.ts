@@ -9,6 +9,14 @@ describe('matchRoute', () => {
     expect(matchRoute('/pricing')).toBe('/pricing');
     expect(matchRoute('/privacy')).toBe('/privacy');
     expect(matchRoute('/privacy/')).toBe('/privacy');
+    expect(matchRoute('/profile')).toBe('/profile');
+    expect(matchRoute('/settings')).toBe('/settings');
+  });
+
+  it('resolves the signed-in account pages with their query string intact to the route', () => {
+    expect(matchRoute('/settings?tab=ai')).toBe('/settings');
+    expect(matchRoute('/settings/?tab=billing')).toBe('/settings');
+    expect(matchRoute('/profile/')).toBe('/profile');
   });
 
   it('ignores a query string or hash when picking the route', () => {

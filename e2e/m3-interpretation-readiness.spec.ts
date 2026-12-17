@@ -3,9 +3,9 @@
  *   1. Upload & ingest an accepted Library entry with an accepted Evidence_Item
  *      carrying a real Passage_Anchor, and create an Objective, Hypothesis, and
  *      researcher-authored Finding on the canvas.
- *   2. Open ObservationsPanel → verify deterministic `finding-uncompared` and
- *      `hypothesis-untested` appear with `Actual error` severity pills and zero
- *      AI calls.
+ *   2. Open the Checks panel → verify automatic `finding-uncompared` and
+ *      `hypothesis-untested` findings appear as `Missing or broken` and zero
+ *      AI calls happen.
  *   3. Open `Compare with literature` (`InterpretationDrawer`) from the Finding
  *      inspector → run mocked `ai.interpret` → verify Synthesis, explicit
  *      Limitations & caveats, clickable Passage_Anchor in Source_Reader, accept
@@ -14,10 +14,10 @@
  *      clearing `finding-uncompared`.
  *   4. Place/connect a `Source` card and set a `conflicts-with` connector →
  *      verify `PassagePrompt` triggers, pick an Evidence_Item to anchor it, and
- *      verify the conflict surfaces as `Needs human judgment` with its quote.
- *   5. Open the `ReadinessDrawer` workspace lens → verify 8-stage rollup,
- *      three-way severity counts with NO numeric score/percentage, object
- *      focus navigation, on-demand AI semantic & judgment check (`weakness` +
+ *      verify the conflict surfaces as `For you to decide` with its quote.
+ *   5. Open the Research Review lens → verify 8-stage rollup,
+ *      three-way classification counts with NO numeric score/percentage, item
+ *      focus navigation, on-demand AI check (`weakness` +
  *      `needs-human-judgment`), and Markdown report export.
  *   6. Reload and verify full persistence of typed edges, anchors, and cards.
  */
@@ -39,7 +39,7 @@ async function idOf(card: Locator): Promise<string> {
 const allowance = { used: 1, limit: 1000, resetsAt: '2099-01-01T00:00:00.000Z' };
 const meta = { model: { id: 'google:gemini-3.8-flash', label: 'Gemini 3.8 Flash' }, allowance, ownKey: false };
 
-test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens, Markdown export, and reload', async ({
+test('M3 interpretation loop, PassagePrompt anchoring, three-way Research Review, Markdown export, and reload', async ({
   dashboard: page,
 }) => {
   test.setTimeout(120_000);
@@ -121,9 +121,7 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens,
 
   const paperRow = page.getByTestId(`library-entry-${entryId}`);
   await expect(paperRow).toHaveAttribute('data-content-state', 'full-text', { timeout: 60_000 });
-  await expect(page.getByTestId(`library-entry-job-status-${entryId}`)).toHaveText(/Succeeded/i, {
-    timeout: 60_000,
-  });
+  await expect(page.getByTestId(`library-entry-content-state-${entryId}`)).toHaveText('Full text');
 
   await page.getByTestId(`library-entry-select-${entryId}`).click();
   await expect(page.getByTestId(`library-entry-detail-${entryId}`)).toBeVisible();
@@ -152,7 +150,9 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens,
   await page.getByTestId(`btn-item-accept-${acceptedItem.id}`).click();
   await expect(page.getByTestId(`item-status-${acceptedItem.id}`)).toHaveText('Accepted');
 
-  // Return to canvas and build Objective, Hypothesis, and researcher Finding.
+  // Close the detail modal, then return to canvas and build Objective, Hypothesis, and researcher Finding.
+  await page.getByTestId('btn-detail-close').click();
+  await expect(page.getByTestId('library-detail-slot')).toBeHidden();
   await page.getByTestId('btn-library-back-to-canvas').click();
   await expect(page.getByTestId('canvas-view')).toBeVisible();
 
@@ -183,7 +183,7 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens,
   const findingId = await idOf(findingCard);
   const hypId = await idOf(hypCard);
 
-  // 2. Ambient ObservationsPanel: deterministic `finding-uncompared` and `hypothesis-untested` fire with ZERO AI calls.
+  // 2. Ambient Checks panel: automatic `finding-uncompared` and `hypothesis-untested` fire with ZERO AI calls.
   const aiCallsBeforeInterpret: string[] = [];
   page.on('request', (req) => {
     if (req.url().includes('/api/ai/') && !req.url().endsWith('/api/ai/config')) {
@@ -265,13 +265,13 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens,
   await expect(page.getByTestId('interpret-proposal-int1')).toHaveAttribute('data-status', 'accepted');
   await page.getByTestId('interpret-close').click();
 
-  // `finding-uncompared` is now cleared in ObservationsPanel!
+  // `finding-uncompared` is now cleared in the Checks panel!
   await page.getByTestId('observations-toggle').click();
   await expect(page.getByTestId(`observation-item-rule:finding-uncompared:${findingId}:`)).toHaveCount(0);
   await page.getByTestId('observations-close').click();
 
   // 4. Add a second researcher Finding and connect it with `conflicts-with` to the placed Source card
-  //    → triggers PassagePrompt, anchors cleanly, and surfaces as `Needs human judgment`.
+  //    → triggers PassagePrompt, anchors cleanly, and surfaces as `For you to decide`.
   await addStandalone();
   await page.getByTestId('node-editor-type-finding').click();
   await page.getByTestId('node-editor-title').fill('Unstructured notes matched recall in novices');
@@ -336,7 +336,7 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens,
   await page.getByTestId(`passage-prompt-item-${acceptedItem.id}`).click();
   await expect(page.getByTestId('passage-prompt')).toBeHidden();
 
-  // 5. Open ReadinessDrawer lens → verify 8 stages, three-way severity, NO score/percentage,
+  // 5. Open Research Review lens → verify 8 stages, three-way classification, NO score/percentage,
   //    AI review (`weakness` + `needs-human-judgment`), and Markdown export.
   await page.route('**/api/ai/review', (route) =>
     route.fulfill({
@@ -368,7 +368,7 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens,
   await expect(page.getByTestId('readiness-stages').locator('[data-testid^="readiness-stage-"]')).toHaveCount(8);
   await expect(drawer).not.toContainText(/\/100|%/);
 
-  // Conflict item appears under Needs human judgment.
+  // Conflict item appears under For you to decide.
   await expect(page.getByTestId(`readiness-item-conflict:${newEdge.id}`)).toHaveAttribute(
     'data-severity',
     'needs-human-judgment',
@@ -383,10 +383,10 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Readiness lens,
   const mdPending = page.waitForEvent('download');
   await page.getByTestId('readiness-export-md').click();
   const mdFile = await mdPending;
-  expect(mdFile.suggestedFilename()).toMatch(/Readiness Assessment\.md$/);
+  expect(mdFile.suggestedFilename()).toMatch(/Research Review\.md$/);
   const mdText = (await readFile((await mdFile.path())!)).toString('utf8');
-  expect(mdText).toContain('# Research Readiness Assessment');
-  expect(mdText).toContain('Needs human judgment');
+  expect(mdText).toContain('# Research Review');
+  expect(mdText).toContain('For you to decide');
   expect(mdText).not.toMatch(/\/100|%/);
 
   await page.getByTestId('readiness-close').click();

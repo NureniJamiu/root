@@ -9,6 +9,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastSurface, clearToasts } from '../../app/Toasts';
 import { aiConfigActions, useAiConfigStore } from '../../ai/aiConfig';
 import {
   aiProposalActions,
@@ -161,6 +162,7 @@ function ObservationsHarness({
         onOpenAnchor={onOpenAnchor}
         observeTimeoutMs={observeTimeoutMs}
       />
+      <ToastSurface />
     </div>
   );
 }
@@ -177,12 +179,14 @@ describe('ObservationsPanel & deterministic observations', () => {
     libraryActions.reset();
     observationsActions.reset();
     aiProposalActions.clear();
+    clearToasts();
     useAiConfigStore.setState({ config: null, status: 'idle' });
     setPlanConfig('pro');
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    clearToasts();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -203,13 +207,14 @@ describe('ObservationsPanel & deterministic observations', () => {
     });
 
     expect(screen.queryByTestId('observations-panel')).not.toBeInTheDocument();
-    // finding-dangling + finding-unsourced = 2 observations
+    // finding-dangling + finding-unsourced = 2 checks
     const countBadge = screen.getByTestId('observations-count');
     expect(countBadge).toHaveTextContent('2');
 
     // Only clicking the toggle opens the panel.
     await user.click(screen.getByTestId('observations-toggle'));
     expect(screen.getByTestId('observations-panel')).toBeInTheDocument();
+    expect(screen.getByText('Checks')).toBeInTheDocument();
 
     // Closing hides the panel again and restores the closed count badge.
     await user.click(screen.getByTestId('observations-close'));
@@ -411,7 +416,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     expect(screen.getByTestId(`observation-item-${objObs.key}`)).toBeInTheDocument();
   });
 
-  it('shows Pro-required label on Free plan, sends no request, and still lists deterministic observations (Req 17.11)', async () => {
+  it('shows Pro-required label on Free plan, sends no request, and still lists automatic checks (Req 17.11)', async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock as typeof fetch;
@@ -427,7 +432,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     await user.click(screen.getByTestId('observations-toggle'));
 
     expect(screen.getByTestId('ai-observe-pro-required')).toHaveTextContent(
-      'AI observations require the Pro plan.',
+      'AI checks require the Pro plan.',
     );
     expect(screen.queryByTestId('ai-observe-run')).not.toBeInTheDocument();
     expect(
@@ -436,7 +441,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('runs AI observations on Pro, opens cited anchors, stages/accepts proposals, and surfaces stale notice (Reqs 17.5, 17.7, 17.8, 17.13)', async () => {
+  it('runs AI checks on Pro, opens cited anchors, stages/accepts suggestions, and surfaces stale notice (Reqs 17.5, 17.7, 17.8, 17.13)', async () => {
     const user = userEvent.setup();
     const onOpenAnchor = vi.fn();
     const citedAnchor = makeAnchor({ libraryEntryId: 'entry-1', page: 7, quote: 'Both cohorts converged.' });
@@ -474,7 +479,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     await waitFor(() => {
       expect(screen.getByText('Cross-paper convergence')).toBeInTheDocument();
     });
-    expect(screen.getByText('AI proposal')).toBeInTheDocument();
+    expect(screen.getByText('AI suggestion')).toBeInTheDocument();
     expect(screen.getByText(/Both cohorts converged\./)).toBeInTheDocument();
 
     // Clicking cited passage invokes onOpenAnchor.
@@ -482,10 +487,14 @@ describe('ObservationsPanel & deterministic observations', () => {
     expect(onOpenAnchor).toHaveBeenCalledWith(citedAnchor);
 
     // Staging onto canvas surfaces stale notice for `missing-card-id` while staging valid theme + connector.
-    const proposeBtn = screen.getByRole('button', { name: 'Propose on canvas' });
+    const proposeBtn = screen.getByRole('button', { name: 'Show on canvas' });
     await user.click(proposeBtn);
 
-    expect(screen.getByTestId('ai-observe-notice')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getAllByTestId('toast').some((el) => el.getAttribute('data-kind') === 'warning'),
+      ).toBe(true);
+    });
     expect(screen.getByTestId('ai-observe-staged')).toBeInTheDocument();
 
     // Accepting adds the proposed theme card and valid connector to the canvas with `ai.observe` provenance.
@@ -497,7 +506,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     expect(useAiProposalStore.getState().observeProposal).toBeNull();
   });
 
-  it('displays error message on failure and timeout while keeping deterministic and previous AI observations intact (Req 17.12)', async () => {
+  it('displays error message on failure and timeout while keeping automatic and previous AI checks intact (Req 17.12)', async () => {
     const user = userEvent.setup();
     const citedAnchor = makeAnchor({ quote: 'Earlier valid finding.' });
 
@@ -553,11 +562,12 @@ describe('ObservationsPanel & deterministic observations', () => {
       expect(screen.getByText('Previous AI observation')).toBeInTheDocument();
     });
 
-    // 2. Server failure -> shows error, keeps deterministic & previous AI observations
+    // 2. Server failure -> shows error, keeps automatic & previous AI checks
     await user.click(screen.getByTestId('ai-observe-run'));
     await waitFor(() => {
-      expect(screen.getByTestId('ai-observe-error')).toHaveTextContent(
-        /AI observations could not be produced/i,
+      expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+      expect(screen.getByTestId('toast')).toHaveTextContent(
+        /AI check could not finish/i,
       );
     });
     expect(screen.getByText('Previous AI observation')).toBeInTheDocument();
@@ -565,18 +575,19 @@ describe('ObservationsPanel & deterministic observations', () => {
       screen.getByTestId('observation-item-rule:objective-without-evidence:n-obj:'),
     ).toBeInTheDocument();
 
-    // 3. Timeout -> shows timeout error, keeps deterministic & previous AI observations
+    // 3. Timeout -> shows timeout error, keeps automatic & previous AI checks
     await user.click(screen.getByTestId('ai-observe-run'));
     await waitFor(() => {
-      expect(screen.getByTestId('ai-observe-error')).toHaveTextContent(/60 seconds/i);
+      expect(screen.getByTestId('toast')).toHaveTextContent(/60 seconds/i);
     });
+    expect(screen.getByTestId('toast-retry')).toBeInTheDocument();
     expect(screen.getByText('Previous AI observation')).toBeInTheDocument();
     expect(
       screen.getByTestId('observation-item-rule:objective-without-evidence:n-obj:'),
     ).toBeInTheDocument();
   });
 
-  it('surfaces three-way severity pills, conflicts-with anchors, severity filtering, and Readiness trigger', async () => {
+  it('surfaces the three-way classification, conflicts-with anchors, filtering, and Research Review trigger', async () => {
     const user = userEvent.setup();
     const onOpenReadiness = vi.fn();
     const anchor = makeAnchor({ libraryEntryId: 'entry-conflict' });
@@ -620,7 +631,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     const conflictItem = screen.getByTestId('observation-item-conflict:e-conflict');
     expect(conflictItem).toHaveAttribute('data-severity', 'needs-human-judgment');
     expect(screen.getByTestId('observation-severity-conflict:e-conflict')).toHaveTextContent(
-      'Needs human judgment',
+      'For you to decide',
     );
     expect(conflictItem).toHaveTextContent('Local finding ↔ Prior Paper');
     expect(screen.getByTestId('contradiction-anchor-0')).toHaveTextContent(anchor.quote);
@@ -628,7 +639,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     const hypItem = screen.getByTestId('observation-item-rule:hypothesis-untested:h1:');
     expect(hypItem).toHaveAttribute('data-severity', 'error');
     expect(screen.getByTestId('observation-severity-rule:hypothesis-untested:h1:')).toHaveTextContent(
-      'Actual error',
+      'Missing or broken',
     );
 
     await user.click(screen.getByTestId('observations-filter-needs-human-judgment'));
@@ -639,6 +650,7 @@ describe('ObservationsPanel & deterministic observations', () => {
     expect(screen.queryByTestId('observation-item-conflict:e-conflict')).toBeNull();
     expect(screen.getByTestId('observation-item-rule:hypothesis-untested:h1:')).toBeInTheDocument();
 
+    expect(screen.getByTestId('observations-open-readiness')).toHaveTextContent('Review');
     await user.click(screen.getByTestId('observations-open-readiness'));
     expect(onOpenReadiness).toHaveBeenCalledTimes(1);
   });

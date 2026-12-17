@@ -1,13 +1,13 @@
 /**
- * Shared Research Readiness Assessment engine (`product-decisions.md` §10g,
+ * Shared Research Review engine (`product-decisions.md` §10g,
  * §0.1, §0.2).
  *
  * Pure and runtime-agnostic (no React, DOM, or UI imports) so the same
- * rollup drives both the ambient `ObservationsPanel` and the on-demand
- * `ReadinessDrawer` lens, plus Markdown export.
+ * rollup drives both the ambient `ObservationsPanel` (Checks) and the on-demand
+ * `ReadinessDrawer` lens (Research Review), plus Markdown export.
  *
- * Reports factual counts grouped by three-way severity (`Actual error`,
- * `Potential weakness`, `Needs human judgment`), stage, and provenance —
+ * Reports factual counts grouped by three-way classification (`Missing or
+ * broken`, `Worth strengthening`, `For you to decide`), stage, and provenance —
  * never a numeric score out of 100 or percentage.
  */
 

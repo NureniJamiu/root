@@ -6,6 +6,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastSurface, clearToasts } from '../../app/Toasts';
 import { aiConfigActions, useAiConfigStore } from '../../ai/aiConfig';
 import { emptyCanvas, researcherProvenance, useCanvasStore } from '../../data';
 import type { Node } from '../../data';
@@ -120,10 +121,20 @@ function makeDiscoverResponse(): DiscoverResponse {
   };
 }
 
+function renderWithToasts(ui: JSX.Element): ReturnType<typeof render> {
+  return render(
+    <>
+      {ui}
+      <ToastSurface />
+    </>,
+  );
+}
+
 describe('DiscoverPapersControl', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     libraryActions.reset();
+    clearToasts();
     useAiConfigStore.setState({ config: null, status: 'idle' });
     useCanvasStore.setState({ canvas: emptyCanvas() });
   });
@@ -131,6 +142,7 @@ describe('DiscoverPapersControl', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     libraryActions.reset();
+    clearToasts();
   });
 
   it('shows Pro-required label for Free users and never invokes the API (Req 15.10)', () => {
@@ -140,7 +152,7 @@ describe('DiscoverPapersControl', () => {
     });
     const discoverSpy = vi.spyOn(libraryApi, 'discoverProjectLiterature');
 
-    render(<DiscoverPapersControl projectId={PROJECT_ID} />);
+    renderWithToasts(<DiscoverPapersControl projectId={PROJECT_ID} />);
 
     expect(screen.getByTestId('discover-papers-pro-required')).toHaveTextContent(
       /pro plan/i,
@@ -159,7 +171,7 @@ describe('DiscoverPapersControl', () => {
     });
     const discoverSpy = vi.spyOn(libraryApi, 'discoverProjectLiterature');
 
-    render(<DiscoverPapersControl projectId={PROJECT_ID} />);
+    renderWithToasts(<DiscoverPapersControl projectId={PROJECT_ID} />);
 
     expect(screen.queryByTestId('discover-papers-pro-required')).toBeNull();
     const missing = screen.getByTestId('discover-papers-missing-framing');
@@ -193,14 +205,18 @@ describe('DiscoverPapersControl', () => {
         ),
       );
 
-    render(<DiscoverPapersControl projectId={PROJECT_ID} />);
+    renderWithToasts(<DiscoverPapersControl projectId={PROJECT_ID} />);
 
     fireEvent.click(screen.getByTestId('discover-papers-btn'));
 
-    const alert = await screen.findByTestId('discover-papers-error');
+    await waitFor(() => {
+      expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+    });
+    const alert = screen.getByTestId('toast');
     expect(alert).toHaveAttribute('role', 'alert');
     expect(alert).toHaveTextContent(/Could not reach the scholarly registry/i);
     expect(alert).toHaveTextContent(/try again/i);
+    expect(screen.getByTestId('toast-retry')).toBeInTheDocument();
     expect(discoverSpy).toHaveBeenCalledWith(PROJECT_ID, expect.any(AbortSignal));
   });
 
@@ -230,7 +246,7 @@ describe('DiscoverPapersControl', () => {
       .mockResolvedValueOnce([candidateInclusion]);
 
     const onOpenLibrary = vi.fn();
-    render(
+    renderWithToasts(
       <DiscoverPapersControl
         projectId={PROJECT_ID}
         onOpenLibrary={onOpenLibrary}
@@ -246,8 +262,12 @@ describe('DiscoverPapersControl', () => {
 
     resolveDiscover(makeDiscoverResponse());
 
-    const resultBanner = await screen.findByTestId('discover-papers-result');
-    expect(resultBanner).toHaveTextContent(/Suggested 1 paper as candidate inclusion/i);
+    await waitFor(() => {
+      expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'success');
+    });
+    expect(screen.getByTestId('toast')).toHaveTextContent(
+      /Suggested 1 paper as candidate inclusion/i,
+    );
 
     expect(discoverSpy).toHaveBeenCalledWith(PROJECT_ID, expect.any(AbortSignal));
     expect(listEntriesSpy).toHaveBeenCalled();
@@ -264,31 +284,9 @@ describe('DiscoverPapersControl', () => {
     // Allowance updated from response.
     expect(useAiConfigStore.getState().config?.allowance.used).toBe(3);
 
-    // Review in Library button opens Library_View.
-    const openLibBtn = screen.getByTestId('discover-papers-open-library');
-    fireEvent.click(openLibBtn);
+    // Review in Library action opens Library_View.
+    fireEvent.click(screen.getByTestId('toast-action'));
     expect(onOpenLibrary).toHaveBeenCalledTimes(1);
   });
 
-  it('supports compact popover variant for the workspace header', async () => {
-    aiConfigActions.set(makeAiConfig('pro'));
-    useCanvasStore.setState({
-      canvas: { ...emptyCanvas(), nodes: [makeNode('problem')] },
-    });
-
-    const onOpenLibrary = vi.fn();
-    render(
-      <DiscoverPapersControl
-        projectId={PROJECT_ID}
-        onOpenLibrary={onOpenLibrary}
-        variant="compact"
-      />,
-    );
-
-    expect(screen.queryByTestId('discover-papers-popover')).toBeNull();
-    fireEvent.click(screen.getByTestId('discover-papers-toggle'));
-
-    expect(screen.getByTestId('discover-papers-popover')).toBeInTheDocument();
-    expect(screen.getByTestId('discover-papers-btn')).toBeEnabled();
-  });
 });

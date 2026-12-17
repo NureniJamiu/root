@@ -20,13 +20,13 @@ import { useLibraryStore } from '../library';
 import type { LibraryEntryDetail } from '../library';
 import { needsPassagePrompt, sourceCardForEvidenceEdge } from '../canvas';
 import type { DragState } from '../canvas';
-import type { SaveStatus } from '../lib/save-queue';
 import { formatReference } from '../lib/citation';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { FeedbackPanel } from '../comments';
-import { IDEA_DRAG_MIME, MarkdownText, SourceCardInspector, typeColor } from '../nodes';
+import { IDEA_DRAG_MIME, MarkdownText, PencilIcon, SourceCardInspector, typeColor } from '../nodes';
 import { ImageMosaic } from './ImageGallery';
+import { PanelRightIcon } from './panelIcons';
 
 export interface NodeInspectorRailProps {
   readonly onOpenEditor?: ((nodeId: UUID) => void) | undefined;
@@ -34,8 +34,6 @@ export interface NodeInspectorRailProps {
   readonly onAddChild?: (parentId: UUID) => void;
   readonly onClose?: () => void;
   readonly dragInfo?: DragState | null;
-  /** State of the project's save pipeline; drives the "Saved" indicator. */
-  readonly saveStatus?: SaveStatus;
   /** Open a document and show where it cites `nodeId`. */
   readonly onOpenDocumentAt?: (documentId: string, nodeId: UUID) => void;
   /** Insert the idea's card into the open document (set only while one is open). */
@@ -71,34 +69,10 @@ export interface NodeInspectorRailProps {
   readonly isOwner?: boolean;
 }
 
-const SAVE_LABELS: Record<SaveStatus, string> = {
-  saved: 'Saved',
-  saving: 'Saving…',
-  error: 'Not saved — retrying',
-};
-
-function SaveIndicator({ status }: { readonly status: SaveStatus }): JSX.Element {
-  return (
-    <div
-      className="flex items-center gap-1.5 font-mono text-[9px] text-muted"
-      role="status"
-      data-testid="save-status"
-      data-status={status}
-    >
-      <span
-        className={`w-1.5 h-1.5 rounded-full ${
-          status === 'error' ? 'bg-danger-fill' : status === 'saving' ? 'bg-muted' : 'bg-accent'
-        }`}
-      />
-      <span className={status === 'error' ? 'text-danger' : undefined}>{SAVE_LABELS[status]}</span>
-    </div>
-  );
-}
-
-/** Small uppercase heading over a section of the read-only view. */
+/** Small heading over a section of the read-only view. */
 function SectionLabel({ children }: { readonly children: string }): JSX.Element {
   return (
-    <h3 className="m-0 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-faint">{children}</h3>
+    <h3 className="m-0 font-sans text-[11.5px] font-medium text-muted">{children}</h3>
   );
 }
 
@@ -128,9 +102,9 @@ function RelationPicker({
   return (
     <div className="flex flex-col gap-1.5">
       <label className="flex items-center justify-between gap-2">
-        <span className="text-muted text-[8.5px] uppercase">Relation</span>
+        <span className="text-muted text-[11px] font-medium">Relation</span>
         {readOnly ? (
-          <span className="font-mono text-[9px] text-ink">
+          <span className="font-sans text-[11.5px] text-ink">
             {relationLabel(edge.relationType, from.type, to.type)}
           </span>
         ) : (
@@ -143,7 +117,7 @@ function RelationPicker({
               onRequestPassagePrompt?.(edge.id);
             }
           }}
-          className="font-mono text-[9px] bg-panel border border-rule rounded-[2px] px-1 py-0.5 text-ink focus:outline-none focus:border-topic cursor-pointer"
+          className="font-sans text-[11.5px] bg-panel border border-rule rounded-[6px] px-2 py-1 text-ink focus:outline-none focus:border-topic cursor-pointer"
           data-testid="connector-relation"
         >
           {options.map((option) => (
@@ -156,7 +130,7 @@ function RelationPicker({
       </label>
       {!fits && (
         <p
-          className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[2px] px-2 py-1.5 text-danger text-[9px] leading-[13px]"
+          className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[6px] px-2 py-1.5 text-danger text-[11px] leading-[13px]"
           data-testid="connector-relation-invalid"
         >
           “{relationLabel(edge.relationType, from.type, to.type)}” does not fit these card types ({nodeTypeLabel(from.type)} →{' '}
@@ -205,10 +179,10 @@ function ConnectorPanel({
   ) => (
     <div className="flex items-center justify-between gap-2">
       <div className="flex flex-col min-w-0">
-        <span className="text-muted text-[8.5px] uppercase">
+        <span className="text-muted text-[11px]">
           {label} · {pinned ? 'pinned' : 'auto'}
         </span>
-        <span className="font-semibold text-ink truncate" title={node ? nameOf(node) : undefined}>
+        <span className="font-medium text-ink truncate" title={node ? nameOf(node) : undefined}>
           {node ? `${labelOf(node)} ${nameOf(node)}` : 'missing'}
         </span>
       </div>
@@ -226,7 +200,7 @@ function ConnectorPanel({
             [key === 'sourceSide' ? 'sourcePinned' : 'targetPinned']: true,
           })
         }
-        className="font-mono text-[9px] bg-panel border border-rule rounded-[2px] px-1 py-0.5 text-ink focus:outline-none focus:border-topic cursor-pointer"
+        className="font-sans text-[11.5px] bg-panel border border-rule rounded-[6px] px-2 py-1 text-ink focus:outline-none focus:border-topic cursor-pointer"
         aria-label={`${label} side`}
         data-testid={`connector-${key}`}
       >
@@ -240,7 +214,7 @@ function ConnectorPanel({
   );
   return (
     <div className="flex flex-col gap-3" data-testid="connector-panel">
-      <div className="border border-rule bg-paper rounded-[2px] p-2.5 flex flex-col gap-2.5 font-mono text-[9.5px]">
+      <div className="border border-rule bg-paper rounded-[6px] p-3 flex flex-col gap-2.5 font-sans text-[12px]">
         {row('From', from, edge.sourceSide, 'sourceSide', edge.sourcePinned)}
         {row('To', to, edge.targetSide, 'targetSide', edge.targetPinned)}
         {from && to && (
@@ -255,14 +229,14 @@ function ConnectorPanel({
       </div>
       {edge.anchor && (
         <section
-          className="border border-rule bg-paper rounded-[2px] p-2.5 flex flex-col gap-1.5"
+          className="border border-rule bg-paper rounded-[6px] p-2.5 flex flex-col gap-1.5"
           data-testid="connector-anchor"
         >
-          <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
+          <div className="flex items-center justify-between gap-2 font-sans text-[11px] uppercase tracking-[0.06em] text-muted">
             <span>Passage anchor</span>
             <span>p. {edge.anchor.page}</span>
           </div>
-          <blockquote className="m-0 pl-2.5 border-l-2 border-topic font-serif italic text-[12.5px] leading-[18px] text-ink-3 whitespace-pre-wrap">
+          <blockquote className="m-0 pl-2.5 border-l-2 border-topic font-sans italic text-[12.5px] leading-[18px] text-ink-3 whitespace-pre-wrap">
             {edge.anchor.quote}
           </blockquote>
           <div className="flex items-center gap-3 pt-0.5">
@@ -270,7 +244,7 @@ function ConnectorPanel({
               <button
                 type="button"
                 onClick={() => onOpenPassageAnchor(edge.anchor!)}
-                className="font-mono text-[10px] text-topic hover:underline cursor-pointer"
+                className="font-sans text-[11px] text-topic hover:underline cursor-pointer"
                 data-testid="btn-connector-read-passage"
               >
                 Read passage
@@ -280,7 +254,7 @@ function ConnectorPanel({
               <button
                 type="button"
                 onClick={() => onRequestPassagePrompt(edge.id)}
-                className="font-mono text-[10px] text-muted hover:text-ink hover:underline cursor-pointer"
+                className="font-sans text-[11px] text-muted hover:text-ink hover:underline cursor-pointer"
                 data-testid="btn-anchor-connector"
               >
                 Change passage
@@ -294,13 +268,13 @@ function ConnectorPanel({
           size="sm"
           variant="secondary"
           onClick={() => onRequestPassagePrompt(edge.id)}
-          className="font-mono text-[10px] h-8 justify-center"
+          className="font-sans text-[11px] h-8 justify-center"
           data-testid="btn-anchor-connector"
         >
           Anchor to passage
         </Button>
       )}
-      <p className="font-serif text-[12px] leading-[18px] text-ink-3 m-0">
+      <p className="font-sans text-[12px] leading-[18px] text-ink-3 m-0">
         With the connector selected, drag either end to attach it to another card or side. A side you pick stays pinned when the card moves; double-click the connector, or use Auto-route, to let it follow the facing sides again.
       </p>
       {!readOnly && (
@@ -310,7 +284,7 @@ function ConnectorPanel({
             variant="secondary"
             disabled={!edge.sourcePinned && !edge.targetPinned}
             onClick={() => canvasActions.autoRouteEdge(edge.id)}
-            className="font-mono text-[10px] h-8 justify-center"
+            className="font-sans text-[11px] h-8 justify-center"
             data-testid="btn-auto-route"
           >
             Auto-route
@@ -319,7 +293,7 @@ function ConnectorPanel({
             size="sm"
             variant="destructive"
             onClick={() => setConfirmingRemove(true)}
-            className="font-mono text-[10px] h-8 justify-center"
+            className="font-sans text-[11px] h-8 justify-center"
             data-testid="btn-remove-connector"
           >
             Remove connector
@@ -357,11 +331,11 @@ function SourceSection({
   return (
     <section className="flex flex-col gap-2" data-testid="inspector-source">
       <SectionLabel>Source</SectionLabel>
-      <p className="m-0 font-serif text-[13.5px] leading-[20px] text-ink break-words" data-testid="inspector-source-reference">
+      <p className="m-0 font-sans text-[13.5px] leading-[20px] text-ink break-words" data-testid="inspector-source-reference">
         {formatReference(source, 'apa').map((r, i) => (r.italic ? <em key={i}>{r.text}</em> : <span key={i}>{r.text}</span>))}
       </p>
       {source.quote && (
-        <blockquote className="m-0 pl-3 border-l-2 border-finding font-serif italic text-[13.5px] leading-[20px] text-ink-3 whitespace-pre-wrap">
+        <blockquote className="m-0 pl-3 border-l-2 border-finding font-sans italic text-[13.5px] leading-[20px] text-ink-3 whitespace-pre-wrap">
           {source.quote}
         </blockquote>
       )}
@@ -371,7 +345,7 @@ function SourceSection({
             <button
               type="button"
               onClick={() => onRead(source.url!)}
-              className="font-mono text-[10px] text-topic hover:underline cursor-pointer"
+              className="font-sans text-[11px] text-topic hover:underline cursor-pointer"
               data-testid="inspector-source-read"
             >
               Read in Root
@@ -381,7 +355,7 @@ function SourceSection({
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-[10px] text-topic hover:underline"
+            className="font-sans text-[11px] text-topic hover:underline"
             data-testid="inspector-source-link"
           >
             Open source ↗
@@ -422,7 +396,7 @@ function FindingLiteratureSection({
             size="sm"
             variant="secondary"
             onClick={() => onCompareWithLiterature(node.id)}
-            className="font-mono text-[9.5px] h-7"
+            className="font-sans text-[11px] h-7"
             data-testid="inspector-compare-literature"
           >
             Compare with literature
@@ -430,7 +404,7 @@ function FindingLiteratureSection({
         )}
       </div>
       {links.length === 0 ? (
-        <p className="m-0 font-serif text-[12.5px] italic text-faint">
+        <p className="m-0 font-sans text-[12.5px] italic text-faint">
           Not compared against accepted literature yet.
         </p>
       ) : (
@@ -444,17 +418,17 @@ function FindingLiteratureSection({
             return (
               <li
                 key={edge.id}
-                className="border border-rule rounded-[2px] bg-paper p-2 flex flex-col gap-1"
+                className="border border-rule rounded-[6px] bg-paper p-2 flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className={`font-mono text-[9px] uppercase tracking-wide ${
+                    className={`font-sans text-[11px] uppercase tracking-wide ${
                       isConflict ? 'text-question' : 'text-finding'
                     }`}
                   >
                     {isConflict ? 'Conflicts with' : 'Consistent with'}
                   </span>
-                  <span className="font-serif text-[12.5px] text-ink-strong truncate">
+                  <span className="font-sans text-[12.5px] text-ink-strong truncate">
                     {other?.title.trim() || 'Literature card'}
                   </span>
                 </div>
@@ -462,10 +436,10 @@ function FindingLiteratureSection({
                   <button
                     type="button"
                     onClick={() => onOpenPassageAnchor?.(anchor)}
-                    className="text-left border-l-2 border-rule-strong pl-2 py-0.5 hover:bg-sunken rounded-r-[2px] cursor-pointer bg-transparent border-t-0 border-r-0 border-b-0"
+                    className="text-left border-l-2 border-rule-strong pl-2 py-0.5 hover:bg-sunken rounded-r-[6px] cursor-pointer bg-transparent border-t-0 border-r-0 border-b-0"
                   >
-                    <span className="block font-mono text-[9.5px] text-muted">p. {anchor.page}</span>
-                    <span className="block font-serif text-[12px] italic text-ink-read">“{anchor.quote}”</span>
+                    <span className="block font-sans text-[11px] text-muted">p. {anchor.page}</span>
+                    <span className="block font-sans text-[12px] italic text-ink-read">“{anchor.quote}”</span>
                   </button>
                 )}
               </li>
@@ -483,10 +457,10 @@ function IdeaLink({ node, label }: { readonly node: Node; readonly label: string
     <button
       type="button"
       onClick={() => canvasActions.select(node.id)}
-      className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-[2px] border border-rule bg-paper hover:border-ink hover:bg-sunken transition-colors cursor-pointer font-serif text-[13.5px] text-ink"
+      className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-[6px] border border-rule bg-paper hover:border-ink hover:bg-sunken transition-colors cursor-pointer font-sans text-[13.5px] text-ink"
       data-testid="evidence-idea-link"
     >
-      <span className="font-mono text-[9px] text-muted shrink-0">{label}</span>
+      <span className="font-sans text-[11px] text-muted shrink-0">{label}</span>
       <span className="truncate">{node.title || 'Untitled idea'}</span>
     </button>
   );
@@ -509,13 +483,13 @@ function EvidenceSection({
         {issues.map((issue) => (
           <li
             key={issue.ruleId}
-            className="border border-dashed border-danger/40 bg-danger-soft rounded-[2px] p-2.5 flex flex-col gap-1.5"
+            className="border border-dashed border-danger/40 bg-danger-soft rounded-[6px] p-2.5 flex flex-col gap-1.5"
             data-testid={`evidence-issue-${issueSlug(issue.ruleId)}`}
           >
-            <span className="font-mono text-[9.5px] font-medium uppercase tracking-[0.06em] text-danger">
+            <span className="font-sans text-[11px] font-medium uppercase tracking-[0.06em] text-danger">
               {issue.label}
             </span>
-            <p className="m-0 font-serif text-[13px] leading-[19px] text-ink">{issue.hint}</p>
+            <p className="m-0 font-sans text-[13px] leading-[19px] text-ink">{issue.hint}</p>
             {/* The cards the issue points at, after the one it is about. */}
             {issue.nodeIds.slice(1).map((nid) => {
               const n = byId.get(nid);
@@ -585,7 +559,7 @@ function EvidenceOverview({
     <section className="flex flex-col gap-3 text-left" data-testid="evidence-overview">
       <SectionLabel>Evidence check</SectionLabel>
       {groups.length === 0 ? (
-        <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-3" data-testid="evidence-all-clear">
+        <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-3" data-testid="evidence-all-clear">
           {framing
             ? 'Every check passes: research questions, objectives and hypotheses are linked, and the argument is backed.'
             : 'Every conclusion has a finding behind it, and every finding is part of the argument.'}
@@ -593,7 +567,7 @@ function EvidenceOverview({
       ) : (
         groups.map((g) => (
           <div key={g.slug} className="flex flex-col gap-1.5" data-testid={`evidence-group-${g.slug}`}>
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-danger">
+            <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-danger">
               {g.title} · {g.nodes.length}
             </span>
             {g.nodes.map((n) => (
@@ -616,7 +590,6 @@ export function NodeInspectorRail({
   onOpenEditor,
   onClose,
   dragInfo,
-  saveStatus = 'saved',
   onOpenDocumentAt,
   onInsertInDocument,
   onDraftFromBranch,
@@ -693,24 +666,22 @@ export function NodeInspectorRail({
       data-testid="node-inspector-rail"
     >
       {/* Header: name of the pane, edit and close */}
-      <div className="h-11 px-4 border-b border-rule flex items-center justify-between bg-panel shrink-0">
-        <span className="font-mono text-[11px] font-medium tracking-[0.04em] uppercase text-ink whitespace-nowrap">
+      <div className="h-12 px-4 border-b border-rule flex items-center justify-between bg-panel shrink-0">
+        <span className="font-sans text-[12.5px] font-medium text-ink whitespace-nowrap">
           Node Inspector
         </span>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {selectedNode && onOpenEditor && (
             <button
               type="button"
               onClick={() => onOpenEditor(selectedNode.id)}
-              className="h-7 pl-2 pr-2.5 inline-flex items-center gap-1.5 rounded-[4px] border border-rule-2 bg-panel font-mono text-[10px] text-ink hover:border-ink hover:bg-sunken transition-colors cursor-pointer"
+              className="h-7 pl-2 pr-2.5 inline-flex items-center gap-1.5 rounded-[6px] border border-rule-2 bg-panel font-sans text-[12px] font-medium text-ink hover:border-ink hover:bg-sunken transition-colors cursor-pointer"
               title="Edit this idea"
               aria-label="Edit this idea"
               data-testid="btn-inspector-edit"
             >
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-              </svg>
+              <PencilIcon className="w-3 h-3" />
               Edit
             </button>
           )}
@@ -718,16 +689,12 @@ export function NodeInspectorRail({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer"
+              className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer"
               title="Collapse Inspector (Slide right)"
               aria-label="Collapse Inspector"
               data-testid="btn-close-inspector"
             >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect width="18" height="18" x="3" y="3" rx="2" />
-                <path d="M15 3v18" />
-                <path d="m10 15 3-3-3-3" />
-              </svg>
+              <PanelRightIcon className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -738,9 +705,9 @@ export function NodeInspectorRail({
         {selectedNode && type ? (
           <>
             {/* Type and title */}
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               <span
-                className="self-start inline-flex items-center gap-1.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em]"
+                className="self-start inline-flex items-center gap-1.5 font-sans text-[11.5px] font-medium"
                 style={{ color: type.color }}
                 data-testid="inspector-type"
               >
@@ -756,7 +723,7 @@ export function NodeInspectorRail({
                   e.dataTransfer.effectAllowed = 'copy';
                 }}
                 title={readOnly ? undefined : 'Drag into a document to embed this idea'}
-                className={`m-0 font-serif text-[26px] font-medium leading-[1.2] break-words cursor-grab ${
+                className={`m-0 font-sans text-[26px] font-medium leading-[1.2] break-words cursor-grab ${
                   selectedNode.title ? 'text-ink-strong' : 'text-faint italic'
                 }`}
                 data-testid="inspector-title"
@@ -799,11 +766,11 @@ export function NodeInspectorRail({
               {selectedNode.body.trim() ? (
                 <MarkdownText
                   source={selectedNode.body}
-                  className="m-0 font-serif text-[14px] leading-[22px] text-ink break-words"
+                  className="m-0 font-sans text-[14px] leading-[22px] text-ink break-words"
                   testId="inspector-notes"
                 />
               ) : (
-                <p className="m-0 font-serif text-[13px] italic text-faint" data-testid="inspector-notes">
+                <p className="m-0 font-sans text-[13px] italic text-faint" data-testid="inspector-notes">
                   No notes yet.
                 </p>
               )}
@@ -814,7 +781,7 @@ export function NodeInspectorRail({
                     variant="secondary"
                     onClick={() => onResearchWithAi(selectedNode.id)}
                     disabled={isResearching}
-                    className="font-mono text-[10px] h-7"
+                    className="font-sans text-[11px] h-7"
                     title="Look this question up and suggest findings, each linked to its sources"
                     data-testid="btn-research-with-ai"
                   >
@@ -832,14 +799,14 @@ export function NodeInspectorRail({
                 <SectionLabel>Images</SectionLabel>
                 <ImageMosaic key={selectedNode.id} images={selectedNode.images} />
                 {selectedNode.images.some((img) => img.caption) && (
-                  <ol className="m-0 pl-4 flex flex-col gap-1 font-serif text-[13px] leading-[19px] text-ink-3" data-testid="inspector-image-captions">
+                  <ol className="m-0 pl-4 flex flex-col gap-1 font-sans text-[13px] leading-[19px] text-ink-3" data-testid="inspector-image-captions">
                     {selectedNode.images.map((img) =>
                       img.caption ? (
                         <li key={img.id}>
                           {img.caption}
                           {img.text && (
                             <details className="mt-0.5">
-                              <summary className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-faint cursor-pointer">Text in image</summary>
+                              <summary className="font-sans text-[11px] uppercase tracking-[0.06em] text-faint cursor-pointer">Text in image</summary>
                               <p className="m-0 mt-1 whitespace-pre-wrap text-[12.5px]">{img.text}</p>
                             </details>
                           )}
@@ -857,7 +824,7 @@ export function NodeInspectorRail({
                       variant="secondary"
                       onClick={() => onDescribeImages(selectedNode.id, selectedNode.images.every((img) => img.caption))}
                       disabled={isDescribingImages}
-                      className="font-mono text-[10px] h-7"
+                      className="font-sans text-[11px] h-7"
                       title="Have AI caption these images and read the text in them, so search and Ask can find them"
                       data-testid="btn-describe-images"
                     >
@@ -885,7 +852,7 @@ export function NodeInspectorRail({
                           <button
                             type="button"
                             onClick={() => onOpenDocumentAt?.(docId, selectedNode.id)}
-                            className="w-full text-left flex items-center justify-between gap-2 px-2 py-1.5 rounded-[2px] border border-rule bg-paper hover:border-ink hover:bg-sunken transition-colors cursor-pointer font-serif text-[14px] text-ink"
+                            className="w-full text-left flex items-center justify-between gap-2 px-2 py-1.5 rounded-[6px] border border-rule bg-paper hover:border-ink hover:bg-sunken transition-colors cursor-pointer font-sans text-[14px] text-ink"
                             data-testid="inspector-document-link"
                           >
                             <span className="flex items-center gap-2 min-w-0">
@@ -897,7 +864,7 @@ export function NodeInspectorRail({
                             </span>
                             {isStale && (
                               <span
-                                className="font-mono text-[9px] uppercase tracking-[0.05em] px-1.5 py-0.5 rounded-[2px] bg-warning-soft text-warning border border-warning/30 shrink-0"
+                                className="font-sans text-[11px] uppercase tracking-[0.05em] px-1.5 py-0.5 rounded-[6px] bg-warning-soft text-warning border border-warning/30 shrink-0"
                                 data-testid="inspector-doc-stale-badge"
                               >
                                 Needs review
@@ -909,7 +876,7 @@ export function NodeInspectorRail({
                     })}
                   </ul>
                 ) : (
-                  <p className="m-0 font-serif text-[13px] italic text-faint">Not cited in any document yet.</p>
+                  <p className="m-0 font-sans text-[13px] italic text-faint">Not cited in any document yet.</p>
                 )}
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {onInsertInDocument && (
@@ -917,7 +884,7 @@ export function NodeInspectorRail({
                       size="sm"
                       variant="secondary"
                       onClick={() => onInsertInDocument(selectedNode.id)}
-                      className="font-mono text-[10px] h-7"
+                      className="text-[11.5px] h-7"
                       data-testid="btn-insert-in-document"
                     >
                       Insert in document
@@ -928,7 +895,7 @@ export function NodeInspectorRail({
                       size="sm"
                       variant="secondary"
                       onClick={() => onDraftFromBranch(selectedNode.id)}
-                      className="font-mono text-[10px] h-7"
+                      className="text-[11.5px] h-7"
                       title="Start a document outlined from this idea and the ideas connected below it"
                       data-testid="btn-draft-from-branch"
                     >
@@ -941,7 +908,7 @@ export function NodeInspectorRail({
                       variant="secondary"
                       onClick={() => onDraftWithAi(selectedNode.id)}
                       disabled={isDraftingWithAi}
-                      className="font-mono text-[10px] h-7"
+                      className="text-[11.5px] h-7"
                       title="Have AI write a first draft from this idea and the ideas connected below it, citing each one"
                       data-testid="btn-draft-with-ai"
                     >
@@ -972,18 +939,18 @@ export function NodeInspectorRail({
         ) : (
           /* Empty Selection State */
           <div className="flex flex-col items-center text-center pt-8 pb-4">
-            <div className="w-12 h-12 rounded-[2px] bg-sunken border border-rule flex items-center justify-center text-muted mb-3">
-              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-                <rect x="3" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="14" width="7" height="7" rx="1" />
+            <div className="w-12 h-12 rounded-[8px] bg-sunken border border-rule flex items-center justify-center text-muted mb-3">
+              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
                 <path d="M10 7h4a2 2 0 0 1 2 2v5" />
               </svg>
             </div>
 
-            <h3 className="font-serif text-[18px] font-normal text-ink-strong m-0 mb-1.5">
+            <h3 className="font-sans text-[18px] font-normal text-ink-strong m-0 mb-1.5">
               No Idea Selected
             </h3>
-            <p className="font-serif text-[13px] leading-[20px] text-ink-3 m-0 mb-6 max-w-[280px]">
+            <p className="font-sans text-[13px] leading-[20px] text-ink-3 m-0 mb-6 max-w-[280px]">
               {canvas.nodes.length === 0
                 ? 'Double-click empty canvas, or use Add Idea, to start.'
                 : 'Click any idea card on the canvas to read it here.'}
@@ -997,10 +964,10 @@ export function NodeInspectorRail({
         )}
       </div>
 
-      {/* Footer: drag position while moving the idea, otherwise the save state */}
-      <div className="border-t border-rule bg-panel px-4 py-3 flex flex-col gap-3 shrink-0 select-none">
-        {isSelectedDragging && dragInfo ? (
-          <div className="flex items-center justify-between font-mono text-[9px] text-ink-3">
+      {/* Footer: drag position while moving the idea */}
+      {isSelectedDragging && dragInfo && (
+        <div className="border-t border-rule bg-panel px-4 py-3 flex flex-col gap-3 shrink-0 select-none">
+          <div className="flex items-center justify-between font-sans text-[11px] text-ink-3">
             <span>
               POSITION: <strong className="text-topic">X: {dragInfo.currentX} Y: {dragInfo.currentY}</strong>
             </span>
@@ -1011,10 +978,8 @@ export function NodeInspectorRail({
               </strong>
             </span>
           </div>
-        ) : (
-          <SaveIndicator status={saveStatus} />
-        )}
-      </div>
+        </div>
+      )}
     </aside>
   );
 }

@@ -66,7 +66,7 @@ export function ResetPasswordPage(): JSX.Element {
             variant="primary"
             size="md"
             onClick={() => navigate('/auth/forgot-password')}
-            className="w-full text-xs uppercase tracking-wider"
+            className="w-full"
           >
             Send a New Link
           </Button>
@@ -87,7 +87,7 @@ export function ResetPasswordPage(): JSX.Element {
             variant="primary"
             size="md"
             onClick={() => navigate('/auth/login')}
-            className="w-full text-xs uppercase tracking-wider"
+            className="w-full"
           >
             Sign In
           </Button>
@@ -100,7 +100,7 @@ export function ResetPasswordPage(): JSX.Element {
     <AuthLayout title="Choose a New Password" subtitle={`At least ${MIN_PASSWORD_LENGTH} characters`}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
-          <label htmlFor="reset-password" className="block text-xs font-mono uppercase text-muted mb-1.5">
+          <label htmlFor="reset-password" className="block text-[12px] font-sans font-medium text-muted mb-1.5">
             New Password
           </label>
           <input
@@ -110,11 +110,11 @@ export function ResetPasswordPage(): JSX.Element {
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
             required
-            className="w-full text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-sm focus:border-ink-strong outline-none font-sans"
+            className="w-full text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-[6px] focus:border-ink-strong outline-none font-sans"
           />
         </div>
         <div>
-          <label htmlFor="reset-password-confirm" className="block text-xs font-mono uppercase text-muted mb-1.5">
+          <label htmlFor="reset-password-confirm" className="block text-[12px] font-sans font-medium text-muted mb-1.5">
             Repeat New Password
           </label>
           <input
@@ -124,12 +124,12 @@ export function ResetPasswordPage(): JSX.Element {
             onChange={(e) => setConfirm(e.target.value)}
             autoComplete="new-password"
             required
-            className="w-full text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-sm focus:border-ink-strong outline-none font-sans"
+            className="w-full text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-[6px] focus:border-ink-strong outline-none font-sans"
           />
         </div>
 
         {error && (
-          <p className="text-xs text-danger font-mono" role="alert">
+          <p className="text-[12px] text-danger font-sans" role="alert">
             {error}
           </p>
         )}
@@ -139,7 +139,7 @@ export function ResetPasswordPage(): JSX.Element {
           variant="primary"
           size="md"
           loading={isSaving}
-          className="mt-2 w-full text-xs uppercase tracking-wider"
+          className="mt-2 w-full"
         >
           Change Password
         </Button>

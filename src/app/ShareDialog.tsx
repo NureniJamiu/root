@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 
 import { Button } from '../ui/Button';
+import { showError, showLoading, showSuccess, showWarning } from './Toasts';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import {
   fetchMembers,
@@ -37,14 +38,12 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Exclude<MemberRole, 'owner'>>('supervisor');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingShareAction | null>(null);
 
   const load = async (): Promise<void> => {
     const members = await fetchMembers(projectId);
     if (!members) {
-      setError('Could not load the people on this project.');
+      showError('Could not load the people on this project.', { key: 'share-load' });
       return;
     }
     setData(members);
@@ -55,7 +54,7 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
     void fetchMembers(projectId).then((members) => {
       if (cancelled) return;
       if (!members) {
-        setError('Could not load the people on this project.');
+        showError('Could not load the people on this project.', { key: 'share-load' });
         return;
       }
       setData(members);
@@ -70,38 +69,39 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
     if (busy) return;
     const address = email.trim();
     if (!address) {
-      setError('Enter the email address to invite.');
+      showWarning('Enter the email address to invite.');
       return;
     }
     setBusy(true);
-    setError(null);
-    setNotice(null);
+    showLoading(`Sending invitation to ${address}…`, { key: 'share-invite' });
     const result = await inviteByEmail(projectId, address, role);
     setBusy(false);
     if (!result.ok) {
-      setError(result.message ?? 'Could not send the invitation.');
+      showError(result.message ?? 'Could not send the invitation.', { key: 'share-invite' });
       return;
     }
     setEmail('');
-    setNotice(`Invitation sent to ${address}.`);
+    showSuccess(`Invitation sent to ${address}.`, { key: 'share-invite' });
     await load();
   };
 
-  const handleRevoke = async (id: string): Promise<void> => {
-    setError(null);
+  const handleRevoke = async (id: string, label: string): Promise<void> => {
+    showLoading(`Revoking the invitation to ${label}…`, { key: 'share-action' });
     if (!(await revokeInvite(projectId, id))) {
-      setError('Could not revoke that invitation.');
+      showError('Could not revoke that invitation.', { key: 'share-action' });
       return;
     }
+    showSuccess(`Invitation to ${label} revoked.`, { key: 'share-action' });
     await load();
   };
 
-  const handleRemove = async (userId: string): Promise<void> => {
-    setError(null);
+  const handleRemove = async (userId: string, label: string): Promise<void> => {
+    showLoading(`Removing ${label}…`, { key: 'share-action' });
     if (!(await removeMember(projectId, userId))) {
-      setError('Could not remove that person.');
+      showError('Could not remove that person.', { key: 'share-action' });
       return;
     }
+    showSuccess(`${label} was removed from the project.`, { key: 'share-action' });
     await load();
   };
 
@@ -119,13 +119,13 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
         role="dialog"
         aria-modal="true"
         aria-labelledby="share-title"
-        className="root-modal-panel w-[520px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[4px]"
+        className="root-modal-panel w-[520px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[8px]"
         data-testid="share-dialog"
       >
         <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4">
           <div>
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">Access</span>
-            <h2 id="share-title" className="m-0 font-serif text-[22px] font-normal text-ink-strong">
+            <span className="font-sans text-[12px] font-medium text-muted">Access</span>
+            <h2 id="share-title" className="m-0 font-sans text-[22px] font-normal text-ink-strong">
               Share this project
             </h2>
           </div>
@@ -135,13 +135,13 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
         </div>
 
         <div className="px-6 pb-6 flex flex-col gap-6">
-          <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+          <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
             A supervisor can read the canvas and documents and leave feedback on research objects. A viewer can read
             them without commenting. Neither can edit the project or run AI features.
           </p>
 
           <form onSubmit={(e) => void handleInvite(e)} className="flex flex-col gap-2">
-            <label className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted" htmlFor="share-email">
+            <label className="font-sans text-[12px] font-medium text-muted" htmlFor="share-email">
               Invite by email
             </label>
             <div className="flex gap-2">
@@ -151,14 +151,14 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="supervisor@university.edu"
-                className="flex-1 min-w-0 text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-sm focus:border-ink-strong outline-none font-sans"
+                className="flex-1 min-w-0 text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-[6px] focus:border-ink-strong outline-none font-sans"
                 data-testid="share-email"
               />
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value === 'viewer' ? 'viewer' : 'supervisor')}
                 aria-label="Role"
-                className="h-[38px] rounded-sm border border-rule-2 bg-panel px-2 font-mono text-[11px] text-ink"
+                className="h-[38px] rounded-[6px] border border-rule-2 bg-panel px-2.5 font-sans text-[12.5px] text-ink outline-none focus:border-ink-strong cursor-pointer"
                 data-testid="share-role"
               >
                 <option value="supervisor">Supervisor</option>
@@ -170,32 +170,21 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
             </div>
           </form>
 
-          {error && (
-            <p className="m-0 font-serif text-[13px] text-question" role="alert">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p className="m-0 font-serif text-[13px] text-ink-read" role="status" data-testid="share-notice">
-              {notice}
-            </p>
-          )}
-
           <section className="flex flex-col gap-2" aria-label="People with access">
-            <h3 className="m-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">People with access</h3>
+            <h3 className="m-0 font-sans text-[12px] font-medium text-muted">People with access</h3>
             {!data ? (
-              <p className="m-0 font-serif text-[13px] text-muted">Loading…</p>
+              <p className="m-0 font-sans text-[13px] text-muted">Loading…</p>
             ) : (
               <ul className="m-0 p-0 list-none flex flex-col gap-1">
                 {data.owner && (
                   <li className="flex items-center justify-between gap-2 py-1.5" data-testid="share-owner">
                     <span className="min-w-0">
-                      <span className="block font-serif text-[13px] text-ink-strong truncate">
+                      <span className="block font-sans text-[13px] text-ink-strong truncate">
                         {data.owner.name || data.owner.email}
                       </span>
-                      <span className="block font-mono text-[10px] text-muted truncate">{data.owner.email}</span>
+                      <span className="block font-sans text-[11.5px] text-muted truncate">{data.owner.email}</span>
                     </span>
-                    <span className="font-mono text-[9.5px] uppercase text-muted">Owner</span>
+                    <span className="font-sans text-[11.5px] font-medium text-muted">Owner</span>
                   </li>
                 )}
                 {data.members.map((member) => (
@@ -205,13 +194,13 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
                     data-testid={`share-member-${member.userId}`}
                   >
                     <span className="min-w-0">
-                      <span className="block font-serif text-[13px] text-ink-strong truncate">
+                      <span className="block font-sans text-[13px] text-ink-strong truncate">
                         {member.name || member.email}
                       </span>
-                      <span className="block font-mono text-[10px] text-muted truncate">{member.email}</span>
+                      <span className="block font-sans text-[11.5px] text-muted truncate">{member.email}</span>
                     </span>
-                    <span className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono text-[9.5px] uppercase text-muted">{ROLE_LABEL[member.role]}</span>
+                    <span className="flex items-center gap-2.5 shrink-0">
+                      <span className="font-sans text-[11.5px] font-medium text-muted">{ROLE_LABEL[member.role]}</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -221,7 +210,7 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
                             label: member.name || member.email,
                           })
                         }
-                        className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
+                        className="font-sans text-[11.5px] font-medium text-danger hover:underline cursor-pointer"
                         data-testid={`share-remove-${member.userId}`}
                       >
                         Remove
@@ -230,7 +219,7 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
                   </li>
                 ))}
                 {data.members.length === 0 && !data.owner && (
-                  <li className="font-serif text-[13px] text-muted">Only you, so far.</li>
+                  <li className="font-sans text-[13px] text-muted">Only you, so far.</li>
                 )}
               </ul>
             )}
@@ -238,7 +227,7 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
 
           {data && data.invites.length > 0 && (
             <section className="flex flex-col gap-2" aria-label="Pending invitations">
-              <h3 className="m-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">Pending invitations</h3>
+              <h3 className="m-0 font-sans text-[12px] font-medium text-muted">Pending invitations</h3>
               <ul className="m-0 p-0 list-none flex flex-col gap-1">
                 {data.invites.map((invite) => (
                   <li
@@ -247,15 +236,15 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
                     data-testid={`share-invite-${invite.id}`}
                   >
                     <span className="min-w-0">
-                      <span className="block font-serif text-[13px] text-ink-strong truncate">{invite.email}</span>
-                      <span className="block font-mono text-[10px] text-muted">
+                      <span className="block font-sans text-[13px] text-ink-strong truncate">{invite.email}</span>
+                      <span className="block font-sans text-[11.5px] text-muted">
                         {ROLE_LABEL[invite.role]} · expires {new Date(invite.expiresAt).toLocaleDateString()}
                       </span>
                     </span>
                     <button
                       type="button"
                       onClick={() => setPendingAction({ kind: 'revoke', id: invite.id, label: invite.email })}
-                      className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer shrink-0"
+                      className="font-sans text-[11.5px] font-medium text-danger hover:underline cursor-pointer shrink-0"
                       data-testid={`share-revoke-${invite.id}`}
                     >
                       Revoke
@@ -288,8 +277,8 @@ export function ShareDialog({ projectId, onClose }: ShareDialogProps): JSX.Eleme
           onConfirm={() => {
             const action = pendingAction;
             setPendingAction(null);
-            if (action.kind === 'remove') void handleRemove(action.userId);
-            else void handleRevoke(action.id);
+            if (action.kind === 'remove') void handleRemove(action.userId, action.label);
+            else void handleRevoke(action.id, action.label);
           }}
         />
       )}

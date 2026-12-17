@@ -6,6 +6,7 @@
 import { useState } from 'react';
 
 import { Button } from '../ui/Button';
+import { showError, showLoading, showSuccess } from './Toasts';
 import { downloadProjectExport } from '../lib/export-api';
 import type { ExportFormat } from '../lib/export-api';
 
@@ -19,21 +20,26 @@ export function ExportDialog({ projectId, projectTitle, onClose }: ExportDialogP
   const [format, setFormat] = useState<ExportFormat>('zip');
   const [includeOriginals, setIncludeOriginals] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const download = async (): Promise<void> => {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    showLoading('Preparing your export…', { key: 'project-export' });
     const message = await downloadProjectExport(projectId, {
       format,
       includeOriginals: format === 'zip' && includeOriginals,
     });
     setBusy(false);
     if (message) {
-      setError(message);
+      showError(message, {
+        key: 'project-export',
+        retry: () => {
+          void download();
+        },
+      });
       return;
     }
+    showSuccess('Export downloaded.', { key: 'project-export' });
     onClose();
   };
 
@@ -51,13 +57,13 @@ export function ExportDialog({ projectId, projectTitle, onClose }: ExportDialogP
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-title"
-        className="root-modal-panel w-[520px] max-w-full bg-panel text-ink border border-rule-2 rounded-[4px]"
+        className="root-modal-panel w-[520px] max-w-full bg-panel text-ink border border-rule-2 rounded-[6px]"
         data-testid="export-dialog"
       >
         <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4">
           <div>
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">Project</span>
-            <h2 id="export-title" className="m-0 font-serif text-[22px] font-normal text-ink-strong">
+            <span className="font-sans text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Project</span>
+            <h2 id="export-title" className="m-0 font-sans text-[22px] font-normal text-ink-strong">
               Export
             </h2>
           </div>
@@ -67,12 +73,12 @@ export function ExportDialog({ projectId, projectTitle, onClose }: ExportDialogP
         </div>
 
         <div className="px-6 pb-6 flex flex-col gap-4">
-          <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-3">
+          <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-3">
             Everything in “{projectTitle}”: the canvas, documents, comments, history and the sources it cites.
           </p>
 
           <fieldset className="m-0 p-0 border-0 flex flex-col gap-2">
-            <legend className="mb-1 font-mono text-[9.5px] uppercase tracking-[0.06em] text-muted">Format</legend>
+            <legend className="mb-1 font-sans text-[11px] uppercase tracking-[0.06em] text-muted">Format</legend>
             <label className="flex items-start gap-2 cursor-pointer">
               <input
                 type="radio"
@@ -84,8 +90,8 @@ export function ExportDialog({ projectId, projectTitle, onClose }: ExportDialogP
                 data-testid="export-format-zip"
               />
               <span>
-                <span className="block font-serif text-[13px] text-ink-strong">ZIP archive</span>
-                <span className="block font-serif text-[12px] text-muted">
+                <span className="block font-sans text-[13px] text-ink-strong">ZIP archive</span>
+                <span className="block font-sans text-[12px] text-muted">
                   project.json plus documents as Markdown and canvas images.
                 </span>
               </span>
@@ -101,8 +107,8 @@ export function ExportDialog({ projectId, projectTitle, onClose }: ExportDialogP
                 data-testid="export-format-json"
               />
               <span>
-                <span className="block font-serif text-[13px] text-ink-strong">JSON</span>
-                <span className="block font-serif text-[12px] text-muted">One machine-readable file.</span>
+                <span className="block font-sans text-[13px] text-ink-strong">JSON</span>
+                <span className="block font-sans text-[12px] text-muted">One machine-readable file.</span>
               </span>
             </label>
           </fieldset>
@@ -117,22 +123,16 @@ export function ExportDialog({ projectId, projectTitle, onClose }: ExportDialogP
                 data-testid="export-include-originals"
               />
               <span>
-                <span className="block font-serif text-[13px] text-ink-strong">Include original source files</span>
-                <span className="block font-serif text-[12px] text-muted">
+                <span className="block font-sans text-[13px] text-ink-strong">Include original source files</span>
+                <span className="block font-sans text-[12px] text-muted">
                   PDFs from your library, as uploaded. Usually the largest part of the archive.
                 </span>
               </span>
             </label>
           )}
 
-          {error && (
-            <p className="m-0 font-serif text-[13px] text-question" role="alert">
-              {error}
-            </p>
-          )}
-
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="secondary" onClick={onClose} className="font-mono text-[10px]">
+            <Button size="sm" variant="secondary" onClick={onClose} className="font-sans text-[11px]">
               Cancel
             </Button>
             <Button
@@ -140,7 +140,7 @@ export function ExportDialog({ projectId, projectTitle, onClose }: ExportDialogP
               variant="primary"
               onClick={() => void download()}
               disabled={busy}
-              className="font-mono text-[10px]"
+              className="font-sans text-[11px]"
               data-testid="export-download"
             >
               {busy ? 'Preparing…' : 'Download'}

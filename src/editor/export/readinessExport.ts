@@ -1,14 +1,15 @@
 /**
- * Markdown export for the Research Readiness Assessment (`product-decisions.md`
+ * Markdown export for the Research Review (`product-decisions.md`
  * §10g, §0.1, §0.2).
  *
- * Emits factual counts grouped by three-way severity, 8-stage breakdown,
- * provenance ledger, and object-anchored items with passage quotes — never a
- * numeric score out of 100 or readiness percentage.
+ * Emits factual counts grouped by three-way classification, stage breakdown,
+ * source ledger, and linked items with passage quotes — never a numeric score
+ * out of 100 or percentage.
  */
 
 import { STAGES } from '../../data';
 import type { AssessmentSeverity, ReadinessItem, ReadinessReport } from '../../data';
+import { ASSESSMENT_SEVERITY_LABELS } from '../../ui/assessmentLabels';
 
 export interface ReadinessExportOptions {
   readonly generatedAt?: string;
@@ -19,9 +20,9 @@ const SEVERITY_SECTION_TITLES: ReadonlyArray<{
   readonly severity: AssessmentSeverity;
   readonly heading: string;
 }> = [
-  { severity: 'error', heading: 'Actual errors (deterministic)' },
-  { severity: 'needs-human-judgment', heading: 'Needs human judgment' },
-  { severity: 'weakness', heading: 'Potential weaknesses (AI semantic review)' },
+  { severity: 'error', heading: `${ASSESSMENT_SEVERITY_LABELS.error} (automatic checks)` },
+  { severity: 'needs-human-judgment', heading: ASSESSMENT_SEVERITY_LABELS['needs-human-judgment'] },
+  { severity: 'weakness', heading: `${ASSESSMENT_SEVERITY_LABELS.weakness} (AI review)` },
 ];
 
 export function readinessExportFileName(projectTitle: string): string {
@@ -32,7 +33,7 @@ export function readinessExportFileName(projectTitle: string): string {
       .replace(/\s+/g, ' ')
       .slice(0, 80)
       .trim() || 'Untitled Project';
-  return `${base} - Readiness Assessment.md`;
+  return `${base} - Research Review.md`;
 }
 
 function formatItemBlock(item: ReadinessItem): string {
@@ -72,7 +73,7 @@ export function formatReadinessMarkdown(
   const generatedAt = opts.generatedAt ?? new Date().toISOString();
   const lines: string[] = [];
 
-  lines.push(`# Research Readiness Assessment — ${cleanTitle}`);
+  lines.push(`# Research Review — ${cleanTitle}`);
   lines.push('');
   lines.push(`- **Generated:** ${generatedAt}`);
   if (opts.modelLabel) {
@@ -84,15 +85,17 @@ export function formatReadinessMarkdown(
   lines.push('');
   lines.push('| Classification | Active count |');
   lines.push('| --- | ---: |');
-  lines.push(`| Actual errors (deterministic) | ${report.counts.error} |`);
-  lines.push(`| Potential weaknesses (AI judgment) | ${report.counts.weakness} |`);
-  lines.push(`| Needs human judgment | ${report.counts.needsHumanJudgment} |`);
+  lines.push(`| ${ASSESSMENT_SEVERITY_LABELS.error} (automatic checks) | ${report.counts.error} |`);
+  lines.push(`| ${ASSESSMENT_SEVERITY_LABELS.weakness} (AI review) | ${report.counts.weakness} |`);
+  lines.push(`| ${ASSESSMENT_SEVERITY_LABELS['needs-human-judgment']} | ${report.counts.needsHumanJudgment} |`);
   lines.push(`| Dismissed items | ${report.counts.dismissed} |`);
   lines.push('');
 
-  lines.push('## Stage Coverage');
+  lines.push('## Stage coverage');
   lines.push('');
-  lines.push('| # | Stage | Status | Cards | Errors | Weaknesses | Judgment |');
+  lines.push(
+    `| # | Stage | Status | Cards | ${ASSESSMENT_SEVERITY_LABELS.error} | ${ASSESSMENT_SEVERITY_LABELS.weakness} | ${ASSESSMENT_SEVERITY_LABELS['needs-human-judgment']} |`,
+  );
   lines.push('| ---: | --- | --- | ---: | ---: | ---: | ---: |');
   for (const s of report.stages) {
     const meta = STAGES[s.stage];
@@ -102,7 +105,7 @@ export function formatReadinessMarkdown(
   }
   lines.push('');
 
-  lines.push('## Provenance & Integrity Ledger');
+  lines.push('## Sources & consistency');
   lines.push('');
   const p = report.provenance;
   lines.push(`- **Canvas cards:** ${p.totalNodes} total (researcher: ${p.byOrigin.researcher}, AI: ${p.byOrigin.ai}, AI-edited: ${p.aiEdited}, extracted: ${p.byOrigin.extracted}, imported: ${p.byOrigin.import}, unrecorded: ${p.byOrigin.unrecorded})`);
@@ -127,7 +130,7 @@ export function formatReadinessMarkdown(
   return lines.join('\n').trimEnd() + '\n';
 }
 
-/** Trigger a browser download of the Markdown Readiness Assessment report. */
+/** Trigger a browser download of the Markdown Research Review report. */
 export function downloadReadinessReport(
   projectTitle: string,
   report: ReadinessReport,

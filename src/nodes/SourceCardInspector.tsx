@@ -161,10 +161,10 @@ export function SourceCardInspector({
   if (!entryId) {
     return (
       <section className="flex flex-col gap-2" data-testid="source-card-inspector">
-        <h3 className="m-0 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-faint">
+        <h3 className="m-0 font-sans text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
           Library source
         </h3>
-        <p className="m-0 font-serif text-[13px] italic text-faint">
+        <p className="m-0 font-sans text-[13px] italic text-faint">
           This source card is not linked to a library entry.
         </p>
       </section>
@@ -175,12 +175,12 @@ export function SourceCardInspector({
     <section className="flex flex-col gap-4" data-testid="source-card-inspector">
       {/* Bibliographic & status summary */}
       <div className="flex flex-col gap-2">
-        <h3 className="m-0 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-faint">
+        <h3 className="m-0 font-sans text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
           Library source
         </h3>
 
         {(authors || year) && (
-          <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-3" data-testid="source-inspector-bib">
+          <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-3" data-testid="source-inspector-bib">
             {authors}
             {authors && year ? ' · ' : ''}
             {year}
@@ -189,12 +189,12 @@ export function SourceCardInspector({
 
         {(verificationStatus || contentState || sourceQuality) && (
           <div
-            className="flex flex-wrap items-center gap-1 font-mono text-[9px] leading-[12px] tracking-[0.04em]"
+            className="flex flex-wrap items-center gap-1 font-sans text-[11px] leading-[12px] tracking-[0.04em]"
             data-testid="source-inspector-status"
           >
             {verificationStatus && (
               <span
-                className="inline-flex items-center px-1.5 py-[2px] rounded-[2px] border border-rule bg-sunken text-ink-2"
+                className="inline-flex items-center px-1.5 py-[2px] rounded-[6px] border border-rule bg-sunken text-ink-2"
                 data-testid="source-inspector-verification"
               >
                 {verificationStatusLabel(verificationStatus)}
@@ -202,7 +202,7 @@ export function SourceCardInspector({
             )}
             {contentState && (
               <span
-                className={`inline-flex items-center px-1.5 py-[2px] rounded-[2px] border ${
+                className={`inline-flex items-center px-1.5 py-[2px] rounded-[6px] border ${
                   contentState === 'metadata-only'
                     ? 'border-dashed border-ink-3 bg-panel-2 text-ink'
                     : contentState === 'failed'
@@ -216,21 +216,21 @@ export function SourceCardInspector({
             )}
             {sourceQuality && (
               <span
-                className="inline-flex items-center px-1.5 py-[2px] rounded-[2px] border border-rule bg-panel text-ink-3"
+                className="inline-flex items-center px-1.5 py-[2px] rounded-[6px] border border-rule bg-panel text-ink-3"
                 data-testid="source-inspector-quality"
               >
                 Quality: {qualityLabel(sourceQuality)}
               </span>
             )}
             <span
-              className="inline-flex items-center px-1.5 py-[2px] rounded-[2px] border border-rule bg-panel text-ink-3"
+              className="inline-flex items-center px-1.5 py-[2px] rounded-[6px] border border-rule bg-panel text-ink-3"
               data-testid="source-inspector-relevance"
             >
               Relevance: {relevanceLabel(relevance)}
             </span>
             {inclusionStatus && (
               <span
-                className="inline-flex items-center px-1.5 py-[2px] rounded-[2px] border border-rule bg-panel text-ink-3"
+                className="inline-flex items-center px-1.5 py-[2px] rounded-[6px] border border-rule bg-panel text-ink-3"
                 data-testid="source-inspector-inclusion-status"
               >
                 Inclusion: {inclusionStatusLabel(inclusionStatus)}
@@ -243,7 +243,7 @@ export function SourceCardInspector({
       {/* Inclusion gating notice (Requirements 13.10, 15.4, 15.9) */}
       {!isAcceptedInclusion && (
         <div
-          className="border border-dashed border-danger/40 bg-danger-soft rounded-[2px] px-2.5 py-2 font-serif text-[12.5px] leading-[18px] text-ink"
+          className="border border-dashed border-danger/40 bg-danger-soft rounded-[6px] px-2.5 py-2 font-sans text-[12.5px] leading-[18px] text-ink"
           data-testid="source-inspector-inclusion-blocked"
         >
           {inclusionNoticeCopy(inclusionStatus)}
@@ -252,19 +252,19 @@ export function SourceCardInspector({
 
       {/* Evidence Record: all eleven Dimensions (Requirement 13.8) */}
       <div className="flex flex-col gap-2">
-        <h3 className="m-0 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-faint">
+        <h3 className="m-0 font-sans text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
           Evidence dimensions
         </h3>
 
         {loading && !detail && (
-          <p className="m-0 font-serif text-[13px] italic text-faint" data-testid="source-inspector-loading">
+          <p className="m-0 font-sans text-[13px] italic text-faint" data-testid="source-inspector-loading">
             Loading evidence record…
           </p>
         )}
 
         {loadError && !detail && (
           <p
-            className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[2px] px-2.5 py-2 font-serif text-[12.5px] leading-[18px] text-danger"
+            className="m-0 border border-dashed border-danger/40 bg-danger-soft rounded-[6px] px-2.5 py-2 font-sans text-[12.5px] leading-[18px] text-danger"
             data-testid="source-inspector-error"
           >
             {loadError}
@@ -273,7 +273,7 @@ export function SourceCardInspector({
 
         {detail && (
           <ul
-            className="m-0 p-0 list-none flex flex-col divide-y divide-rule border border-rule rounded-[2px] bg-paper"
+            className="m-0 p-0 list-none flex flex-col divide-y divide-rule border border-rule rounded-[6px] bg-paper"
             data-testid="source-inspector-dimensions"
           >
             {DIMENSION_IDS.map((dimId) => {
@@ -293,11 +293,11 @@ export function SourceCardInspector({
                   data-testid={`source-inspector-dim-${dimId}`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-medium text-ink">
+                    <span className="font-sans text-[11px] font-medium text-ink">
                       {dimensionLabel(dimId)}
                     </span>
                     <span
-                      className="font-mono text-[8.5px] uppercase tracking-[0.05em] px-1.5 py-[1px] rounded-[2px] border border-rule bg-panel text-ink-3 shrink-0"
+                      className="font-sans text-[11.5px] uppercase tracking-[0.05em] px-1.5 py-[1px] rounded-[6px] border border-rule bg-panel text-ink-3 shrink-0"
                       data-testid={`source-inspector-dim-state-${dimId}`}
                     >
                       {dimensionStateLabel(state)}
@@ -305,7 +305,7 @@ export function SourceCardInspector({
                   </div>
 
                   {reason && state !== 'found' && (
-                    <p className="m-0 font-serif text-[12px] leading-[17px] italic text-ink-3">
+                    <p className="m-0 font-sans text-[12px] leading-[17px] italic text-ink-3">
                       {reason}
                     </p>
                   )}
@@ -317,25 +317,25 @@ export function SourceCardInspector({
                         return (
                           <li
                             key={item.id}
-                            className="border border-rule bg-panel rounded-[2px] p-2 flex flex-col gap-1.5"
+                            className="border border-rule bg-panel rounded-[6px] p-2 flex flex-col gap-1.5"
                             data-testid={`source-inspector-item-${item.id}`}
                           >
-                            <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink break-words">
+                            <p className="m-0 font-sans text-[12.5px] leading-[18px] text-ink break-words">
                               {item.text}
                             </p>
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <div className="flex flex-wrap items-center gap-1 font-mono text-[8.5px] uppercase tracking-[0.04em] text-muted">
-                                <span className="px-1 py-[1px] rounded-[2px] bg-sunken text-ink-3">
+                              <div className="flex flex-wrap items-center gap-1 font-sans text-[11.5px] uppercase tracking-[0.04em] text-muted">
+                                <span className="px-1 py-[1px] rounded-[6px] bg-sunken text-ink-3">
                                   {item.itemKind}
                                 </span>
-                                <span className="px-1 py-[1px] rounded-[2px] bg-sunken text-ink-3">
+                                <span className="px-1 py-[1px] rounded-[6px] bg-sunken text-ink-3">
                                   {item.reviewStatus}
                                 </span>
-                                <span className="px-1 py-[1px] rounded-[2px] bg-sunken text-ink-3">
+                                <span className="px-1 py-[1px] rounded-[6px] bg-sunken text-ink-3">
                                   {item.confidence}
                                 </span>
                                 {item.variableRole && (
-                                  <span className="px-1 py-[1px] rounded-[2px] bg-sunken text-ink-3">
+                                  <span className="px-1 py-[1px] rounded-[6px] bg-sunken text-ink-3">
                                     {item.variableRole}
                                   </span>
                                 )}
@@ -346,7 +346,7 @@ export function SourceCardInspector({
                                   size="sm"
                                   variant="secondary"
                                   onClick={() => onPlaceItem?.(item, detail)}
-                                  className="font-mono text-[9.5px] h-6 px-2"
+                                  className="font-sans text-[11px] h-6 px-2"
                                   data-testid={`source-inspector-place-${item.id}`}
                                 >
                                   Place on canvas

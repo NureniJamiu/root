@@ -87,14 +87,14 @@ export function SectionSyncPanel({
                   : 'bg-accent'
             }`}
           />
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-ink-strong truncate">
+          <span className="font-sans text-[11.5px] uppercase tracking-[0.06em] text-ink-strong truncate">
             Canvas Sync · {summaryParts.join(' · ')}
           </span>
         </div>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="font-mono text-[10px] text-muted hover:text-ink-strong cursor-pointer shrink-0"
+          className="font-sans text-[11px] text-muted hover:text-ink-strong cursor-pointer shrink-0"
           data-testid="btn-toggle-sync-banner"
         >
           {expanded ? 'Hide' : 'Review'}
@@ -110,7 +110,7 @@ export function SectionSyncPanel({
             return (
               <li
                 key={`${issue.regionId}:${issue.kind}`}
-                className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] border border-rule bg-paper"
+                className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-[6px] border border-rule bg-paper"
                 data-testid={`doc-sync-issue-${issue.kind}`}
                 data-region-id={issue.regionId}
               >
@@ -119,16 +119,16 @@ export function SectionSyncPanel({
                     <button
                       type="button"
                       onClick={() => onJumpToHeading(issue.headingBlockId)}
-                      className="font-serif text-[14px] font-medium text-ink-strong hover:underline cursor-pointer text-left"
+                      className="font-sans text-[14px] font-medium text-ink-strong hover:underline cursor-pointer text-left"
                       data-testid={`btn-sync-jump-${issue.regionId}`}
                     >
                       {headingLabel}
                     </button>
-                    <span className={`font-mono text-[9px] uppercase tracking-[0.05em] px-1.5 py-0.5 rounded-[2px] ${badge.className}`}>
+                    <span className={`font-sans text-[11px] uppercase tracking-[0.05em] px-1.5 py-0.5 rounded-[6px] ${badge.className}`}>
                       {badge.label}
                     </span>
                   </div>
-                  <span className="font-serif text-[13px] text-ink-read">{issue.summary}</span>
+                  <span className="font-sans text-[13px] text-ink-read">{issue.summary}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -136,7 +136,7 @@ export function SectionSyncPanel({
                     <button
                       type="button"
                       onClick={() => onFocusCanvasNode(issue.changedNodeIds[0]!)}
-                      className="h-6 px-2 rounded-[2px] border border-rule bg-panel font-mono text-[9.5px] text-muted hover:text-ink-strong hover:border-ink cursor-pointer"
+                      className="h-6 px-2 rounded-[6px] border border-rule bg-panel font-sans text-[11px] text-muted hover:text-ink-strong hover:border-ink cursor-pointer"
                       data-testid={`btn-sync-inspect-${issue.regionId}`}
                     >
                       Show on canvas
@@ -146,7 +146,7 @@ export function SectionSyncPanel({
                     <button
                       type="button"
                       onClick={() => onPreviewRegenerate(region)}
-                      className="h-6 px-2 rounded-[2px] border border-accent bg-panel font-mono text-[9.5px] text-accent hover:bg-sunken cursor-pointer"
+                      className="h-6 px-2 rounded-[6px] border border-accent bg-panel font-sans text-[11px] text-accent hover:bg-sunken cursor-pointer"
                       data-testid={`btn-sync-regenerate-${issue.regionId}`}
                     >
                       Diff &amp; regenerate
@@ -155,7 +155,7 @@ export function SectionSyncPanel({
                   <button
                     type="button"
                     onClick={() => onAcknowledgeRegion(issue.regionId)}
-                    className="h-6 px-2 rounded-[2px] border border-rule-strong bg-panel font-mono text-[9.5px] text-ink hover:border-ink cursor-pointer"
+                    className="h-6 px-2 rounded-[6px] border border-rule-strong bg-panel font-sans text-[11px] text-ink hover:border-ink cursor-pointer"
                     data-testid={`btn-sync-acknowledge-${issue.regionId}`}
                   >
                     {issue.kind === 'diverges-from-source' ? 'Keep as written' : 'Mark reviewed'}
@@ -185,19 +185,19 @@ export function SectionDiffModal({ preview, onAccept, onCancel }: SectionDiffMod
       aria-label={`Regenerate ${preview.headingTitle}`}
       data-testid="section-diff-modal"
     >
-      <div className="w-full max-w-[680px] max-h-[82vh] flex flex-col bg-panel border border-rule-strong rounded-[2px] shadow-[0_20px_50px_-15px_rgb(var(--shadow)/0.45)]">
+      <div className="w-full max-w-[680px] max-h-[82vh] flex flex-col bg-panel border border-rule-strong rounded-[6px] shadow-[0_20px_50px_-15px_rgb(var(--shadow)/0.45)]">
         <div className="px-4 py-3 border-b border-rule flex items-center justify-between gap-3">
           <div>
-            <span className="block font-mono text-[9.5px] uppercase tracking-[0.08em] text-accent">
+            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
               Explicit Diff-Previewed Regeneration
             </span>
-            <h3 className="m-0 mt-0.5 font-serif text-[18px] font-medium text-ink-strong">
+            <h3 className="m-0 mt-0.5 font-sans text-[18px] font-medium text-ink-strong">
               {preview.headingTitle}
             </h3>
           </div>
           {preview.region.ownership === 'researcher-owned' && (
             <span
-              className="font-mono text-[9.5px] px-2 py-0.5 rounded-[2px] bg-warning-soft text-warning border border-warning/30 shrink-0"
+              className="font-sans text-[11px] px-2 py-0.5 rounded-[6px] bg-warning-soft text-warning border border-warning/30 shrink-0"
               data-testid="diff-ownership-warning"
             >
               Contains researcher edits
@@ -206,13 +206,13 @@ export function SectionDiffModal({ preview, onAccept, onCancel }: SectionDiffMod
         </div>
 
         <div className="p-4 overflow-y-auto flex-1 flex flex-col gap-2" data-testid="section-diff-lines">
-          <p className="m-0 mb-1 font-serif text-[13.5px] text-ink-3">
+          <p className="m-0 mb-1 font-sans text-[13.5px] text-ink-3">
             Review the proposed changes below. Surrounding sections and unanchored prose will not be touched.
           </p>
           {preview.diffLines.map((line, idx) => (
             <div
               key={idx}
-              className={`px-3 py-1.5 rounded-[2px] font-serif text-[14px] leading-[21px] border ${
+              className={`px-3 py-1.5 rounded-[6px] font-sans text-[14px] leading-[21px] border ${
                 line.kind === 'removed'
                   ? 'bg-danger-soft/50 border-danger/25 text-ink line-through'
                   : line.kind === 'added'
@@ -221,7 +221,7 @@ export function SectionDiffModal({ preview, onAccept, onCancel }: SectionDiffMod
               }`}
               data-diff-kind={line.kind}
             >
-              <span className="font-mono text-[10px] uppercase mr-2 select-none text-muted">
+              <span className="font-sans text-[11px] uppercase mr-2 select-none text-muted">
                 {line.kind === 'removed' ? '−' : line.kind === 'added' ? '+' : '·'}
               </span>
               {line.text}
@@ -233,7 +233,7 @@ export function SectionDiffModal({ preview, onAccept, onCancel }: SectionDiffMod
           <button
             type="button"
             onClick={onCancel}
-            className="h-8 px-3 rounded-[2px] border border-rule-strong bg-panel font-mono text-[10.5px] text-ink hover:border-ink cursor-pointer"
+            className="h-8 px-3 rounded-[6px] border border-rule-strong bg-panel font-sans text-[11.5px] text-ink hover:border-ink cursor-pointer"
             data-testid="btn-diff-cancel"
           >
             Keep current prose
@@ -241,7 +241,7 @@ export function SectionDiffModal({ preview, onAccept, onCancel }: SectionDiffMod
           <button
             type="button"
             onClick={onAccept}
-            className="h-8 px-3 rounded-[2px] bg-accent text-on-accent font-mono text-[10.5px] hover:bg-accent-strong cursor-pointer"
+            className="h-8 px-3 rounded-[6px] bg-accent text-on-accent font-sans text-[11.5px] hover:bg-accent-strong cursor-pointer"
             data-testid="btn-diff-accept"
           >
             Accept replacement

@@ -41,7 +41,7 @@ export function NodeCommentBadge({ nodeId }: { readonly nodeId: UUID }): JSX.Ele
         event.stopPropagation();
         canvasActions.select(nodeId);
       }}
-      className="inline-flex items-center gap-1 rounded-[2px] bg-sunken px-1 text-ink-3 hover:bg-sunken-2 cursor-pointer"
+      className="inline-flex items-center gap-1 rounded-[6px] bg-sunken px-1 text-ink-3 hover:bg-sunken-2 cursor-pointer"
       title={`${count} open ${count === 1 ? 'comment' : 'comments'}`}
       data-testid={`node-comment-badge-${nodeId}`}
     >
@@ -77,35 +77,35 @@ function CommentRow({
       data-testid={deleted ? `comment-deleted-${comment.id}` : `comment-${comment.id}`}
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="font-serif text-[12.5px] font-medium text-ink-strong truncate">
+        <span className="font-sans text-[12.5px] font-medium text-ink-strong truncate">
           {comment.authorName || comment.authorEmail || 'Someone'}
         </span>
-        <span className="font-mono text-[9px] text-muted shrink-0">{formatWhen(comment.createdAt)}</span>
+        <span className="font-sans text-[11px] text-muted shrink-0">{formatWhen(comment.createdAt)}</span>
       </div>
       {deleted ? (
-        <p className="m-0 font-serif text-[12.5px] italic leading-[18px] text-muted">
+        <p className="m-0 font-sans text-[12.5px] italic leading-[18px] text-muted">
           Deleted{comment.deletedByName ? ` by ${comment.deletedByName}` : ''}
         </p>
       ) : (
-        <p className="m-0 whitespace-pre-wrap font-serif text-[13px] leading-[19px] text-ink-read">{comment.body}</p>
+        <p className="m-0 whitespace-pre-wrap font-sans text-[13px] leading-[19px] text-ink-read">{comment.body}</p>
       )}
       {!deleted && <div className="flex items-center gap-3">
         {onReply && (
-          <button type="button" onClick={onReply} className="font-mono text-[9.5px] text-topic hover:underline cursor-pointer">
+          <button type="button" onClick={onReply} className="font-sans text-[11px] text-topic hover:underline cursor-pointer">
             Reply
           </button>
         )}
         {onResolve && (
-          <button type="button" onClick={onResolve} className="font-mono text-[9.5px] text-muted hover:underline cursor-pointer">
+          <button type="button" onClick={onResolve} className="font-sans text-[11px] text-muted hover:underline cursor-pointer">
             {comment.status === 'open' ? 'Resolve' : 'Reopen'}
           </button>
         )}
         {onDelete && (
-          <button type="button" onClick={onDelete} className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer">
+          <button type="button" onClick={onDelete} className="font-sans text-[11px] text-danger hover:underline cursor-pointer">
             Delete
           </button>
         )}
-        {comment.status === 'resolved' && <span className="font-mono text-[9px] uppercase text-muted">Resolved</span>}
+        {comment.status === 'resolved' && <span className="font-sans text-[11px] uppercase text-muted">Resolved</span>}
       </div>}
     </li>
   );
@@ -190,16 +190,16 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
   return (
     <section className="flex flex-col gap-2" aria-label="Feedback" data-testid="feedback-panel">
       <div className="flex items-center justify-between">
-        <h3 className="m-0 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-faint">Feedback</h3>
+        <h3 className="m-0 font-sans text-[11px] font-medium uppercase tracking-[0.08em] text-faint">Feedback</h3>
         {roots.length > 0 && (
-          <span className="font-mono text-[9px] text-muted">
+          <span className="font-sans text-[11px] text-muted">
             {roots.filter((comment) => comment.status === 'open' && !comment.deletedAt).length} open
           </span>
         )}
       </div>
 
       {roots.length === 0 ? (
-        <p className="m-0 font-serif text-[12px] leading-[18px] text-muted">
+        <p className="m-0 font-sans text-[12px] leading-[18px] text-muted">
           {canComment ? 'No feedback yet. Ask about this object below.' : 'No feedback on this object.'}
         </p>
       ) : (
@@ -244,7 +244,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
       {canComment && (
         <div className="flex flex-col gap-1.5">
           {replyTo && (
-            <div className="flex items-center justify-between font-mono text-[9px] text-muted">
+            <div className="flex items-center justify-between font-sans text-[11px] text-muted">
               <span>Replying to a comment</span>
               <button type="button" onClick={() => setReplyTo(null)} className="hover:underline cursor-pointer">
                 Cancel
@@ -256,7 +256,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
             onChange={(event) => setBody(event.target.value)}
             rows={3}
             placeholder={replyTo ? 'Write a reply…' : 'Comment on this object…'}
-            className="w-full resize-y rounded-sm border border-rule-2 bg-panel px-2 py-1.5 font-serif text-[13px] leading-[19px] text-ink placeholder:text-faint focus:border-ink-strong outline-none"
+            className="w-full resize-y rounded-sm border border-rule-2 bg-panel px-2 py-1.5 font-sans text-[13px] leading-[19px] text-ink placeholder:text-faint focus:border-ink-strong outline-none"
             data-testid="comment-composer"
           />
           <Button
@@ -264,7 +264,7 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
             variant="primary"
             onClick={() => void submit()}
             disabled={busy || !body.trim()}
-            className="self-end font-mono text-[10px]"
+            className="self-end font-sans text-[11px]"
             data-testid="comment-submit"
           >
             {replyTo ? 'Reply' : 'Comment'}
@@ -273,21 +273,21 @@ export function FeedbackPanel({ projectId, nodeId, canComment, isOwner = false }
       )}
 
       {error && (
-        <p className="m-0 font-mono text-[10px] text-danger" role="alert">
+        <p className="m-0 font-sans text-[11px] text-danger" role="alert">
           {error}
         </p>
       )}
 
       {(affected.length > 0 || anchored.length > 0) && (
         <div className="flex flex-col gap-1 border-t border-rule pt-2" data-testid="feedback-affected">
-          <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-muted">Potentially affected</span>
+          <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-muted">Potentially affected</span>
           {affected.map((label) => (
-            <span key={label} className="font-serif text-[12px] leading-[17px] text-ink-read">
+            <span key={label} className="font-sans text-[12px] leading-[17px] text-ink-read">
               {label}
             </span>
           ))}
           {anchored.map((anchor) => (
-            <span key={anchor.documentId} className="font-serif text-[12px] leading-[17px] text-ink-read">
+            <span key={anchor.documentId} className="font-sans text-[12px] leading-[17px] text-ink-read">
               Section anchored in “{anchor.title}”
             </span>
           ))}

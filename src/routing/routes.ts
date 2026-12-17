@@ -12,7 +12,9 @@ export type AppRoute =
   | '/auth/forgot-password'
   | '/auth/reset-password'
   | '/invite'
-  | '/dashboard';
+  | '/dashboard'
+  | '/profile'
+  | '/settings';
 
 export interface RouteMatch {
   route: AppRoute;
@@ -56,6 +58,10 @@ export function matchRoute(pathname: string): AppRoute {
     case '/dashboard':
     case '/app':
       return '/dashboard';
+    case '/profile':
+      return '/profile';
+    case '/settings':
+      return '/settings';
     default:
       return '/';
   }

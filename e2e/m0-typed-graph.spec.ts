@@ -122,6 +122,7 @@ test('skipping the intake leaves a blank canvas with no stage panel, and it can 
   await expect(page.getByTestId('stage-panel')).toHaveCount(0);
 
   const projectId = await page.evaluate(() => localStorage.getItem('root-ui:active-project-id'));
+  await page.getByTestId('project-switcher').click();
   await page.getByTestId(`project-item-${projectId}`).hover();
   await page.getByTestId(`btn-starting-point-${projectId}`).click();
   await expect(page.getByText('Starting point')).toBeVisible();

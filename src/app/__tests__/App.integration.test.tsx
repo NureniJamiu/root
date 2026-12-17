@@ -171,6 +171,10 @@ describe('App shell — integration', () => {
     expect(screen.queryByTestId('btn-create-root')).not.toBeInTheDocument();
     expect(screen.queryByTestId('btn-load-example')).not.toBeInTheDocument();
     expect(screen.queryByText(/What are you planning today/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('empty-canvas-hint')).toHaveTextContent(
+      'Double-click anywhere to add your first idea',
+    );
+    expect(screen.getByTestId('empty-canvas-learn')).toHaveAttribute('href', '/about');
     expect(useCanvasStore.getState().canvas.nodes).toHaveLength(0);
     expect(useCanvasStore.getState().editor.openNodeId).toBeNull();
   });
@@ -335,6 +339,9 @@ describe('App shell — integration', () => {
     server.fetchGate.set(b.id, new Promise<void>((resolve) => (release = resolve)));
 
     await act(async () => {
+      await user.click(screen.getByTestId('project-switcher'));
+    });
+    await act(async () => {
       await user.click(screen.getByTestId(`project-item-${b.id}`));
     });
     await act(async () => {
@@ -374,6 +381,9 @@ describe('App shell — integration', () => {
     await waitFor(() => expect(useCanvasStore.getState().canvas.id).toBe(a.id));
 
     act(() => canvasActions.updateNode(a.nodes[0]!.id, { title: 'Last-second edit' }));
+    await act(async () => {
+      await user.click(screen.getByTestId('project-switcher'));
+    });
     await act(async () => {
       await user.click(screen.getByTestId(`project-item-${b.id}`));
     });
@@ -416,6 +426,9 @@ describe('App shell — integration', () => {
     server.deleteResult = false;
 
     await act(async () => {
+      await user.click(screen.getByTestId('project-switcher'));
+    });
+    await act(async () => {
       await user.click(screen.getByTestId(`btn-delete-project-${b.id}`));
     });
     await act(async () => {
@@ -423,6 +436,9 @@ describe('App shell — integration', () => {
     });
 
     expect(api.deleteProjectApi).toHaveBeenCalledWith(b.id);
+    await act(async () => {
+      await user.click(screen.getByTestId('project-switcher'));
+    });
     expect(screen.getByTestId(`project-item-${b.id}`)).toBeInTheDocument();
   });
 
@@ -434,12 +450,18 @@ describe('App shell — integration', () => {
     await renderShell();
 
     await act(async () => {
+      await user.click(screen.getByTestId('project-switcher'));
+    });
+    await act(async () => {
       await user.click(screen.getByTestId(`btn-delete-project-${b.id}`));
     });
     await act(async () => {
       await user.click(screen.getByTestId(`btn-confirm-delete-project-${b.id}`));
     });
 
+    await act(async () => {
+      await user.click(screen.getByTestId('project-switcher'));
+    });
     await waitFor(() =>
       expect(screen.queryByTestId(`project-item-${b.id}`)).not.toBeInTheDocument(),
     );

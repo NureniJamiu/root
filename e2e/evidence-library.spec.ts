@@ -222,18 +222,17 @@ test('evidence library milestone 1 exit check', async ({ dashboard: page }) => {
   const paperRow = page.getByTestId(`library-entry-${paperEntryId}`);
   await expect(paperRow).toBeVisible({ timeout: 15_000 });
 
-  // If the entry is still in processing when the row first renders, confirm the
-  // displayed Pipeline_Stage label is visible before it finishes.
+  // If the entry is still processing when the row first renders, confirm the
+  // status label reflects that before it finishes.
   if ((await paperRow.getAttribute('data-content-state')) === 'processing') {
-    await expect(page.getByTestId(`library-entry-job-stage-${paperEntryId}`)).toContainText(/Stage:/i);
+    await expect(page.getByTestId(`library-entry-content-state-${paperEntryId}`)).toHaveText(
+      'Processing',
+    );
   }
 
-  // Wait within 60 seconds for full-text + succeeded job.
+  // Wait within 60 seconds for full-text.
   await expect(paperRow).toHaveAttribute('data-content-state', 'full-text', { timeout: 60_000 });
   await expect(page.getByTestId(`library-entry-content-state-${paperEntryId}`)).toHaveText('Full text');
-  await expect(page.getByTestId(`library-entry-job-status-${paperEntryId}`)).toHaveText(/Succeeded/i, {
-    timeout: 60_000,
-  });
   await expect(page.getByTestId(`library-entry-select-${paperEntryId}`)).toHaveText(PAPER_TITLE);
 
   // ---------------------------------------------------------------------------
@@ -294,6 +293,8 @@ test('evidence library milestone 1 exit check', async ({ dashboard: page }) => {
   // 3. Place the Library_Entry (Source_Card) and accepted finding on Project 1's
   //    canvas (Requirement 20.4)
   // ---------------------------------------------------------------------------
+  await page.getByTestId('btn-detail-close').click();
+  await expect(page.getByTestId('library-detail-slot')).toBeHidden();
   await page.getByTestId('btn-library-back-to-canvas').click();
   await expect(page.getByTestId('canvas-view')).toBeVisible();
 
