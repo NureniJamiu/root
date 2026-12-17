@@ -45,7 +45,7 @@ describe('friendly empty states', () => {
     const hint = screen.getByTestId('empty-canvas-hint');
     expect(hint).toHaveTextContent('Double-click anywhere to add your first idea');
     expect(hint).toHaveTextContent('+ Add Idea');
-    expect(screen.getByTestId('empty-canvas-learn')).toHaveAttribute('href', '/about');
+    expect(screen.getByTestId('empty-canvas-learn')).toHaveAttribute('href', '/learn');
     // It stays an empty canvas: no prompt card affordance.
     expect(screen.queryByTestId('empty-canvas-affordance')).not.toBeInTheDocument();
   });
@@ -58,7 +58,7 @@ describe('friendly empty states', () => {
     fireEvent.click(screen.getByTestId('ai-start-submit'));
 
     expect(onMapTopic).toHaveBeenCalledWith('Urban transport');
-    expect(screen.getByTestId('ai-start-learn')).toHaveAttribute('href', '/about');
+    expect(screen.getByTestId('ai-start-learn')).toHaveAttribute('href', '/learn');
   });
 
   it('lets the topic card be dismissed with its close button', () => {
@@ -76,7 +76,7 @@ describe('friendly empty states', () => {
 
     expect(screen.getByTestId('doc-start')).toBeInTheDocument();
     expect(screen.getByTestId('doc-start-empty-hint')).toHaveTextContent('No documents yet.');
-    expect(screen.getByTestId('doc-start-learn')).toHaveAttribute('href', '/about');
+    expect(screen.getByTestId('doc-start-learn')).toHaveAttribute('href', '/learn');
     expect(screen.getByTestId('doc-template-blank')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('doc-template-blank'));

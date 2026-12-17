@@ -9,6 +9,7 @@ import './landing/landing.css';
 
 const NAV: readonly { label: string; to: AppRoute }[] = [
   { label: 'OVERVIEW', to: '/' },
+  { label: 'ACADEMY', to: '/learn' },
   { label: 'ABOUT', to: '/about' },
   { label: 'PRICING', to: '/pricing' },
 ];
@@ -76,7 +77,10 @@ export function PublicHeader(): JSX.Element {
                 href={item.to}
                 onClick={go(item.to)}
                 className={`relative hover:text-ink-strong transition-colors py-1 cursor-pointer uppercase after:absolute after:left-0 after:-bottom-0.5 after:h-px after:w-full after:bg-inverse after:origin-left after:transition-transform after:duration-300 ${
-                  pathname === item.to ? 'text-ink-strong after:scale-x-100' : 'after:scale-x-0 hover:after:scale-x-100'
+                  pathname === item.to ||
+                  (item.to === '/learn' && (pathname ?? '').startsWith('/learn/'))
+                    ? 'text-ink-strong after:scale-x-100'
+                    : 'after:scale-x-0 hover:after:scale-x-100'
                 }`}
               >
                 {item.label}

@@ -33,6 +33,7 @@ const BLOCKS: readonly Block[] = [
     columns: [
       [
         { label: 'Overview', to: '/' },
+        { label: 'Academy', to: '/learn' },
         { label: 'About', to: '/about' },
         { label: 'Pricing', to: '/pricing' },
         { label: 'Open a canvas', to: '/dashboard' },
