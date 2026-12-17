@@ -149,6 +149,36 @@ describe('Batch Fixes Verification', () => {
     expect(screen.queryByTestId('profile-menu')).not.toBeInTheDocument();
   });
 
+  it('Sidebar Extensions hosts Checks and Review with counts, active state and callbacks', () => {
+    const onOpenChecks = vi.fn();
+    const onOpenReadiness = vi.fn();
+    render(
+      <StructuralIndexRail
+        nodeCount={0}
+        onOpenChecks={onOpenChecks}
+        isChecksOpen={false}
+        checksCount={2}
+        onOpenReadiness={onOpenReadiness}
+        isReadinessOpen={true}
+        readinessCount={3}
+      />,
+    );
+
+    const checks = screen.getByTestId('observations-toggle');
+    expect(checks).toHaveTextContent('Checks');
+    expect(checks).toHaveAttribute('aria-label', 'Checks (2)');
+    expect(screen.getByTestId('observations-count')).toHaveTextContent('2');
+    fireEvent.click(checks);
+    expect(onOpenChecks).toHaveBeenCalledTimes(1);
+
+    const review = screen.getByTestId('readiness-toggle');
+    expect(review).toHaveTextContent('Review');
+    expect(review).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('readiness-error-count')).toHaveTextContent('3');
+    fireEvent.click(review);
+    expect(onOpenReadiness).toHaveBeenCalledTimes(1);
+  });
+
   it('Projects rail uses friendly research-stage, word-count, and @-linking wording', () => {
     const onSetStartingPoint = vi.fn();
     const { rerender } = render(
@@ -249,8 +279,6 @@ describe('Batch Fixes Verification', () => {
     const { rerender } = render(
       <AppHeader
         title="My Canvas"
-        nodeCount={5}
-        connectionCount={2}
         onAddNode={onAddNode}
         isSidebarOpen={true}
         onToggleSidebar={onToggleSidebar}
@@ -264,6 +292,8 @@ describe('Batch Fixes Verification', () => {
     // Sidebar open: the logo and expand toggle live in the sidebar, not the header
     expect(screen.queryByTestId('btn-toggle-sidebar')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Root')).not.toBeInTheDocument();
+    // Theme lives in the profile menu and settings, not the header.
+    expect(screen.queryByTestId('theme-toggle')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('btn-toggle-inspector'));
     expect(onToggleInspector).toHaveBeenCalledTimes(1);
@@ -287,8 +317,6 @@ describe('Batch Fixes Verification', () => {
     rerender(
       <AppHeader
         title="My Canvas"
-        nodeCount={5}
-        connectionCount={2}
         onAddNode={onAddNode}
         isSidebarOpen={false}
         onToggleSidebar={onToggleSidebar}
@@ -301,17 +329,30 @@ describe('Batch Fixes Verification', () => {
     expect(onToggleSidebar).toHaveBeenCalledTimes(1);
   });
 
-  it('AppHeader shows the save state beside the title and tucks tools in a menu', () => {
+  it('AppHeader shows the save state beside the title and tucks project tools into a grouped menu', () => {
     render(
       <AppHeader
         title="My Canvas"
-        nodeCount={1}
-        connectionCount={0}
         onAddNode={vi.fn()}
         saveStatus="saving"
+        shareSlot={
+          <button type="button" data-testid="test-share">
+            Share
+          </button>
+        }
         historySlot={
           <button type="button" data-testid="test-history">
             Version history
+          </button>
+        }
+        exportSlot={
+          <button type="button" data-testid="test-export">
+            Export project…
+          </button>
+        }
+        integritySlot={
+          <button type="button" data-testid="test-integrity">
+            Integrity &amp; sources
           </button>
         }
         readerSlot={
@@ -324,14 +365,26 @@ describe('Batch Fixes Verification', () => {
     );
 
     expect(screen.getByTestId('save-status')).toHaveAttribute('data-status', 'saving');
+    expect(screen.getByTestId('test-share')).toBeInTheDocument();
     expect(screen.queryByTestId('test-history')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('test-export')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('test-integrity')).not.toBeInTheDocument();
     expect(screen.queryByTestId('test-reader')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('btn-header-menu'));
-    expect(screen.getByTestId('header-menu')).toBeInTheDocument();
+    const menu = screen.getByTestId('header-menu');
+    expect(menu).toBeInTheDocument();
+    expect(menu).toHaveTextContent('Project');
+    expect(menu).toHaveTextContent('Reading & view');
     expect(screen.getByTestId('test-history')).toBeInTheDocument();
+    expect(screen.getByTestId('test-export')).toBeInTheDocument();
+    expect(screen.getByTestId('test-integrity')).toBeInTheDocument();
     expect(screen.getByTestId('test-reader')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByTestId('test-export'));
+    expect(screen.queryByTestId('header-menu')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('btn-header-menu'));
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('header-menu')).not.toBeInTheDocument();
   });

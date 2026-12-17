@@ -15,7 +15,9 @@ import {
   GuideIcon,
   LibraryIcon,
   MethodologyIcon,
+  ObservationsIcon,
   PanelLeftIcon,
+  ReadinessIcon,
   SettingsIcon,
   SignOutIcon,
   TrashIcon,
@@ -92,6 +94,16 @@ export interface StructuralIndexRailProps {
   readonly onOpenSettings?: (() => void) | undefined;
   /** Open the profile page. */
   readonly onOpenProfile?: (() => void) | undefined;
+  /** Open the Checks panel. */
+  readonly onOpenChecks?: (() => void) | undefined;
+  readonly isChecksOpen?: boolean;
+  readonly checksCount?: number;
+  readonly checksDisabled?: boolean;
+  /** Open the Research Review panel. */
+  readonly onOpenReadiness?: (() => void) | undefined;
+  readonly isReadinessOpen?: boolean;
+  readonly readinessCount?: number;
+  readonly readinessDisabled?: boolean;
 }
 
 type RailPopover = 'projects' | 'guide' | 'profile' | null;
@@ -147,6 +159,14 @@ export function StructuralIndexRail({
   dataAnalysisSlot,
   onOpenSettings,
   onOpenProfile,
+  onOpenChecks,
+  isChecksOpen = false,
+  checksCount = 0,
+  checksDisabled = false,
+  onOpenReadiness,
+  isReadinessOpen = false,
+  readinessCount = 0,
+  readinessDisabled = false,
 }: StructuralIndexRailProps): JSX.Element {
   const [pendingProjectDelete, setPendingProjectDelete] = useState<ProjectItem | null>(null);
   const [pendingPurgeProject, setPendingPurgeProject] = useState<TrashedProjectItem | null>(null);
@@ -284,6 +304,7 @@ export function StructuralIndexRail({
     title,
     ariaLabel,
     ariaPressed,
+    badge,
   }: {
     readonly icon: ReactNode;
     readonly label: string;
@@ -295,6 +316,12 @@ export function StructuralIndexRail({
     readonly title?: string;
     readonly ariaLabel?: string;
     readonly ariaPressed?: boolean;
+    readonly badge?: {
+      readonly count: number;
+      readonly testId: string;
+      readonly ariaLabel: string;
+      readonly tone?: 'accent' | 'danger';
+    } | undefined;
   }): JSX.Element => (
     <button
       type="button"
@@ -319,6 +346,17 @@ export function StructuralIndexRail({
           <span className="font-sans text-[11px] leading-[15px] text-muted truncate">{description}</span>
         )}
       </span>
+      {badge && badge.count > 0 && (
+        <span
+          className={`shrink-0 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-white font-sans text-[11px] font-medium leading-none ${
+            badge.tone === 'danger' ? 'bg-danger-fill' : 'bg-accent'
+          }`}
+          data-testid={badge.testId}
+          aria-label={badge.ariaLabel}
+        >
+          {badge.count}
+        </span>
+      )}
     </button>
   );
 
@@ -580,6 +618,57 @@ export function StructuralIndexRail({
               ariaLabel: 'Methodology',
               ariaPressed: isMethodologyOpen,
             })}
+
+          {(onOpenChecks || onOpenReadiness) && (
+            <>
+              <span className="px-3 pt-4 pb-1.5 font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-muted">
+                Extensions
+              </span>
+
+              {onOpenChecks &&
+                renderNavButton({
+                  icon: <ObservationsIcon className="w-4 h-4" />,
+                  label: 'Checks',
+                  description: 'Issues & consistency',
+                  testId: 'observations-toggle',
+                  isActive: isChecksOpen,
+                  isDisabled: checksDisabled,
+                  onClick: onOpenChecks,
+                  title: 'Open checks panel',
+                  ariaLabel:
+                    !isChecksOpen && checksCount > 0 ? `Checks (${checksCount})` : 'Checks',
+                  ariaPressed: isChecksOpen,
+                  badge: {
+                    count: checksCount,
+                    testId: 'observations-count',
+                    ariaLabel: `${checksCount} current ${checksCount === 1 ? 'check' : 'checks'}`,
+                  },
+                })}
+
+              {onOpenReadiness &&
+                renderNavButton({
+                  icon: <ReadinessIcon className="w-4 h-4" />,
+                  label: 'Review',
+                  description: 'Research readiness',
+                  testId: 'readiness-toggle',
+                  isActive: isReadinessOpen,
+                  isDisabled: readinessDisabled,
+                  onClick: onOpenReadiness,
+                  title: 'Open Research Review',
+                  ariaLabel:
+                    !isReadinessOpen && readinessCount > 0
+                      ? `Review, ${readinessCount} ${readinessCount === 1 ? 'item is' : 'items are'} missing or broken`
+                      : 'Review',
+                  ariaPressed: isReadinessOpen,
+                  badge: {
+                    count: readinessCount,
+                    testId: 'readiness-error-count',
+                    ariaLabel: `${readinessCount} ${readinessCount === 1 ? 'item is' : 'items are'} missing or broken`,
+                    tone: 'danger',
+                  },
+                })}
+            </>
+          )}
         </nav>
 
         {/* Trash: restorable until the purge date, then swept away. */}

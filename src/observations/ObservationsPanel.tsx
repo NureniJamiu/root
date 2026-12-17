@@ -41,7 +41,7 @@ import {
 import type { AiObservationEntry } from './useObservationsStore';
 
 /* -------------------------------------------------------------------------- */
-/* Toggle control for AppHeader (Reqs 17.1, 17.2)                             */
+/* Standalone Checks toggle control (Reqs 17.1, 17.2)                        */
 /* -------------------------------------------------------------------------- */
 
 export interface ObservationsToggleProps {

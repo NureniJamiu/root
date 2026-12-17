@@ -71,7 +71,6 @@ import {
   IntegrityIcon,
   NodeInspectorRail,
   ReaderIcon,
-  ReadinessIcon,
   ShareIcon,
   StructuralIndexRail,
 } from '../layout';
@@ -91,13 +90,12 @@ import { billingActions, takeBillingReturn } from '../billing';
 
 import { SourceReader } from '../layout/SourceReader';
 import type { PaperTextTarget } from '../layout/SourceReader';
-import { DiscoverPapersControl, LibraryView, useLibraryStore } from '../library';
+import { LibraryView, useLibraryStore } from '../library';
 import { useCommentsStore } from '../comments';
 import type { LibraryEntryDetail } from '../library/api';
 import type { EvidenceItem } from '../lib/evidence-record';
 import {
   ObservationsPanel,
-  ObservationsToggle,
   observationsActions,
   useProjectObservations,
 } from '../observations';
@@ -1097,6 +1095,14 @@ export function AppShell(): JSX.Element {
             onOpenMethodology={isOwner ? handleToggleMethodology : undefined}
             isMethodologyOpen={isMethodologyOpen}
             methodologyDisabled={!isReady}
+            onOpenChecks={handleToggleObservations}
+            isChecksOpen={isObservationsOpen}
+            checksCount={observationCount}
+            checksDisabled={!isReady}
+            onOpenReadiness={handleToggleReadiness}
+            isReadinessOpen={isReadinessOpen}
+            readinessCount={readinessErrorCount}
+            readinessDisabled={!isReady}
             onOpenSettings={() => navigateTo('/settings')}
             onOpenProfile={() => navigateTo('/profile')}
           />
@@ -1108,8 +1114,6 @@ export function AppShell(): JSX.Element {
             title={canvas.title || 'Untitled Project'}
             titleMaxLength={CANVAS_TITLE_MAX}
             onTitleChange={(title) => canvasActions.setTitle(title)}
-            nodeCount={canvas.nodes.length}
-            connectionCount={canvas.edges.length}
             onAddNode={handleAddIdea}
             addNodeDisabled={!isReady}
             addNodeHint={
@@ -1129,42 +1133,19 @@ export function AppShell(): JSX.Element {
             onViewModeChange={setViewMode}
             readOnly={!isOwner}
             shareSlot={
-              <>
+              isOwner ? (
                 <Button
                   size="sm"
-                  variant="ghost"
-                  onClick={() => setIsIntegrityOpen(true)}
-                  className="!px-2 text-[12px]"
-                  title="See where the work came from and what checks found"
-                  aria-label="Integrity"
-                  icon={<IntegrityIcon className="w-3.5 h-3.5" />}
-                  data-testid="btn-integrity"
-                />
-                {isOwner && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setIsExportOpen(true)}
-                    className="!px-2 text-[11px]"
-                    title="Download the whole project"
-                    aria-label="Export"
-                    icon={<DownloadIcon className="w-3.5 h-3.5" />}
-                    data-testid="btn-export"
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setIsShareOpen(true)}
-                    className="!px-2 text-[11px]"
-                    title="Invite a supervisor or viewer"
-                    aria-label="Share"
-                    icon={<ShareIcon className="w-3.5 h-3.5" />}
-                    data-testid="btn-share"
-                  />
-                </>
-                )}
-              </>
+                  variant="secondary"
+                  onClick={() => setIsShareOpen(true)}
+                  className="h-8 text-[12px]"
+                  title="Invite a supervisor or viewer"
+                  icon={<ShareIcon className="w-3.5 h-3.5" />}
+                  data-testid="btn-share"
+                >
+                  Share
+                </Button>
+              ) : undefined
             }
             historySlot={
               isOwner ? (
@@ -1182,6 +1163,36 @@ export function AppShell(): JSX.Element {
                 </Button>
               ) : undefined
             }
+            exportSlot={
+              isOwner ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setIsExportOpen(true)}
+                  className="text-[12px]"
+                  title="Download the whole project"
+                  aria-label="Export project"
+                  icon={<DownloadIcon className="w-3.5 h-3.5" />}
+                  data-testid="btn-export"
+                >
+                  Export project…
+                </Button>
+              ) : undefined
+            }
+            integritySlot={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setIsIntegrityOpen(true)}
+                className="text-[12px]"
+                title="See where the work came from and what checks found"
+                aria-label="Integrity & sources"
+                icon={<IntegrityIcon className="w-3.5 h-3.5" />}
+                data-testid="btn-integrity"
+              >
+                Integrity &amp; sources
+              </Button>
+            }
             readerSlot={
               isOwner ? (
               <Button
@@ -1198,50 +1209,6 @@ export function AppShell(): JSX.Element {
               >
                 Read web page
               </Button>
-              ) : undefined
-            }
-            observationsSlot={
-              <ObservationsToggle
-                open={isObservationsOpen}
-                count={observationCount}
-                onClick={handleToggleObservations}
-                disabled={!isReady}
-              />
-            }
-            readinessSlot={
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={handleToggleReadiness}
-                aria-expanded={isReadinessOpen}
-                aria-pressed={isReadinessOpen}
-                disabled={!isReady}
-                className={`!px-2 text-[12px] ${isReadinessOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
-                title="Open Research Review"
-                aria-label={!isReadinessOpen && readinessErrorCount > 0
-                  ? `Review, ${readinessErrorCount} ${readinessErrorCount === 1 ? 'item is' : 'items are'} missing or broken`
-                  : 'Review'}
-                icon={<ReadinessIcon className="w-3.5 h-3.5" />}
-                data-testid="readiness-toggle"
-              >
-                {!isReadinessOpen && readinessErrorCount > 0 && (
-                  <span
-                    className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger-fill text-white font-sans text-[11px] font-medium leading-none"
-                    data-testid="readiness-error-count"
-                    aria-label={`${readinessErrorCount} ${readinessErrorCount === 1 ? 'item is' : 'items are'} missing or broken`}
-                  >
-                    {readinessErrorCount}
-                  </span>
-                )}
-              </Button>
-            }
-            discoverSlot={
-              isOwner ? (
-                <DiscoverPapersControl
-                  projectId={isReady ? activeProjectId : null}
-                  onOpenLibrary={() => setViewMode('library')}
-                  variant="compact"
-                />
               ) : undefined
             }
             aiSlot={

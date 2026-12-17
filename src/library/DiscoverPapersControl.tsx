@@ -21,7 +21,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { aiConfigActions, useAiFeature } from '../ai/aiConfig';
 import { useCanvasStore } from '../data';
 import { DiscoverIcon } from '../layout/panelIcons';
-import { CloseIcon } from '../nodes';
 import { dismissToast, showError, showInfo, showLoading, showSuccess } from '../app/Toasts';
 import { Button } from '../ui/Button';
 import * as libraryApi from './api';
@@ -51,12 +50,6 @@ export interface DiscoverPapersControlProps {
   readonly onOpenLibrary?: () => void;
   /** Optional override for framing-card presence; defaults to reading `useCanvasStore`. */
   readonly hasFramingCard?: boolean;
-  /**
-   * Presentation variant:
-   * - `'inline'` (default): renders the control directly (used in Library_View and standalone).
-   * - `'compact'`: renders a header trigger button that opens a popover with the control.
-   */
-  readonly variant?: 'inline' | 'compact';
 }
 
 function formatDiscoverError(err: unknown): string {
@@ -72,7 +65,6 @@ export function DiscoverPapersControl({
   projectId,
   onOpenLibrary,
   hasFramingCard: hasFramingCardOverride,
-  variant = 'inline',
 }: DiscoverPapersControlProps): JSX.Element {
   const aiDiscoverAllowed = useAiFeature('ai.discover');
   const canvasNodes = useCanvasStore((s) => s.canvas.nodes);
@@ -86,10 +78,8 @@ export function DiscoverPapersControl({
   );
 
   const [loading, setLoading] = useState(false);
-  const [popoverOpen, setPopoverOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   // Reset transient state and cancel any in-flight request when project changes or on unmount.
   useEffect(() => {
@@ -102,27 +92,7 @@ export function DiscoverPapersControl({
     };
   }, [projectId]);
 
-  // Close compact popover on outside pointerdown or Escape.
-  useEffect(() => {
-    if (variant !== 'compact' || !popoverOpen) return undefined;
-    const onDown = (e: PointerEvent): void => {
-      if (!popoverRef.current?.contains(e.target as globalThis.Node)) {
-        setPopoverOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setPopoverOpen(false);
-    };
-    window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [variant, popoverOpen]);
-
   const handleOpenLibrary = useCallback(() => {
-    setPopoverOpen(false);
     onOpenLibrary?.();
   }, [onOpenLibrary]);
 
@@ -238,52 +208,6 @@ export function DiscoverPapersControl({
 
     </div>
   );
-
-  if (variant === 'compact') {
-    return (
-      <div className="relative" ref={popoverRef}>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={!projectId}
-          aria-expanded={popoverOpen}
-          onClick={() => setPopoverOpen((v) => !v)}
-          className={`!px-2 text-[12px] ${popoverOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
-          title="Suggest papers from the scholarly registry for this project"
-          aria-label="Suggest papers"
-          icon={<DiscoverIcon className="w-3.5 h-3.5" />}
-          data-testid="discover-papers-toggle"
-        />
-
-        {popoverOpen && (
-          <div
-            className="absolute right-0 top-[calc(100%+6px)] w-[340px] max-w-[calc(100vw-1rem)] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50 flex flex-col gap-2"
-            role="dialog"
-            aria-label="Paper suggestions"
-            data-testid="discover-papers-popover"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-sans text-[12px] font-medium text-muted">
-                Paper suggestions
-              </span>
-              <button
-                type="button"
-                onClick={() => setPopoverOpen(false)}
-                className="w-6 h-6 inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken cursor-pointer bg-transparent border-0 p-0"
-                aria-label="Close paper suggestions"
-              >
-                <CloseIcon className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <p className="m-0 font-sans text-[12px] leading-[17px] text-ink-3">
-              Finds up to 10 works from the scholarly registry using this project&apos;s framing cards. Suggestions appear as candidates in your Library for you to accept or reject.
-            </p>
-            {body}
-          </div>
-        )}
-      </div>
-    );
-  }
 
   return body;
 }

@@ -5,7 +5,6 @@ import type { NodeType } from '../data';
 import type { SaveStatus } from '../lib/save-queue';
 import { ChevronDownIcon, PencilIcon, PlusIcon, typeColor } from '../nodes';
 import { Button } from '../ui/Button';
-import { ThemeToggle } from '../ui/ThemeToggle';
 import { RootLogo } from './Logo';
 import { MoreIcon, PanelLeftIcon, PanelRightIcon } from './panelIcons';
 import { SaveIndicator } from './SaveIndicator';
@@ -15,8 +14,6 @@ export interface AppHeaderProps {
   /** Longest title the rename field accepts. */
   readonly titleMaxLength?: number;
   readonly onTitleChange?: (newTitle: string) => void;
-  readonly nodeCount: number;
-  readonly connectionCount: number;
   readonly onAddNode: () => void;
   /** Disable Add Idea while there is no project to add to (still loading, or failed to load). */
   readonly addNodeDisabled?: boolean;
@@ -36,19 +33,17 @@ export interface AppHeaderProps {
   readonly onViewModeChange?: (mode: ViewMode) => void;
   /** The AI menu, when the app provides one. */
   readonly aiSlot?: ReactNode;
-  /** Version history wording, tucked into the overflow menu. */
+  /** Version history wording, tucked into the Project section of the menu. */
   readonly historySlot?: ReactNode;
-  /** The source reader's toggle, tucked into the overflow menu. */
+  /** Project export wording, tucked into the Project section of the menu. */
+  readonly exportSlot?: ReactNode;
+  /** Project integrity wording, tucked into the Project section of the menu. */
+  readonly integritySlot?: ReactNode;
+  /** The source reader's toggle, tucked into the Reading & view section of the menu. */
   readonly readerSlot?: ReactNode;
-  /** The Checks panel toggle, before the AI menu. */
-  readonly observationsSlot?: ReactNode;
-  /** The Research Review lens toggle, before the AI menu. */
-  readonly readinessSlot?: ReactNode;
-  /** The Literature Discovery (Suggest papers) control, before the AI menu. */
-  readonly discoverSlot?: ReactNode;
   /** Shared project: the title is fixed and there is no Add Idea button. */
   readonly readOnly?: boolean;
-  /** Owner-only sharing control, shown beside Add Idea. */
+  /** Sharing control, shown as a labelled button beside Add Idea. */
   readonly shareSlot?: ReactNode;
 }
 
@@ -64,8 +59,6 @@ export function AppHeader({
   title,
   titleMaxLength,
   onTitleChange,
-  nodeCount,
-  connectionCount,
   onAddNode,
   addNodeDisabled = false,
   addNodeHint,
@@ -81,10 +74,9 @@ export function AppHeader({
   onViewModeChange,
   aiSlot,
   historySlot,
+  exportSlot,
+  integritySlot,
   readerSlot,
-  observationsSlot,
-  readinessSlot,
-  discoverSlot,
   shareSlot,
   readOnly = false,
 }: AppHeaderProps): JSX.Element {
@@ -116,7 +108,9 @@ export function AppHeader({
   }, [isMenuOpen]);
 
   const showTypeFilter = Boolean(onSelectTypeFilter) && viewMode !== 'write' && viewMode !== 'library';
-  const hasMenuItems = Boolean(historySlot || readerSlot || showTypeFilter);
+  const hasProjectActions = Boolean(historySlot || exportSlot || integritySlot);
+  const hasReadingActions = Boolean(readerSlot || showTypeFilter);
+  const hasMenuItems = hasProjectActions || hasReadingActions;
 
   const handleTitleSubmit = () => {
     setIsEditingTitle(false);
@@ -198,14 +192,10 @@ export function AppHeader({
               <SaveIndicator status={saveStatus} />
             </span>
           )}
-          <span className="ml-2 hidden min-[1760px]:inline font-sans text-[11.5px] text-muted whitespace-nowrap shrink-0">
-            {nodeCount} {nodeCount === 1 ? 'idea' : 'ideas'} · {connectionCount}{' '}
-            {connectionCount === 1 ? 'connection' : 'connections'}
-          </span>
         </div>
       </div>
 
-      {/* Right: type highlight, help, primary action, inspector toggle */}
+      {/* Right: view switcher, AI, share, primary action, inspector toggle, overflow menu */}
       <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1 min-[1600px]:w-auto min-[1600px]:flex-1 min-[1760px]:gap-1.5">
         {viewMode && onViewModeChange && (
           <div
@@ -232,16 +222,6 @@ export function AppHeader({
             ))}
           </div>
         )}
-
-        <ThemeToggle />
-
-        <div className="h-4 w-px bg-rule" />
-
-        {observationsSlot}
-
-        {readinessSlot}
-
-        {discoverSlot}
 
         {aiSlot}
 
@@ -307,59 +287,91 @@ export function AppHeader({
                 data-testid="header-menu"
                 className="absolute right-0 top-full z-50 mt-1.5 w-[264px] rounded-[8px] border border-rule bg-panel p-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.10)]"
               >
-                <div className="flex flex-col gap-0.5">
-                  {historySlot && (
-                    <div
-                      className="[&_button]:w-full [&_button]:justify-start [&_button]:!px-2.5"
-                      onClick={() => setIsMenuOpen(false)}
-                    >
-                      {historySlot}
-                    </div>
-                  )}
+                {hasProjectActions && (
+                  <div className="flex flex-col gap-0.5">
+                    <span className="px-2.5 pt-1.5 pb-1 font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-muted">
+                      Project
+                    </span>
+                    {historySlot && (
+                      <div
+                        className="[&_button]:w-full [&_button]:justify-start [&_button]:!px-2.5"
+                        onClick={() => setIsMenuOpen(false)}
+                      >
+                        {historySlot}
+                      </div>
+                    )}
+                    {exportSlot && (
+                      <div
+                        className="[&_button]:w-full [&_button]:justify-start [&_button]:!px-2.5"
+                        onClick={() => setIsMenuOpen(false)}
+                      >
+                        {exportSlot}
+                      </div>
+                    )}
+                    {integritySlot && (
+                      <div
+                        className="[&_button]:w-full [&_button]:justify-start [&_button]:!px-2.5"
+                        onClick={() => setIsMenuOpen(false)}
+                      >
+                        {integritySlot}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                  {readerSlot && (
-                    <div
-                      className="[&_button]:w-full [&_button]:justify-start [&_button]:!px-2.5"
-                      onClick={() => setIsMenuOpen(false)}
-                    >
-                      {readerSlot}
-                    </div>
-                  )}
+                {hasReadingActions && (
+                  <div
+                    className={`flex flex-col gap-0.5 ${
+                      hasProjectActions ? 'mt-1.5 pt-1.5 border-t border-rule' : ''
+                    }`}
+                  >
+                    <span className="px-2.5 pt-1.5 pb-1 font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-muted">
+                      Reading &amp; view
+                    </span>
+                    {readerSlot && (
+                      <div
+                        className="[&_button]:w-full [&_button]:justify-start [&_button]:!px-2.5"
+                        onClick={() => setIsMenuOpen(false)}
+                      >
+                        {readerSlot}
+                      </div>
+                    )}
 
-                  {showTypeFilter && onSelectTypeFilter && (
-                    <label
-                      className="flex items-center justify-between gap-3 rounded-[6px] px-2.5 py-1.5"
-                      data-testid="type-filter"
-                    >
-                      <span className="font-sans text-[12px] text-ink-3">Highlight by type</span>
-                      <span className="relative inline-flex items-center">
-                        <span
-                          className="pointer-events-none absolute left-2 w-2 h-2 rounded-full"
-                          style={{
-                            background: activeTypeFilter ? typeColor(activeTypeFilter) : 'transparent',
-                            border: activeTypeFilter ? 'none' : '1px solid rgb(var(--rule-strong))',
-                          }}
-                          aria-hidden="true"
-                        />
-                        <select
-                          value={activeTypeFilter ?? ''}
-                          onChange={(e) => onSelectTypeFilter(e.target.value === '' ? null : (e.target.value as NodeType))}
-                          aria-label="Highlight ideas by type"
-                          className="h-7 appearance-none rounded-[6px] border border-rule-2 bg-panel pl-5 pr-7 font-sans text-[12px] font-medium text-ink hover:border-ink focus:outline-none focus-visible:border-topic focus-visible:ring-1 focus-visible:ring-topic transition-colors cursor-pointer"
-                          data-testid="type-filter-select"
-                        >
-                          <option value="">All</option>
-                          {ENABLED_NODE_TYPE_IDS.map((type) => (
-                            <option key={type} value={type}>
-                              {nodeTypeLabel(type)}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDownIcon className="pointer-events-none absolute right-2 w-3.5 h-3.5 text-muted" />
-                      </span>
-                    </label>
-                  )}
-                </div>
+                    {showTypeFilter && onSelectTypeFilter && (
+                      <label
+                        className="flex items-center justify-between gap-3 rounded-[6px] px-2.5 py-1.5"
+                        data-testid="type-filter"
+                      >
+                        <span className="font-sans text-[12px] text-ink-3">Highlight by type</span>
+                        <span className="relative inline-flex items-center">
+                          <span
+                            className="pointer-events-none absolute left-2 w-2 h-2 rounded-full"
+                            style={{
+                              background: activeTypeFilter ? typeColor(activeTypeFilter) : 'transparent',
+                              border: activeTypeFilter ? 'none' : '1px solid rgb(var(--rule-strong))',
+                            }}
+                            aria-hidden="true"
+                          />
+                          <select
+                            value={activeTypeFilter ?? ''}
+                            onChange={(e) => onSelectTypeFilter(e.target.value === '' ? null : (e.target.value as NodeType))}
+                            aria-label="Highlight ideas by type"
+                            className="h-7 appearance-none rounded-[6px] border border-rule-2 bg-panel pl-5 pr-7 font-sans text-[12px] font-medium text-ink hover:border-ink focus:outline-none focus-visible:border-topic focus-visible:ring-1 focus-visible:ring-topic transition-colors cursor-pointer"
+                            data-testid="type-filter-select"
+                          >
+                            <option value="">All</option>
+                            {ENABLED_NODE_TYPE_IDS.map((type) => (
+                              <option key={type} value={type}>
+                                {nodeTypeLabel(type)}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDownIcon className="pointer-events-none absolute right-2 w-3.5 h-3.5 text-muted" />
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

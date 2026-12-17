@@ -73,7 +73,9 @@ test('a supervisor reads, cannot edit, and comments on a shared project', async 
     await expect(supervisor.getByTestId('feedback-panel')).toBeVisible();
     await expect(supervisor.getByTestId('btn-inspector-edit')).toHaveCount(0);
     await expect(supervisor.getByTestId('btn-add-idea')).toHaveCount(0);
+    await supervisor.getByTestId('btn-header-menu').click();
     await expect(supervisor.getByTestId('btn-export')).toHaveCount(0);
+    await supervisor.keyboard.press('Escape');
 
     // Feedback on the object itself.
     await supervisor.getByTestId('comment-composer').fill('This objective needs a measurable outcome.');

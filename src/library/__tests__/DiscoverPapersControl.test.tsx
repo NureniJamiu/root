@@ -289,25 +289,4 @@ describe('DiscoverPapersControl', () => {
     expect(onOpenLibrary).toHaveBeenCalledTimes(1);
   });
 
-  it('supports compact popover variant for the workspace header', async () => {
-    aiConfigActions.set(makeAiConfig('pro'));
-    useCanvasStore.setState({
-      canvas: { ...emptyCanvas(), nodes: [makeNode('problem')] },
-    });
-
-    const onOpenLibrary = vi.fn();
-    renderWithToasts(
-      <DiscoverPapersControl
-        projectId={PROJECT_ID}
-        onOpenLibrary={onOpenLibrary}
-        variant="compact"
-      />,
-    );
-
-    expect(screen.queryByTestId('discover-papers-popover')).toBeNull();
-    fireEvent.click(screen.getByTestId('discover-papers-toggle'));
-
-    expect(screen.getByTestId('discover-papers-popover')).toBeInTheDocument();
-    expect(screen.getByTestId('discover-papers-btn')).toBeEnabled();
-  });
 });

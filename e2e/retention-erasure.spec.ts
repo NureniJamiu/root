@@ -48,6 +48,7 @@ test('a project moves to the trash, comes back, exports, then goes for good', as
   expect(archive.canvas.nodes.length).toBeGreaterThan(0);
 
   // ZIP export through the dialog downloads a zip file.
+  await page.getByTestId('btn-header-menu').click();
   await page.getByTestId('btn-export').click();
   await expect(page.getByTestId('export-dialog')).toBeVisible();
   const download = page.waitForEvent('download');
