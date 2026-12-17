@@ -19,8 +19,8 @@ const NAV: readonly { label: string; to: AppRoute }[] = [
  * coral-to-cobalt line along its bottom edge showing how far down the page
  * the reader is.
  */
-/** `wide` lines the header up with the landing page's full-width hero. */
-export function PublicHeader({ wide = false }: { readonly wide?: boolean } = {}): JSX.Element {
+/** Sticky public header, aligned with the landing page's full-width layout. */
+export function PublicHeader(): JSX.Element {
   const { navigate, pathname } = useRouter();
   const start = useStartRoute();
   const headerRef = useRef<HTMLElement>(null);
@@ -57,9 +57,9 @@ export function PublicHeader({ wide = false }: { readonly wide?: boolean } = {})
   return (
     <header
       ref={headerRef}
-      className={`lp-header group sticky top-0 z-50 w-full border-b border-transparent bg-paper/0 py-4 ${wide ? 'px-5 md:px-10' : 'px-6 md:px-8'} shrink-0 data-[scrolled]:py-2.5 data-[scrolled]:bg-paper/85 data-[scrolled]:border-rule data-[scrolled]:backdrop-blur-md`}
+      className="lp-header group sticky top-0 z-50 w-full border-b border-transparent bg-paper/0 px-5 md:px-10 py-4 shrink-0 data-[scrolled]:py-2.5 data-[scrolled]:bg-paper/85 data-[scrolled]:border-rule data-[scrolled]:backdrop-blur-md"
     >
-      <div className={`${wide ? 'max-w-[1400px]' : 'max-w-6xl'} mx-auto flex items-center justify-between`}>
+      <div className="max-w-[1400px] mx-auto flex items-center justify-between">
         <div className="flex items-center gap-8">
           <a
             href="/"

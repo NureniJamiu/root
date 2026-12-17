@@ -74,11 +74,6 @@
   background: linear-gradient(180deg, rgb(var(--brand-from)), rgb(var(--brand-to)));
 }
 
-.lp-rail-pad {
-  padding-left: max(1.5rem, calc((100vw - 72rem) / 2 + 2rem));
-  padding-right: max(1.5rem, calc((100vw - 72rem) / 2 + 2rem));
-}
-
 /* -------------------------------------------------------------------------- */
 /* Scroll reveals (Reveal.tsx)                                                */
 /* -------------------------------------------------------------------------- */
@@ -263,142 +258,11 @@
 .lp-step[data-state='active'] { opacity: 1; transform: none; filter: none; }
 
 /* -------------------------------------------------------------------------- */
-/* Use case rail                                                              */
-/* -------------------------------------------------------------------------- */
-
-.lp-case {
-  transition: box-shadow 400ms var(--lp-ease);
-  box-shadow: 0 10px 24px -18px rgb(var(--shadow) / 0.35);
-}
-.lp-hanger {
-  transform-origin: 0 0;
-  will-change: transform;
-}
-.is-near .lp-case {
-  box-shadow: 0 30px 60px -30px rgb(var(--shadow) / 0.45);
-}
-.lp-dark .lp-case {
-  border-color: #2a2a2c;
-  box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.7);
-}
-/* Dark theme: the stage is charcoal too, so the cards lift a step above it. */
-.dark .lp-dark .lp-case {
-  background-color: #232323;
-  border-color: #333333;
-}
-.lp-dark .is-near .lp-case {
-  box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
-}
-.lp-sketch-line {
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: 1;
-  transition: stroke-dashoffset 1200ms var(--lp-ease);
-}
-.is-near .lp-sketch-line {
-  stroke-dashoffset: 0;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Type cards                                                                 */
-/* -------------------------------------------------------------------------- */
-
-.lp-type-card {
-  transition: transform 300ms var(--lp-ease-spring), border-color 200ms ease-out, background-color 200ms ease-out;
-}
-.lp-type-card:hover {
-  transform: translateY(-6px);
-}
-.lp-type-card .lp-type-bar {
-  transform: scaleX(0.18);
-  transform-origin: left;
-  transition: transform 500ms var(--lp-ease);
-}
-.lp-type-card:hover .lp-type-bar,
-.is-shown .lp-type-card .lp-type-bar {
-  transform: scaleX(1);
-}
-
-/* -------------------------------------------------------------------------- */
 /* Header                                                                     */
 /* -------------------------------------------------------------------------- */
 
 .lp-header {
   transition: background-color 300ms ease-out, border-color 300ms ease-out, padding 300ms var(--lp-ease, ease-out);
-}
-
-/* -------------------------------------------------------------------------- */
-/* Idea types (IdeaTypes.tsx)                                                 */
-/* -------------------------------------------------------------------------- */
-
-.lp-bleed-right {
-  margin-right: -1.5rem;
-}
-@media (min-width: 768px) {
-  .lp-bleed-right {
-    margin-right: calc(-1 * max(2rem, (100vw - 72rem) / 2 + 2rem));
-  }
-}
-
-/* Idea type stack: each card pins a step lower than the last and turns about
-   its top-right corner, so the pile fans out to the left. */
-.lp-kind {
-  transform-origin: 100% 0;
-  transform: rotate(var(--tilt, 0deg));
-}
-@media (min-width: 1024px) and (min-height: 640px) {
-  /* Doubled class so the gap wins over the Tailwind gap utilities. */
-  .lp-stack.lp-stack {
-    --stack-top: max(84px, 50vh - 300px);
-    row-gap: 14vh;
-    padding-bottom: 30vh;
-  }
-  .lp-stack-card {
-    position: sticky;
-    top: calc(var(--stack-top) + var(--i) * 28px);
-  }
-  .lp-stack-card + .lp-stack-card .lp-kind {
-    box-shadow:
-      0 -1px 0 rgb(var(--shadow) / 0.03),
-      0 -18px 40px -22px rgb(var(--shadow) / 0.22);
-  }
-}
-.lp-kind-stage {
-  -webkit-mask-image: linear-gradient(to bottom, #000 86%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 86%, transparent 100%);
-}
-.lp-kind .lp-pop {
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 600ms ease-out,
-    transform 700ms var(--lp-ease);
-  transition-delay: calc(var(--i, 0) * 110ms + 150ms);
-}
-.lp-kind[data-in='true'] .lp-pop {
-  opacity: 1;
-  transform: none;
-}
-.lp-kind-line {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  transition: stroke-dashoffset 900ms var(--lp-ease);
-  transition-delay: calc(var(--i, 0) * 120ms + 100ms);
-}
-.lp-kind[data-in='true'] .lp-kind-line {
-  stroke-dashoffset: 0;
-}
-.lp-kind-path {
-  transform: translateY(-50%) scaleX(0);
-  transition: transform 1600ms var(--lp-ease) 250ms;
-}
-.lp-kind[data-in='true'] .lp-kind-path {
-  transform: translateY(-50%) scaleX(1);
-}
-.lp-march {
-  animation: lp-march 1.4s linear infinite;
-}
-@keyframes lp-march {
-  to { stroke-dashoffset: -16; }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -526,7 +390,6 @@ a:hover > .lp-logo .lp-logo-mouth,
     animation: none;
     stroke-dashoffset: 0;
   }
-  .lp-march,
   .lp-foot-pulse,
   .lp-logo .lp-logo-look,
   .lp-logo .lp-logo-blink,
@@ -539,33 +402,8 @@ a:hover > .lp-logo .lp-logo-mouth,
     transform: none;
     transition: none;
   }
-  .lp-kind .lp-pop {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
-  .lp-kind .lp-kind-line {
-    stroke-dashoffset: 0;
-    transition: none;
-  }
-  .lp-kind .lp-kind-path {
-    transform: translateY(-50%);
-    transition: none;
-  }
   .lp-step,
-  .lp-sketch-line,
-  .lp-type-card,
-  .lp-type-card .lp-type-bar,
   .lp-header {
     transition: none;
-  }
-  .lp-sketch-line {
-    stroke-dashoffset: 0;
-  }
-  .lp-type-card:hover {
-    transform: none;
-  }
-  .lp-type-card .lp-type-bar {
-    transform: none;
   }
 }

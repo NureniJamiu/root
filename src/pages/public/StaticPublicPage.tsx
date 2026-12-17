@@ -18,7 +18,7 @@ export function StaticPublicPage({ kicker, title, lede, children }: StaticPublic
       <PublicHeader />
 
       <main className="flex-1">
-        <header className="max-w-4xl mx-auto px-6 pt-16 md:pt-24 pb-12 md:pb-16">
+        <header className="mx-auto w-full max-w-[1400px] px-5 pt-14 md:px-10 md:pt-24 pb-12 md:pb-16">
           <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted mb-6">{kicker}</p>
           <h1 className="font-serif font-light text-[40px] md:text-[64px] leading-[1.04] tracking-[-0.03em] text-ink m-0">
             {title}
@@ -42,7 +42,7 @@ export function PublicSection({
   readonly children: ReactNode;
 }): JSX.Element {
   return (
-    <section className="max-w-4xl mx-auto px-6 py-12 md:py-16 border-t border-rule">
+    <section className="mx-auto w-full max-w-[1400px] px-5 py-12 md:px-10 md:py-16 border-t border-rule">
       <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted m-0 mb-8">{label}</h2>
       {children}
     </section>

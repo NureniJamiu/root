@@ -121,7 +121,7 @@ export function ProductFilm(): JSX.Element {
                     className="font-serif italic text-ink text-[30px] font-light"
                     style={{ transform: `translateY(${(1 - frame.title) * 10}px)` }}
                   >
-                    A canvas for branching thought.
+                    Map the question. Keep the source.
                   </p>
                 </div>
               )}
@@ -149,7 +149,7 @@ export function ProductFilm(): JSX.Element {
                 >
                   <RootLogo style={{ height: 80, width: 'auto' }} />
                   <p className="font-serif text-[34px] font-light text-ink" style={{ letterSpacing: '-0.02em' }}>
-                    From first question to finished draft.
+                    Every claim, traced to its source.
                   </p>
                   <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">Free to start</span>
                 </div>

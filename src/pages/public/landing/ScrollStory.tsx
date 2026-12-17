@@ -47,14 +47,14 @@ const STEPS: readonly Step[] = [
     body: 'Press + on any card to add a connected one. The lines draw themselves, so you can always see how one idea led to the next.',
   },
   {
-    kicker: 'Label it',
+    kicker: 'Type it',
     title: 'Say what each card is.',
-    body: 'Mark each card as a topic, a finding, a question or a conclusion. Each has its own colour, so open questions stand out at a glance.',
+    body: 'Mark cards as topics, findings, questions or conclusions — or use the research types: objective, hypothesis, source, method and more. Types carry rules, not just colour.',
   },
   {
-    kicker: 'Add sources',
-    title: 'Keep your sources in the card.',
-    body: 'Open any card to write notes, add images, link sources and attach files. What you collect stays next to the point it supports.',
+    kicker: 'Add evidence',
+    title: 'Keep the evidence in the card.',
+    body: 'Open a card to add notes, images and source links. Link it to a paper in your Evidence Library so the point and its passage stay together.',
   },
   {
     kicker: 'Focus',
@@ -110,13 +110,13 @@ interface StoryNode {
 }
 
 const CAST: readonly StoryNode[] = [
-  { id: 'r', type: 'topic', title: 'Launch video', label: 'T-01', x: 24, y: 236, at: 0.03, tintAt: 0.4 },
-  { id: 'a', type: 'finding', title: 'Viewers drop at 0:08', label: 'F-01', x: 258, y: 70, at: 0.2, parent: 'r', tintAt: 0.43 },
-  { id: 'b', type: 'question', title: 'What is the hook?', label: 'Q-01', x: 258, y: 236, at: 0.245, parent: 'r', tintAt: 0.46 },
-  { id: 'c', type: 'topic', title: 'Script beats', label: 'T-02', x: 258, y: 392, at: 0.29, parent: 'r', tintAt: 0.49 },
-  { id: 'a1', type: 'finding', title: 'Retention graph', label: 'F-02', x: 478, y: 14, at: 0.33, parent: 'a', tintAt: 0.44 },
-  { id: 'a2', type: 'finding', title: 'Comment themes', label: 'F-03', x: 478, y: 118, at: 0.35, parent: 'a', tintAt: 0.45 },
-  { id: 'k', type: 'conclusion', title: 'Lead with the demo', label: 'C-01', x: 478, y: 300, at: 0.5, parent: 'b', tintAt: 0.5 },
+  { id: 'r', type: 'topic', title: 'Sleep and memory', label: 'T-01', x: 24, y: 236, at: 0.03, tintAt: 0.4 },
+  { id: 'a', type: 'finding', title: 'More recall after sleep', label: 'F-01', x: 258, y: 70, at: 0.2, parent: 'r', tintAt: 0.43 },
+  { id: 'b', type: 'question', title: 'Does timing matter?', label: 'Q-01', x: 258, y: 236, at: 0.245, parent: 'r', tintAt: 0.46 },
+  { id: 'c', type: 'topic', title: 'Revision schedule', label: 'T-02', x: 258, y: 392, at: 0.29, parent: 'r', tintAt: 0.49 },
+  { id: 'a1', type: 'finding', title: 'Sleep spindles', label: 'F-02', x: 478, y: 14, at: 0.33, parent: 'a', tintAt: 0.44 },
+  { id: 'a2', type: 'finding', title: 'Caffeine hurts recall', label: 'F-03', x: 478, y: 118, at: 0.35, parent: 'a', tintAt: 0.45 },
+  { id: 'k', type: 'conclusion', title: 'Revise before sleep', label: 'C-01', x: 478, y: 300, at: 0.5, parent: 'b', tintAt: 0.5 },
 ];
 
 const BY_ID = new Map(CAST.map((n) => [n.id, n]));
@@ -128,20 +128,20 @@ const TREE = { x: 346, y: 245, w: 680, h: 480 } as const;
 
 const STORY_CONTENT: PanelContent = {
   code: 'F-01',
-  title: 'Viewers drop at 0:08',
-  note: 'Retention falls hard in the first eight seconds. The cold open is too slow: the product only shows up at 0:21.',
+  title: 'More recall after sleep',
+  note: 'Participants remembered more after a night of sleep than after the same hours awake. The benefit was strongest for material reviewed before bed.',
   images: [
-    { kind: 'chart', caption: 'Retention graph' },
-    { kind: 'frame', caption: 'Cold open, 0:04' },
-    { kind: 'board', caption: 'Storyboard v2' },
+    { kind: 'chart', caption: 'Recall by group' },
+    { kind: 'board', caption: 'Study protocol' },
+    { kind: 'frame', caption: 'Encoding session' },
   ],
   sources: [
-    { title: 'Audience retention, last five uploads', site: 'studio.youtube.com', mark: '▶', color: 'rgb(var(--question))' },
-    { title: 'Team notes: competitor launch videos', site: 'notion.so', mark: 'N', color: 'rgb(var(--ink))' },
+    { title: 'Sleep-dependent memory consolidation', site: 'pubmed.ncbi.nlm.nih.gov', mark: 'P', color: 'rgb(var(--question))' },
+    { title: 'Lab notes: night-one protocol', site: 'notion.so', mark: 'N', color: 'rgb(var(--ink))' },
   ],
-  url: 'studio.youtube.com/analytics/retention',
-  doc: { name: 'launch-script-v2.pdf', meta: '6 pages · 210 KB · 3 comments' },
-  tags: ['hook', 'retention', 'v2'],
+  url: 'pubmed.ncbi.nlm.nih.gov',
+  doc: { name: 'sleep-recall-protocol.pdf', meta: '8 pages · 420 KB · 3 comments' },
+  tags: ['sleep', 'memory', 'recall'],
 };
 
 /* -------------------------------------------------------------------------- */
@@ -286,23 +286,23 @@ function sceneFrame(p: number, layout: StoryLayout, release: number): SceneFrame
 /* -------------------------------------------------------------------------- */
 
 const STORY_DOC: DocContent = {
-  canvas: 'Launch video',
-  title: 'Launch video: what to fix',
-  heading: 'Why viewers leave',
-  before: 'Most of the audience is gone early: ',
-  query: 'View',
-  cite: { type: 'finding', title: 'Viewers drop at 0:08' },
-  others: [{ type: 'finding', title: 'Comment themes' }],
-  after: 'the demo only starts at 0:21.',
-  card: { type: 'conclusion', title: 'Lead with the demo', note: 'Show the product in the first five seconds, then explain it.' },
-  next: 'Shorten the cold open.',
+  canvas: 'Sleep and memory',
+  title: 'Does sleep improve recall?',
+  heading: 'What the evidence shows',
+  before: 'The lab data points one way: ',
+  query: 'More',
+  cite: { type: 'finding', title: 'More recall after sleep' },
+  others: [{ type: 'finding', title: 'Caffeine hurts recall' }],
+  after: ' than after the same hours awake.',
+  card: { type: 'conclusion', title: 'Revise before sleep', note: 'Review the hardest material before bed, then test yourself the next morning.' },
+  next: 'Test recall after one week.',
 };
 
 /** The idea made from the selected sentence. */
 const MADE: StoryNode = {
   id: 'n',
   type: 'finding',
-  title: 'Shorten the cold open.',
+  title: 'Test recall after one week.',
   label: 'F-04',
   x: 720,
   y: 300,
@@ -603,7 +603,7 @@ function StoryPinned(): JSX.Element {
             className="absolute bottom-5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted"
             style={{ left: cardLeftPx }}
           >
-            Canvas · Launch video · <span className="tabular-nums">{Math.round(p * 100)}%</span>
+            Canvas · Sleep and memory · <span className="tabular-nums">{Math.round(p * 100)}%</span>
           </div>
         </div>
 

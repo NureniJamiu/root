@@ -124,7 +124,7 @@ const foldFrame = (width: number): SceneFrame => {
       {
         id: 'g2',
         type: 'finding',
-        title: 'Comment themes',
+        title: 'Sleep spindles',
         label: 'F-03',
         x: left + 16,
         y: 50,
@@ -134,7 +134,7 @@ const foldFrame = (width: number): SceneFrame => {
       {
         id: 'g1',
         type: 'finding',
-        title: 'Retention graph',
+        title: 'Caffeine hurts recall',
         label: 'F-02',
         x: left + 8,
         y: 42,
@@ -144,7 +144,7 @@ const foldFrame = (width: number): SceneFrame => {
       {
         id: 'k',
         type: 'finding',
-        title: 'Viewers drop at 0:08',
+        title: 'More recall after sleep',
         label: 'F-01',
         x: left,
         y: 34,
@@ -155,7 +155,7 @@ const foldFrame = (width: number): SceneFrame => {
       {
         id: 'c',
         type: 'conclusion',
-        title: 'Lead with the demo',
+        title: 'Revise before sleep',
         label: 'C-01',
         x: left + 246,
         y: 34,

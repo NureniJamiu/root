@@ -4,14 +4,12 @@ import type { CSSProperties } from 'react';
 import { RootLogo } from '../../layout/Logo';
 import { useRouter } from '../../routing';
 
+import { Claims } from './landing/Claims';
 import { EvidenceScene, FoldScene, WriteScene } from './landing/DetailScenes';
 import { ProductFilm } from './landing/ProductFilm';
-import { IdeaTypes } from './landing/IdeaTypes';
 import { SiteFooter } from './landing/SiteFooter';
 import { Reveal } from './landing/Reveal';
 import { ScrollStory } from './landing/ScrollStory';
-import { ScrubText } from './landing/ScrubText';
-import { UseCaseRail } from './landing/UseCaseRail';
 import { useStartRoute } from './landing/useStartRoute';
 import { easeOutCubic, usePrefersReducedMotion, useScrollProgressCallback } from './landing/motion';
 import { TYPE_COLOR } from './landing/SceneCanvas';
@@ -24,14 +22,12 @@ const delay = (ms: number): CSSProperties => ({ '--lp-delay': `${ms}ms` }) as CS
 export function LandingPage(): JSX.Element {
   return (
     <div className="lp-page min-h-screen bg-paper flex flex-col text-ink selection:bg-topic-soft">
-      <PublicHeader wide />
+      <PublicHeader />
 
       <main className="flex-1">
         <Hero />
-        <Statement />
+        <Claims />
         <ScrollStory />
-        <IdeaTypes />
-        <UseCaseRail />
         <Details />
         <FinalCta />
       </main>
@@ -69,12 +65,11 @@ const WASH_LINES: readonly string[] = [
 ];
 
 const MADE_FOR: readonly { type: IdeaType; label: string }[] = [
-  { type: 'topic', label: 'Students' },
-  { type: 'finding', label: 'Researchers' },
-  { type: 'question', label: 'Writers' },
-  { type: 'conclusion', label: 'Journalists' },
-  { type: 'topic', label: 'Analysts' },
-  { type: 'finding', label: 'Teachers' },
+  { type: 'topic', label: 'Dissertations' },
+  { type: 'finding', label: 'Literature reviews' },
+  { type: 'question', label: 'Theses' },
+  { type: 'conclusion', label: 'Final-year projects' },
+  { type: 'topic', label: 'Research papers' },
 ];
 
 function Hero(): JSX.Element {
@@ -112,16 +107,16 @@ function Hero(): JSX.Element {
             style={{ fontSize: 'clamp(42px, 6.4vw, 100px)', textWrap: 'balance' } as CSSProperties}
           >
             <span className="lp-line" style={delay(100)}>
-              <span>Turn messy research into a clear first draft.</span>
+              <span>Every claim traces back to its source.</span>
             </span>
           </h1>
           <p
             className="lp-fade-up font-serif text-[18px] md:text-[21px] leading-[1.55] text-ink-2 max-w-xl lg:pb-3"
             style={delay(380)}
           >
-            Put your question on the first card, branch out
-            with what you find, and keep sources, notes and images inside each card. When it makes sense, write it up
-            in a document beside the map that cites your cards.
+            Root is a research workspace for literature reviews, dissertations and theses. Map your question and
+            findings on a canvas, keep every source anchored to the passage it came from, and write it up beside the
+            map with citations that link to real objects.
           </p>
         </div>
 
@@ -245,26 +240,6 @@ function Hero(): JSX.Element {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Statement                                                                  */
-/* -------------------------------------------------------------------------- */
-
-function Statement(): JSX.Element {
-  return (
-    <section className="border-y border-rule bg-panel">
-      <div className="max-w-5xl mx-auto px-6 py-28 md:py-40">
-        <Reveal as="p" variant="fade" className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted mb-8">
-          Why Root
-        </Reveal>
-        <ScrubText
-          className="font-serif font-light text-[32px] md:text-[54px] leading-[1.12] tracking-[-0.02em] text-ink"
-          text="Research never goes in a straight line.  Root keeps every idea on one page, *connected* to where it came from, so you can *see* what you know and what is still missing."
-        />
-      </div>
-    </section>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Details                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -272,26 +247,26 @@ const DETAILS: readonly { kicker: string; title: string; body: string; scene: ()
   {
     kicker: 'Write beside it',
     title: 'Citations that link back.',
-    body: 'Click a citation in your draft to jump to its card on the map, and every card shows which documents cite it. You can also turn a whole branch into an outline with one click.',
+    body: 'Cite a card with @ or drag it in. Click a citation in your draft to jump back to its card, and every card shows which documents cite it. You can also outline a draft from a whole branch.',
     scene: WriteScene,
   },
   {
     kicker: 'Collapse & reveal',
-    title: 'See only what matters.',
-    body: 'Fold a finished branch down to a single card. When you present, show its cards one at a time so people follow along.',
+    title: 'See the shape of the work.',
+    body: 'Fold a finished branch down to a single card. When you present, walk through the remaining cards one at a time so people follow the reasoning.',
     scene: FoldScene,
   },
   {
-    kicker: 'Images & notes',
-    title: 'Keep the evidence close.',
-    body: 'Add images and formatted notes to any card, so the proof sits next to the point it supports. Everything saves to your account as you go, and only you can see it.',
+    kicker: 'Evidence & notes',
+    title: 'Keep the proof with the point.',
+    body: 'Notes, images and source links live inside the card they support. Everything saves to your account as you go — and every card keeps its origin.',
     scene: EvidenceScene,
   },
 ];
 
 function Details(): JSX.Element {
   return (
-    <section className="max-w-6xl mx-auto px-6 md:px-8 py-24 md:py-32">
+    <section id="details" className="max-w-6xl mx-auto px-6 md:px-8 py-24 md:py-32 scroll-mt-16">
       <div className="grid md:grid-cols-3 border-t border-ink">
         {DETAILS.map((d, i) => (
           <Reveal
@@ -333,7 +308,8 @@ function FinalCta(): JSX.Element {
           Bring the question <span className="italic text-[#b1c5ff]">you are stuck on.</span>
         </Reveal>
         <Reveal as="p" delay={220} className="font-serif text-[18px] md:text-[20px] leading-[1.6] text-rule-strong max-w-xl mb-12">
-          Lay it out, see what is missing and write it up, all in one place. Free to start, no card needed.
+          Map your evidence, check it deterministically, and write it up with citations that point to real sources.
+          Free to start, no card needed.
         </Reveal>
         <Reveal delay={320}>
           <button

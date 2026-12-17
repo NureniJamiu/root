@@ -38,10 +38,9 @@ const BLOCKS: readonly Block[] = [
         { label: 'Open a canvas', to: '/dashboard' },
       ],
       [
-        { label: 'Topics', section: 'idea-types' },
-        { label: 'Findings', section: 'idea-types' },
-        { label: 'Questions', section: 'idea-types' },
-        { label: 'Conclusions', section: 'idea-types' },
+        { label: 'Why Root', section: 'why-root' },
+        { label: 'How it works', section: 'how-it-works' },
+        { label: 'Evidence & writing', section: 'details' },
       ],
     ],
   },
@@ -103,8 +102,8 @@ export function SiteFooter(): JSX.Element {
         <BlockCell index={2} label="Root" mark="question">
           <div className="flex flex-col gap-10 h-full justify-end">
             <p className="font-serif text-[17px] md:text-[18px] leading-[1.45] text-muted max-w-[300px]">
-              <span className="text-ink">A canvas for research and writing.</span> Map what you find, then write it up in
-              one place.
+              <span className="text-ink">A research workspace where every claim keeps its source.</span> Map your
+              question, verify the evidence, and write it up.
             </p>
             <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.1em]">
               <span className="inline-flex items-center gap-1.5 h-7 px-2.5 border border-rule rounded-[2px] bg-panel text-finding">
@@ -136,7 +135,7 @@ export function SiteFooter(): JSX.Element {
       {/* Legal line */}
       <div className="border-t border-rule px-5 md:px-7 py-5 grid grid-cols-2 md:grid-cols-4 gap-y-3 gap-x-6 font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
         <span className="text-ink">©{new Date().getFullYear()} Root</span>
-        <span>Research, mapped and written up</span>
+        <span>Research, mapped and sourced</span>
         <span className="md:text-center">Set in EB Garamond &amp; JetBrains Mono</span>
         <a
           href="/privacy"
