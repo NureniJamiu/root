@@ -539,7 +539,71 @@ describe('LibraryView & LibraryEntryDetail component tests', () => {
   });
 
   /* ------------------------------------------------------------------------ */
-  /* 5. Failed writes re-show stored values with error messages               */
+  /* 5. Detail modal                                                          */
+  /* ------------------------------------------------------------------------ */
+
+  describe('detail modal', () => {
+    it('opens entry details in a centered modal dialog and closes on Escape or backdrop click', async () => {
+      const entry = makeEntry({ id: 'e-modal', metadata: { title: 'Modal Paper', year: 2024 } });
+      const detail = makeDetail(entry);
+
+      vi.spyOn(libraryApi, 'listEntries').mockResolvedValue([entry]);
+      vi.spyOn(libraryApi, 'listJobs').mockResolvedValue([]);
+      vi.spyOn(libraryApi, 'listProjectInclusions').mockResolvedValue([]);
+      vi.spyOn(libraryApi, 'getEntry').mockResolvedValue(detail);
+
+      await act(async () => {
+        render(<LibraryView />);
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('library-entry-select-e-modal'));
+      });
+
+      const dialog = screen.getByRole('dialog', { name: 'Entry details' });
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(screen.getByTestId('library-detail-slot')).toBe(dialog);
+      expect(screen.getByTestId('library-entry-detail-e-modal')).toBeInTheDocument();
+      // The library list stays mounted beneath the modal.
+      expect(screen.getByTestId('library-entry-e-modal')).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.keyDown(document, { key: 'Escape' });
+      });
+      expect(screen.queryByRole('dialog', { name: 'Entry details' })).not.toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('library-entry-select-e-modal'));
+      });
+      expect(screen.getByTestId('library-detail-slot')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('library-detail-backdrop'));
+      expect(screen.queryByTestId('library-detail-slot')).not.toBeInTheDocument();
+    });
+
+    it('shows an abstract in the detail modal when source metadata includes one', async () => {
+      const entry = makeEntry({
+        id: 'e-abstract',
+        metadata: {
+          title: 'Abstract Paper',
+          authors: ['Ada Lovelace'],
+          year: 2024,
+          abstract: 'A clear summary of the study and its main finding.',
+        },
+      });
+      vi.spyOn(libraryApi, 'getEntry').mockResolvedValue(makeDetail(entry));
+
+      await act(async () => {
+        render(<LibraryEntryDetail entry={entry} onClose={vi.fn()} />);
+      });
+
+      expect(screen.getByTestId('detail-abstract')).toHaveTextContent(
+        'A clear summary of the study and its main finding.',
+      );
+    });
+  });
+
+  /* ------------------------------------------------------------------------ */
+  /* 6. Failed writes re-show stored values with error messages               */
   /*    (Requirements 12.13, 16.8)                                            */
   /* ------------------------------------------------------------------------ */
 

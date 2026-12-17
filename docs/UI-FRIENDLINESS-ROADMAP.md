@@ -42,12 +42,12 @@
   - `"Actual error"` / `"Potential weakness"` / `"Needs human judgment"` → `"Missing or broken"` / `"Worth strengthening"` / `"For you to decide"`.
 - [x] **Guide Popover (`AppHeader.tsx`):** Replace the two dense paragraphs of connector mechanics with a scannable, bulleted quick-start card.
 
-### Step 4: Evidence Library Cleanup & Detail Modal
-- [ ] **Declutter Badges (`src/library/LibraryView.tsx`, `LibraryEntryDetail.tsx`):**
+### Step 4: Evidence Library Cleanup & Detail Modal (Done)
+- [x] **Declutter Badges (`src/library/LibraryView.tsx`, `LibraryEntryDetail.tsx`):**
   - Audit and remove redundant `9.5px` uppercase mono badges (`contentState`, `jobStatus`, `inclusionStatus`, `origin`, `sourceQuality`, `sourceRelevance`, `reviewStatus`, `confidence`).
   - Keep at most 1–2 essential status indicators per row as clean, plain-text labels or subtle colored dots, and move transient processing/error states to **Toasts** (Step 2).
-- [ ] **Reduce Card Nesting:** Present library entries as clean list rows divided by hairline rules rather than heavy stacked cards.
-- [ ] **Modal for Paper / Evidence Details:** Replace the right-hand detail sidebar in `LibraryView.tsx` with a centered **modal popup** when an evidence item/paper is clicked, giving abstracts, extracted items, and anchors comfortable reading width without squishing the library list.
+- [x] **Reduce Card Nesting:** Present library entries as clean list rows divided by hairline rules rather than heavy stacked cards.
+- [x] **Modal for Paper / Evidence Details:** Replace the right-hand detail sidebar in `LibraryView.tsx` with a centered **modal popup** when an evidence item/paper is clicked, giving abstracts, extracted items, and anchors comfortable reading width without squishing the library list.
 
 ### Step 5: Sidebar Redesign for Extensions
 - [ ] **Compact Project Switcher (`StructuralIndexRail.tsx`):** Replace the always-expanded project list with a clean project switcher at the top + `+ New Project`.

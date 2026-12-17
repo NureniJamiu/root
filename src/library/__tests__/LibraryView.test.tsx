@@ -16,11 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastSurface, clearToasts } from '../../app/Toasts';
 import * as libraryApi from '../api';
 import type { IngestionJob, LibraryEntrySummary, ProjectInclusion } from '../api';
-import {
-  LIBRARY_POLL_INTERVAL_MS,
-  LibraryView,
-  formatLocalDateTimeToMinute,
-} from '../LibraryView';
+import { LIBRARY_POLL_INTERVAL_MS, LibraryView } from '../LibraryView';
 import { libraryActions } from '../useLibraryStore';
 
 function makeEntry(
@@ -182,7 +178,7 @@ describe('LibraryView', () => {
     expect(aiReason.querySelector('b')).toBeNull();
   });
 
-  it('shows job status, stage, local-time creation minute, and failed stage/reason with Retry', async () => {
+  it('routes failed ingestion details through error toast and keeps a compact Retry action on the row', async () => {
     const failedEntry = makeEntry({
       id: 'e-fail',
       contentState: 'failed',
@@ -217,14 +213,12 @@ describe('LibraryView', () => {
       renderWithToasts(<LibraryView />);
     });
 
-    expect(screen.getByTestId('library-entry-job-status-e-fail')).toHaveTextContent('Job: Failed');
-    expect(screen.getByTestId('library-entry-job-created-e-fail')).toHaveTextContent(
-      formatLocalDateTimeToMinute(createdAt),
-    );
-    expect(screen.getByTestId('library-entry-failed-stage-e-fail')).toHaveTextContent(
-      'Failed in Processing:',
-    );
-    expect(screen.getByTestId('library-entry-failure-reason-e-fail')).toHaveTextContent(
+    // The row keeps one status indicator (Failed) plus a compact Retry action;
+    // transient stage/created/failure details surface as an error toast.
+    expect(screen.getByTestId('library-entry-content-state-e-fail')).toHaveTextContent('Failed');
+    expect(screen.queryByTestId('library-entry-job-e-fail')).not.toBeInTheDocument();
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+    expect(screen.getByTestId('toast')).toHaveTextContent(
       'The PDF is password-protected and could not be read.',
     );
 
@@ -233,8 +227,8 @@ describe('LibraryView', () => {
     });
 
     expect(retrySpy).toHaveBeenCalledWith('job-fail');
-    expect(screen.getByTestId('library-entry-job-status-e-fail')).toHaveTextContent('Job: Queued');
     expect(screen.getByTestId('library-entry-content-state-e-fail')).toHaveTextContent('Processing');
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'processing');
   });
 
   it('polls every ~3s only while a job is queued/running, updates rows in place preserving focus, and stops when finished', async () => {
@@ -283,9 +277,7 @@ describe('LibraryView', () => {
     expect(screen.getByTestId('library-entry-content-state-e-poll')).toHaveTextContent(
       'Reference only, no text',
     );
-    expect(screen.getByTestId('library-entry-job-stage-e-poll')).toHaveTextContent(
-      'Stage: Processing',
-    );
+    expect(screen.queryByTestId('library-entry-job-e-poll')).not.toBeInTheDocument();
     expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'processing');
     expect(screen.getByTestId('toast')).toHaveTextContent(/Ingesting.*e-poll/i);
     expect(screen.getByTestId('toast-spinner')).toBeInTheDocument();

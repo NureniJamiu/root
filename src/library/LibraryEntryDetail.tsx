@@ -73,6 +73,7 @@ import { LibraryRequestError } from './api';
 import type {
   AcceptAllResult,
   EntryInclusionView,
+  InclusionStatus,
   LibraryEntry,
   LibraryEntryDetail as LibraryEntryDetailData,
   LibraryEntrySummary,
@@ -296,6 +297,18 @@ function readVerificationNote(meta: PublicationMetadata): string | null {
     : null;
 }
 
+function readAbstract(
+  meta: PublicationMetadata,
+  registryRecord: PublicationMetadata | null,
+): string | null {
+  for (const source of [meta, registryRecord]) {
+    if (!source) continue;
+    const raw = source.abstract;
+    if (typeof raw === 'string' && raw.trim()) return raw.trim();
+  }
+  return null;
+}
+
 function rawFieldPatchValue(
   source: PublicationMetadata | null,
   field: ComparedField,
@@ -352,27 +365,66 @@ function reviewStatusLabel(status: ReviewStatus): string {
   }
 }
 
-function reviewStatusBadgeClass(status: ReviewStatus): string {
+function reviewStatusDotClass(status: ReviewStatus): string {
   switch (status) {
     case 'candidate':
-      return 'border-evidence/50 text-evidence bg-evidence/10';
+      return 'bg-evidence';
     case 'accepted':
-      return 'border-topic/40 text-topic bg-topic-soft/40';
+      return 'bg-topic';
     case 'verified':
-      return 'border-finding/40 text-finding bg-finding/5';
+      return 'bg-finding';
     case 'rejected':
-      return 'border-rule-strong text-muted bg-sunken';
+      return 'bg-muted/70';
   }
 }
 
-function confidenceBadgeClass(confidence: Confidence): string {
+function confidenceDotClass(confidence: Confidence): string {
   switch (confidence) {
     case 'supported':
-      return 'border-finding/40 text-finding bg-finding/5';
+      return 'bg-finding';
     case 'partially-supported':
-      return 'border-evidence/50 text-evidence bg-evidence/10';
+      return 'bg-evidence';
     case 'uncertain':
-      return 'border-danger/40 text-danger bg-danger-soft';
+      return 'bg-danger';
+  }
+}
+
+function detailContentStateDotClass(state: LibraryEntry['contentState']): string {
+  switch (state) {
+    case 'full-text':
+      return 'bg-finding';
+    case 'processing':
+      return 'bg-topic';
+    case 'metadata-only':
+      return 'bg-muted/70';
+    case 'failed':
+      return 'bg-danger';
+  }
+}
+
+function dimensionStateDotClass(state: DimensionState): string {
+  switch (state) {
+    case 'found':
+      return 'bg-finding';
+    case 'pending':
+      return 'bg-muted/70';
+    case 'absent':
+      return 'bg-evidence';
+    case 'not-extractable':
+      return 'bg-danger';
+    case 'not-applicable':
+      return 'bg-muted/70';
+  }
+}
+
+function inclusionStatusDotClass(status: InclusionStatus): string {
+  switch (status) {
+    case 'accepted':
+      return 'bg-finding';
+    case 'candidate':
+      return 'bg-evidence';
+    case 'rejected':
+      return 'bg-muted/70';
   }
 }
 
@@ -546,6 +598,10 @@ export function LibraryEntryDetail({
   }, [detail, inclusionsByProject, entry.id, projectTitleById]);
 
   const pageNotes = useMemo(() => parsePageNotes(currentEntry.pageNotes), [currentEntry.pageNotes]);
+  const abstractText = useMemo(
+    () => readAbstract(currentEntry.metadata, currentEntry.registryRecord),
+    [currentEntry.metadata, currentEntry.registryRecord],
+  );
   const verificationDiffs = useMemo(
     () => readVerificationDiffs(currentEntry.metadata, currentEntry.registryRecord),
     [currentEntry.metadata, currentEntry.registryRecord],
@@ -1100,28 +1156,27 @@ export function LibraryEntryDetail({
       data-testid={`library-entry-detail-${entry.id}`}
     >
       {/* Header */}
-      <div className="px-4 py-3 border-b border-rule bg-paper flex items-start justify-between gap-2 shrink-0">
+      <div className="px-5 py-3.5 border-b border-rule bg-paper flex items-start justify-between gap-2 shrink-0">
         <div className="min-w-0 flex-1">
           <h2
-            className="m-0 font-sans text-[17px] leading-[22px] font-medium text-ink-strong break-words"
+            className="m-0 font-sans text-[18px] leading-[24px] font-medium text-ink-strong break-words"
             data-testid="detail-title"
           >
             {title}
           </h2>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] border border-rule-2 font-sans text-[11px] uppercase tracking-[0.06em] text-ink-3 bg-panel">
-              Origin: {originLabel(currentEntry.origin)}
-            </span>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-sans text-[12px] text-ink-3">
+            <span>Origin: {originLabel(currentEntry.origin)}</span>
             <span
-              className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] border border-rule-strong font-sans text-[11px] uppercase tracking-[0.06em] text-ink-2 bg-sunken"
+              className="inline-flex items-center gap-1.5"
               data-testid="detail-content-state"
             >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${detailContentStateDotClass(currentEntry.contentState)}`}
+                aria-hidden="true"
+              />
               {contentStateLabel(currentEntry.contentState)}
             </span>
-            <span
-              className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] border border-rule-2 font-sans text-[11px] uppercase tracking-[0.06em] text-ink-2 bg-panel"
-              data-testid="detail-verification-status"
-            >
+            <span data-testid="detail-verification-status">
               {verificationStatusLabel(currentEntry.verificationStatus)}
             </span>
           </div>
@@ -1138,7 +1193,7 @@ export function LibraryEntryDetail({
       </div>
 
       {/* Scrollable detail body */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-5">
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 flex flex-col gap-5">
         {loadError && (
           <div
             className="px-3 py-2 rounded-[6px] border border-danger/40 bg-danger-soft text-danger font-sans text-[13px]"
@@ -1151,7 +1206,7 @@ export function LibraryEntryDetail({
 
         {loadingDetail && !detail && (
           <div
-            className="font-sans text-[11.5px] uppercase tracking-[0.06em] text-muted"
+            className="font-sans text-[12px] text-muted"
             data-testid="detail-loading"
           >
             Loading details…
@@ -1166,7 +1221,7 @@ export function LibraryEntryDetail({
             data-testid="detail-metadata-only-banner"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-ink-2">
+              <span className="font-sans text-[12px] text-ink-2">
                 Reference only, no text
               </span>
               <div>
@@ -1235,6 +1290,22 @@ export function LibraryEntryDetail({
                 {pageNotes.rawText}
               </p>
             )}
+          </section>
+        )}
+
+        {/* Abstract, when the source metadata includes one */}
+        {abstractText && (
+          <section
+            className="flex flex-col gap-1.5 pb-4 border-b border-rule"
+            aria-label="Abstract"
+            data-testid="detail-abstract"
+          >
+            <h3 className="m-0 font-sans text-[11.5px] uppercase tracking-[0.08em] text-muted">
+              Abstract
+            </h3>
+            <p className="m-0 font-sans text-[14px] leading-[22px] text-ink-read">
+              {abstractText}
+            </p>
           </section>
         )}
 
@@ -1655,7 +1726,7 @@ export function LibraryEntryDetail({
             </div>
           )}
 
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
             {dimensions.map((dim) => {
               const candidateCount = dim.items.filter((i) => i.reviewStatus === 'candidate').length;
               const dimErr = dimensionErrors[dim.dimensionId] ?? null;
@@ -1664,7 +1735,7 @@ export function LibraryEntryDetail({
               return (
                 <div
                   key={dim.dimensionId}
-                  className="p-3 rounded-[6px] border border-rule bg-paper flex flex-col gap-2"
+                  className="py-3 border-t border-rule first:border-t-0 first:pt-0 flex flex-col gap-2"
                   data-testid={`detail-dimension-${dim.dimensionId}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1673,9 +1744,13 @@ export function LibraryEntryDetail({
                         {dimensionLabel(dim.dimensionId)}
                       </span>
                       <span
-                        className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] border border-rule-2 font-sans text-[11px] uppercase tracking-[0.06em] text-ink-2 bg-panel"
+                        className="inline-flex items-center gap-1.5 font-sans text-[12px] text-ink-3"
                         data-testid={`dimension-state-badge-${dim.dimensionId}`}
                       >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${dimensionStateDotClass(dim.state)}`}
+                          aria-hidden="true"
+                        />
                         {dimensionStateLabel(dim.state)}
                       </span>
                     </div>
@@ -1734,7 +1809,7 @@ export function LibraryEntryDetail({
                   )}
 
                   {dim.items.length > 0 && (
-                    <ul className="m-0 p-0 list-none flex flex-col gap-2">
+                    <ul className="m-0 p-0 list-none flex flex-col">
                       {dim.items.map((item) => {
                         const isEditing = editingItemId === item.id;
                         const busy = Boolean(itemBusy[item.id]);
@@ -1743,24 +1818,28 @@ export function LibraryEntryDetail({
                         return (
                           <li
                             key={item.id}
-                            className={`p-2.5 rounded-[6px] border border-rule-2 bg-panel flex flex-col gap-1.5 ${
+                            className={`pt-2.5 mt-2.5 border-t border-rule-2 first:border-t-0 first:pt-0 first:mt-0 flex flex-col gap-1.5 ${
                               item.reviewStatus === 'rejected' ? 'opacity-60' : ''
                             }`}
                             data-testid={`evidence-item-${item.id}`}
                           >
                             {/* Status + kind + variable role */}
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span
-                                className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.06em] ${reviewStatusBadgeClass(item.reviewStatus)}`}
+                                className="inline-flex items-center gap-1.5 font-sans text-[12px] text-ink-3"
                                 data-testid={
                                   item.reviewStatus === 'candidate'
                                     ? `item-ai-proposal-${item.id}`
                                     : `item-status-${item.id}`
                                 }
                               >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${reviewStatusDotClass(item.reviewStatus)}`}
+                                  aria-hidden="true"
+                                />
                                 {reviewStatusLabel(item.reviewStatus)}
                               </span>
-                              <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-muted">
+                              <span className="font-sans text-[12px] text-muted">
                                 {item.itemKind}
                               </span>
                               {item.variableRole && (
@@ -1880,9 +1959,13 @@ export function LibraryEntryDetail({
                               )}
 
                               <span
-                                className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] tracking-[0.04em] shrink-0 ${confidenceBadgeClass(item.confidence)}`}
+                                className="inline-flex items-center gap-1.5 font-sans text-[12px] text-ink-3 shrink-0"
                                 data-testid={`item-confidence-${item.id}`}
                               >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${confidenceDotClass(item.confidence)}`}
+                                  aria-hidden="true"
+                                />
                                 {CONFIDENCE_LABELS[item.confidence]}
                               </span>
                             </div>
@@ -2051,7 +2134,7 @@ export function LibraryEntryDetail({
               </p>
             ) : (
               <ul
-                className="m-0 p-0 list-none flex flex-col gap-2"
+                className="m-0 p-0 list-none flex flex-col"
                 data-testid="detail-inclusions-list"
               >
                 {inclusions.map((inc) => {
@@ -2063,27 +2146,31 @@ export function LibraryEntryDetail({
                   return (
                     <li
                       key={inc.projectId}
-                      className="p-2.5 rounded-[6px] border border-rule bg-paper flex flex-col gap-2"
+                      className="py-2.5 border-t border-rule first:border-t-0 first:pt-0 flex flex-col gap-2"
                       data-testid={`detail-inclusion-${inc.projectId}`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                           <span className="font-sans text-[13.5px] font-medium text-ink-strong">
                             {projectName}
                           </span>
                           <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] border border-rule-2 font-sans text-[11px] uppercase tracking-[0.06em] text-ink-2 bg-panel"
+                            className="inline-flex items-center gap-1.5 font-sans text-[12px] text-ink-3"
                             data-testid={`detail-inclusion-status-${inc.projectId}`}
                           >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${inclusionStatusDotClass(inc.status)}`}
+                              aria-hidden="true"
+                            />
                             {inclusionStatusLabel(inc.status)}
                           </span>
-                          <span className="font-sans text-[11px] uppercase tracking-[0.04em] text-muted">
+                          <span className="font-sans text-[12px] text-muted">
                             Origin: {originLabel(inc.origin)}
                           </span>
                         </div>
 
                         <label className="flex items-center gap-1.5">
-                          <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-muted">
+                          <span className="font-sans text-[12px] text-muted">
                             Relevance:
                           </span>
                           <select

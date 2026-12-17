@@ -1,17 +1,17 @@
 /**
  * `LibraryView` — the Researcher's personal Evidence_Library screen.
  *
- * Displays all Library_Entries owned by the Researcher across projects with:
+ * Displays all Library_Entries owned by the Researcher across projects as flat
+ * rows divided by hairline rules:
  *   - Title, authors, publication year, container (all rendered as plain text)
- *   - Origin badge (`researcher`, `import`, `ai`) (Requirement 15.8)
- *   - Content_State label (`"Reference only, no text"` for `metadata-only`
- *     plus an Attach PDF action and unavailable AI extraction indicator;
- *     `"Processing"`, `"Full text"`, `"Failed"`) (Requirements 6.2, 6.6)
- *   - Active/latest Ingestion_Job status, Pipeline_Stage, creation time to the
- *     minute in local time, and failure stage + plain-language reason + Retry
- *     button for failed jobs (Requirements 4.2, 4.3, 4.4, 4.5, 4.11)
+ *   - One essential status indicator per row: the Content_State label
+ *     (`"Reference only, no text"` for `metadata-only` plus an Attach PDF
+ *     action and unavailable AI extraction indicator; `"Processing"`,
+ *     `"Full text"`, `"Failed"`) (Requirements 6.2, 6.6)
+ *   - Transient ingestion progress and failure details surface through toasts;
+ *     a failed row keeps only a compact Retry action (Requirements 4.2–4.5)
  *   - Source_Quality label on the entry and each Project_Inclusion's project
- *     name, Inclusion_Status, Origin, AI reason (plain text), and separately
+ *     name, plain-text Inclusion_Status, Origin, AI reason, and separately
  *     labelled Source_Relevance (Requirements 15.8, 16.5)
  *
  * Polling (Requirements 4.2–4.5, 4.7, 4.9, 6.6):
@@ -25,18 +25,15 @@
  * Extension slots for downstream tasks:
  *   - `entryPointsSlot`: Task 14.2 Entry_Point controls (upload, DOI, URL,
  *     Library_Search, BibTeX/RIS import/export).
- *   - `renderDetail`: Task 14.3 Entry detail view when an entry is selected.
+ *   - `renderDetail`: Task 14.3 Entry detail view shown in a centered modal when an entry is selected.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import type { PassageAnchor } from '../data/anchor';
-import type {
-  ContentState,
-  IngestionStage,
-  JobStatus,
-} from '../lib/library-store';
+import type { ContentState, IngestionStage, JobStatus } from '../lib/library-store';
 import { showError, showInfo, showLoading, showProcessing, showSuccess } from '../app/Toasts';
 import { Button } from '../ui/Button';
 import * as libraryApi from './api';
@@ -67,7 +64,7 @@ export interface LibraryViewProps {
   readonly projects?: readonly LibraryProjectSummary[];
   /** Currently active project id in the workspace, if any. */
   readonly activeProjectId?: string | null;
-  /** Controlled selected entry id (for Task 14.3 detail pane / external links). */
+  /** Controlled selected entry id (opens the detail modal / for external links). */
   readonly selectedEntryId?: string | null;
   /** Called when the user selects or deselects an entry row. */
   readonly onSelectEntry?: (entryId: string | null) => void;
@@ -75,7 +72,7 @@ export interface LibraryViewProps {
   readonly onClose?: () => void;
   /** Slot for Task 14.2 Entry_Point controls (upload, DOI, URL, search, import/export). */
   readonly entryPointsSlot?: ReactNode;
-  /** Slot for Task 14.3 entry detail view rendered alongside the list when an entry is selected. */
+  /** Slot for the entry detail view rendered in the modal when an entry is selected. */
   readonly renderDetail?: ((entry: LibraryEntrySummary, onClose: () => void) => ReactNode) | null;
   /** Called when the user clicks a passage anchor in the detail view to open SourceReader. */
   readonly onOpenAnchor?: ((anchor: PassageAnchor) => void) | undefined;
@@ -264,43 +261,19 @@ function readMetadata(metadata: Readonly<Record<string, unknown>>): ParsedMetada
 }
 
 /* -------------------------------------------------------------------------- */
-/* Badge style helpers                                                        */
+/* Status dot helpers                                                         */
 /* -------------------------------------------------------------------------- */
 
-function contentStateBadgeClass(state: ContentState): string {
+function contentStateDotClass(state: ContentState): string {
   switch (state) {
     case 'full-text':
-      return 'border-finding/40 text-finding bg-finding/5';
+      return 'bg-finding';
     case 'processing':
-      return 'border-topic/40 text-topic bg-topic-soft/40';
+      return 'bg-topic';
     case 'metadata-only':
-      return 'border-rule-strong text-ink-3 bg-sunken';
+      return 'bg-muted/70';
     case 'failed':
-      return 'border-danger/50 text-danger bg-danger-soft';
-  }
-}
-
-function jobStatusBadgeClass(status: JobStatus): string {
-  switch (status) {
-    case 'queued':
-      return 'border-rule-strong text-ink-2 bg-sunken';
-    case 'running':
-      return 'border-topic/40 text-topic bg-topic-soft/40';
-    case 'succeeded':
-      return 'border-finding/40 text-finding bg-finding/5';
-    case 'failed':
-      return 'border-danger/50 text-danger bg-danger-soft';
-  }
-}
-
-function inclusionStatusBadgeClass(status: InclusionStatus): string {
-  switch (status) {
-    case 'accepted':
-      return 'border-finding/40 text-finding bg-finding/5';
-    case 'candidate':
-      return 'border-evidence/50 text-evidence bg-evidence/10';
-    case 'rejected':
-      return 'border-rule-strong text-muted bg-sunken';
+      return 'bg-danger';
   }
 }
 
@@ -344,10 +317,7 @@ function LibraryEntryRow({
   const meta = useMemo(() => readMetadata(entry.metadata), [entry.metadata]);
 
   const effectiveJobStatus: JobStatus | null = job?.status ?? entry.jobStatus;
-  const effectiveJobStage: IngestionStage | null = job?.stage ?? entry.jobStage;
-  const failedStage: IngestionStage | null =
-    effectiveJobStatus === 'failed' ? (job?.failedStage ?? effectiveJobStage) : null;
-  const failureReason: string | null = effectiveJobStatus === 'failed' ? (job?.reason ?? null) : null;
+  const canRetry = effectiveJobStatus === 'failed' && job !== null;
   const isMetadataOnly = entry.contentState === 'metadata-only';
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -377,7 +347,7 @@ function LibraryEntryRow({
             className="mt-1 h-3.5 w-3.5 shrink-0 accent-ink-strong cursor-pointer"
           />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <button
                 type="button"
                 onClick={() => onSelect(entry.id)}
@@ -388,16 +358,13 @@ function LibraryEntryRow({
               </button>
 
               <span
-                className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] border border-rule-2 font-sans text-[11px] uppercase tracking-[0.06em] text-ink-3 bg-paper"
-                data-testid={`library-entry-origin-${entry.id}`}
-              >
-                Origin: {originLabel(entry.origin)}
-              </span>
-
-              <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.06em] ${contentStateBadgeClass(entry.contentState)}`}
+                className="inline-flex items-center gap-1.5 font-sans text-[12px] text-ink-3"
                 data-testid={`library-entry-content-state-${entry.id}`}
               >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${contentStateDotClass(entry.contentState)}`}
+                  aria-hidden="true"
+                />
                 {contentStateLabel(entry.contentState)}
               </span>
             </div>
@@ -407,13 +374,19 @@ function LibraryEntryRow({
                 <span data-testid={`library-entry-authors-${entry.id}`}>{meta.authors}</span>
               )}
               {meta.year && (
-                <span className="font-sans text-[11px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
+                <span className="font-sans text-[12px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
                   ({meta.year})
                 </span>
               )}
               {meta.container && (
                 <span className="italic text-ink-3">{meta.container}</span>
               )}
+              <span
+                className="font-sans text-[12px] text-muted"
+                data-testid={`library-entry-origin-${entry.id}`}
+              >
+                Origin: {originLabel(entry.origin)}
+              </span>
             </div>
           </div>
         </div>
@@ -421,12 +394,25 @@ function LibraryEntryRow({
         {/* Right: Source_Quality + metadata-only actions */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <span
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] border border-rule-2 bg-paper font-sans text-[11px] tracking-[0.04em] text-ink-2"
+            className="inline-flex items-center gap-1 font-sans text-[12px] text-ink-2"
             data-testid={`library-entry-quality-${entry.id}`}
           >
-            <span className="uppercase text-muted">Quality:</span>
-            <span className="text-ink-strong">{qualityLabel(entry.sourceQuality)}</span>
+            <span className="text-muted">Quality:</span>
+            <span className="text-ink-2">{qualityLabel(entry.sourceQuality)}</span>
           </span>
+
+          {canRetry && job && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={retrying}
+              title={job.reason ?? undefined}
+              onClick={() => onRetryJob(entry.id, job.id)}
+              data-testid={`btn-retry-job-${entry.id}`}
+            >
+              Retry
+            </Button>
+          )}
 
           {isMetadataOnly && (
             <>
@@ -463,79 +449,10 @@ function LibraryEntryRow({
         </div>
       </div>
 
-      {/* Job progress / status / creation time / failure */}
-      {effectiveJobStatus !== null && (
-        <div
-          className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]"
-          data-testid={`library-entry-job-${entry.id}`}
-        >
-          <span
-            className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.06em] ${jobStatusBadgeClass(effectiveJobStatus)}`}
-            data-testid={`library-entry-job-status-${entry.id}`}
-          >
-            Job: {jobStatusLabel(effectiveJobStatus)}
-          </span>
-
-          {effectiveJobStage !== null && (effectiveJobStatus === 'running' || effectiveJobStatus === 'queued') && (
-            <span
-              className="font-sans text-[11.5px] text-ink-2"
-              data-testid={`library-entry-job-stage-${entry.id}`}
-            >
-              Stage: {pipelineStageLabel(effectiveJobStage)}
-            </span>
-          )}
-
-          {job?.createdAt && (
-            <span
-              className="font-sans text-[11.5px] text-muted"
-              data-testid={`library-entry-job-created-${entry.id}`}
-            >
-              Started {formatLocalDateTimeToMinute(job.createdAt)}
-            </span>
-          )}
-
-          {effectiveJobStatus === 'failed' && (
-            <div
-              className="w-full mt-1 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[6px] border border-danger/40 bg-danger-soft text-danger"
-              role="alert"
-              data-testid={`library-entry-job-failure-${entry.id}`}
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                {failedStage && (
-                  <span
-                    className="font-sans text-[11px] uppercase tracking-[0.06em] font-medium"
-                    data-testid={`library-entry-failed-stage-${entry.id}`}
-                  >
-                    Failed in {pipelineStageLabel(failedStage)}:
-                  </span>
-                )}
-                <span
-                  className="font-sans text-[13px] leading-[18px]"
-                  data-testid={`library-entry-failure-reason-${entry.id}`}
-                >
-                  {failureReason || 'Ingestion failed.'}
-                </span>
-              </div>
-              {job && (
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  loading={retrying}
-                  onClick={() => onRetryJob(entry.id, job.id)}
-                  data-testid={`btn-retry-job-${entry.id}`}
-                >
-                  Retry
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Project inclusions: project name, status, origin, AI reason (plain text), and separate Source_Relevance */}
       {inclusions.length > 0 && (
         <ul
-          className="mt-3 pt-2.5 border-t border-rule m-0 p-0 list-none flex flex-col gap-1.5"
+          className="mt-2.5 pt-2 border-t border-rule m-0 p-0 list-none flex flex-col gap-1.5"
           aria-label="Project inclusions"
           data-testid={`library-entry-inclusions-${entry.id}`}
         >
@@ -545,23 +462,21 @@ function LibraryEntryRow({
               className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[12px]"
               data-testid={`library-entry-inclusion-${entry.id}-${inclusion.projectId}`}
             >
-              <span className="font-sans text-[13px] font-medium text-ink-strong">
+              <span className="font-sans text-[12.5px] font-medium text-ink-strong">
                 {projectTitle}
               </span>
-              <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.06em] ${inclusionStatusBadgeClass(inclusion.status)}`}
-              >
+              <span className="font-sans text-[12px] text-ink-3">
                 {inclusionStatusLabel(inclusion.status)}
               </span>
-              <span className="font-sans text-[11px] uppercase tracking-[0.04em] text-muted">
+              <span className="font-sans text-[12px] text-muted">
                 Origin: {originLabel(inclusion.origin)}
               </span>
               <span
-                className="font-sans text-[11px] tracking-[0.04em] text-ink-2"
+                className="font-sans text-[12px] text-ink-2"
                 data-testid={`library-entry-relevance-${entry.id}-${inclusion.projectId}`}
               >
-                <span className="uppercase text-muted">Relevance:</span>{' '}
-                <span className="text-ink-strong">{relevanceLabel(inclusion.relevance)}</span>
+                <span className="text-muted">Relevance:</span>{' '}
+                <span className="text-ink-2">{relevanceLabel(inclusion.relevance)}</span>
               </span>
               {inclusion.origin === 'ai' && inclusion.reason && (
                 <p
@@ -882,6 +797,16 @@ export function LibraryView({
         } else {
           showInfo(`Ingestion stopped for ${title}.`, { key });
         }
+      } else if (job.status === 'failed' && prev === undefined) {
+        showError(
+          `Could not ingest ${title}${job.reason ? `: ${job.reason}` : '.'}`,
+          {
+            key,
+            retry: () => {
+              void handleRetryJob(job.entryId, job.id);
+            },
+          },
+        );
       }
     }
     jobStatusRef.current = nextStatuses;
@@ -906,6 +831,22 @@ export function LibraryView({
     () => (selectedId ? entries.find((e) => e.id === selectedId) ?? null : null),
     [entries, selectedId],
   );
+  const detailOpen = selectedEntry !== null && renderDetail !== null;
+
+  // Close the detail modal on Escape and keep the library behind it from scrolling.
+  useEffect(() => {
+    if (!detailOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') selectEntry(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [detailOpen, selectEntry]);
 
   return (
     <section
@@ -965,7 +906,7 @@ export function LibraryView({
         </div>
       )}
 
-      {/* Main body: list + optional detail pane (populated by Task 14.3) */}
+      {/* Main body: full-width list; selected entry opens in a centered modal */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <div className="flex-1 min-w-0 h-full overflow-y-auto" data-testid="library-entry-list">
           {loading && !loaded && entries.length === 0 && (
@@ -1005,30 +946,42 @@ export function LibraryView({
             />
           ))}
         </div>
-
-        {selectedEntry && renderDetail !== null && (
-          <aside
-            className="w-[520px] max-w-[55%] h-full border-l border-rule bg-panel overflow-y-auto shrink-0"
-            aria-label="Entry details"
-            data-testid="library-detail-slot"
-          >
-            {renderDetail ? (
-              renderDetail(selectedEntry, () => selectEntry(null))
-            ) : (
-              <LibraryEntryDetail
-                entry={selectedEntry}
-                allEntries={entries}
-                projects={projects}
-                activeProjectId={activeProjectId}
-                onClose={() => selectEntry(null)}
-                onSelectEntry={(id) => selectEntry(id)}
-                onOpenAnchor={onOpenAnchor}
-                onAttachPdf={onAttachPdf}
-              />
-            )}
-          </aside>
-        )}
       </div>
+
+      {detailOpen &&
+        createPortal(
+          <div
+            className="root-modal-backdrop fixed inset-0 z-[44] flex items-center justify-center p-4"
+            data-testid="library-detail-backdrop"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) selectEntry(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Entry details"
+              data-testid="library-detail-slot"
+              className="root-modal-panel w-[920px] max-w-[calc(100vw-2rem)] max-h-[min(880px,calc(100vh-2rem))] bg-panel text-ink border border-rule-2 rounded-[10px] overflow-hidden flex flex-col shadow-xl"
+            >
+              {renderDetail ? (
+                renderDetail(selectedEntry!, () => selectEntry(null))
+              ) : (
+                <LibraryEntryDetail
+                  entry={selectedEntry!}
+                  allEntries={entries}
+                  projects={projects}
+                  activeProjectId={activeProjectId}
+                  onClose={() => selectEntry(null)}
+                  onSelectEntry={(id) => selectEntry(id)}
+                  onOpenAnchor={onOpenAnchor}
+                  onAttachPdf={onAttachPdf}
+                />
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }

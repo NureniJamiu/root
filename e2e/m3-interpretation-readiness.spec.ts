@@ -121,9 +121,7 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Research Review
 
   const paperRow = page.getByTestId(`library-entry-${entryId}`);
   await expect(paperRow).toHaveAttribute('data-content-state', 'full-text', { timeout: 60_000 });
-  await expect(page.getByTestId(`library-entry-job-status-${entryId}`)).toHaveText(/Succeeded/i, {
-    timeout: 60_000,
-  });
+  await expect(page.getByTestId(`library-entry-content-state-${entryId}`)).toHaveText('Full text');
 
   await page.getByTestId(`library-entry-select-${entryId}`).click();
   await expect(page.getByTestId(`library-entry-detail-${entryId}`)).toBeVisible();
@@ -152,7 +150,9 @@ test('M3 interpretation loop, PassagePrompt anchoring, three-way Research Review
   await page.getByTestId(`btn-item-accept-${acceptedItem.id}`).click();
   await expect(page.getByTestId(`item-status-${acceptedItem.id}`)).toHaveText('Accepted');
 
-  // Return to canvas and build Objective, Hypothesis, and researcher Finding.
+  // Close the detail modal, then return to canvas and build Objective, Hypothesis, and researcher Finding.
+  await page.getByTestId('btn-detail-close').click();
+  await expect(page.getByTestId('library-detail-slot')).toBeHidden();
   await page.getByTestId('btn-library-back-to-canvas').click();
   await expect(page.getByTestId('canvas-view')).toBeVisible();
 
