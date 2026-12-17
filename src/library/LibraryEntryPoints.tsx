@@ -60,6 +60,8 @@ export interface LibraryEntryPointsProps {
   readonly onSelectAllForExport?: () => void;
   /** Clear the current export selection. */
   readonly onClearExportSelection?: () => void;
+  /** Ask for confirmation before deleting the currently selected entries. */
+  readonly onDeleteSelected?: () => void;
   /** Optional download handler (defaults to Blob + anchor click; injectable for tests). */
   readonly onDownloadFile?: (res: ExportReferencesResponse) => void;
 }
@@ -134,6 +136,7 @@ export function LibraryEntryPoints({
   onRefresh,
   onSelectAllForExport,
   onClearExportSelection,
+  onDeleteSelected,
   onDownloadFile,
 }: LibraryEntryPointsProps): JSX.Element {
   const pdfInputRef = useRef<HTMLInputElement>(null);
@@ -439,6 +442,22 @@ export function LibraryEntryPoints({
               data-testid="btn-export-clear-selection"
             >
               Clear
+            </Button>
+          )}
+          {selectedEntryIds.length > 0 && onDeleteSelected && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={onDeleteSelected}
+              data-testid={
+                totalEntryCount > 0 && selectedEntryIds.length === totalEntryCount
+                  ? 'btn-delete-all'
+                  : 'btn-delete-selected'
+              }
+            >
+              {totalEntryCount > 0 && selectedEntryIds.length === totalEntryCount
+                ? 'Delete all'
+                : `Delete ${selectedEntryIds.length} selected`}
             </Button>
           )}
           <Button

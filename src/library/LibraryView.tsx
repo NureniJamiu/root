@@ -34,8 +34,9 @@ import { createPortal } from 'react-dom';
 
 import type { PassageAnchor } from '../data/anchor';
 import type { ContentState, IngestionStage, JobStatus } from '../lib/library-store';
-import { showError, showInfo, showLoading, showProcessing, showSuccess } from '../app/Toasts';
+import { showError, showInfo, showLoading, showProcessing, showSuccess, showWarning } from '../app/Toasts';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LearnLink } from '../ui/LearnLink';
 import * as libraryApi from './api';
 import type {
@@ -531,6 +532,10 @@ export function LibraryView({
   const [attachingIds, setAttachingIds] = useState<Readonly<Record<string, boolean>>>({});
   const [retryingIds, setRetryingIds] = useState<Readonly<Record<string, boolean>>>({});
   const [exportSelectedIds, setExportSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [deleteTarget, setDeleteTarget] = useState<{ readonly ids: readonly string[]; readonly isAll: boolean } | null>(
+    null,
+  );
+  const [deletingSelected, setDeletingSelected] = useState(false);
 
   const orderedExportIds = useMemo(
     () => entries.filter((e) => exportSelectedIds.has(e.id)).map((e) => e.id),
@@ -554,6 +559,14 @@ export function LibraryView({
     setExportSelectedIds(new Set());
   }, []);
 
+  const handleRequestDeleteSelected = useCallback(() => {
+    if (orderedExportIds.length === 0) return;
+    setDeleteTarget({
+      ids: [...orderedExportIds],
+      isAll: orderedExportIds.length === entries.length,
+    });
+  }, [entries.length, orderedExportIds]);
+
   const handleRefresh = useCallback(async () => {
     await libraryActions.refreshEntries();
     if (activeProjectId) {
@@ -567,6 +580,18 @@ export function LibraryView({
     for (const p of projects) map.set(p.id, p.title || 'Untitled Project');
     return map;
   }, [projects]);
+
+  const affectedProjectTitles = useMemo(() => {
+    if (!deleteTarget) return [];
+    const selected = new Set(deleteTarget.ids);
+    const names: string[] = [];
+    for (const [projectId, list] of Object.entries(inclusionsByProject)) {
+      if (!list.some((inc) => selected.has(inc.entryId))) continue;
+      const name = projectTitleById.get(projectId) ?? projectId;
+      if (!names.includes(name)) names.push(name);
+    }
+    return names;
+  }, [deleteTarget, inclusionsByProject, projectTitleById]);
 
   // Keep activeProjectId synced in the library store when provided.
   useEffect(() => {
@@ -759,6 +784,49 @@ export function LibraryView({
     }
   }, []);
 
+  const handleConfirmDeleteSelected = useCallback(async () => {
+    if (!deleteTarget) return;
+    const ids = deleteTarget.ids;
+    setDeletingSelected(true);
+
+    const deletedIds = new Set<string>();
+    try {
+      for (const id of ids) {
+        try {
+          await libraryActions.deleteEntry(id);
+          deletedIds.add(id);
+        } catch {
+          /* partial failures are reported below; failed entries stay selected */
+        }
+      }
+    } finally {
+      setDeletingSelected(false);
+      setDeleteTarget(null);
+    }
+
+    if (deletedIds.size > 0) {
+      setExportSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deletedIds) next.delete(id);
+        return next;
+      });
+    }
+
+    const count = ids.length;
+    const noun = count === 1 ? 'source' : 'sources';
+    const failed = count - deletedIds.size;
+    const key = 'library-delete-selected';
+    if (failed === 0) {
+      showSuccess(`Deleted ${count} ${noun} from your library.`, { key });
+    } else if (deletedIds.size === 0) {
+      showError('Could not delete the selected sources. Try again.', { key });
+    } else {
+      showWarning(`Deleted ${deletedIds.size} of ${count} sources; ${failed} could not be deleted.`, {
+        key,
+      });
+    }
+  }, [deleteTarget]);
+
   // Surface background ingestion progress and completion/failure as toasts
   // instead of leaving a persistent polling badge in the header.
   const jobStatusRef = useRef<Map<string, JobStatus>>(new Map());
@@ -897,6 +965,7 @@ export function LibraryView({
               onRefresh={handleRefresh}
               onSelectAllForExport={handleSelectAllForExport}
               onClearExportSelection={handleClearExportSelection}
+              onDeleteSelected={handleRequestDeleteSelected}
             />
           )}
           {activeProjectId && (
@@ -1021,6 +1090,38 @@ export function LibraryView({
           </div>,
           document.body,
         )}
+
+      {deleteTarget && deleteTarget.ids.length > 0 && (
+        <ConfirmDialog
+          testId="delete-selected-confirmation"
+          confirmTestId="btn-delete-selected-confirm"
+          cancelTestId="btn-delete-selected-cancel"
+          title={
+            deleteTarget.isAll
+              ? `Delete all ${deleteTarget.ids.length} ${deleteTarget.ids.length === 1 ? 'source' : 'sources'} from your library?`
+              : `Delete ${deleteTarget.ids.length} selected ${deleteTarget.ids.length === 1 ? 'source' : 'sources'} from your library?`
+          }
+          description="This permanently deletes their text, extracted findings and annotations, and removes them from any projects that include them. This cannot be undone."
+          confirmLabel={deleteTarget.isAll ? 'Delete all' : 'Delete selected'}
+          busy={deletingSelected}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => handleConfirmDeleteSelected()}
+        >
+          {affectedProjectTitles.length > 0 && (
+            <div className="mt-2 font-sans text-[13px] leading-[19px] text-ink-read">
+              <p className="m-0">Included in:</p>
+              <ul
+                className="mt-1 mb-0 pl-5 list-disc"
+                data-testid="delete-selected-projects"
+              >
+                {affectedProjectTitles.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </ConfirmDialog>
+      )}
     </section>
   );
 }

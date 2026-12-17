@@ -1284,7 +1284,11 @@ export function AppShell(): JSX.Element {
               )}
 
               {isReady && isOwner && canvas.nodes.length === 0 && !aiBusy && (
-                aiEnabled ? <StartFromTopic onMapTopic={handleMapTopic} /> : <EmptyCanvasHint />
+                aiEnabled ? (
+                  <StartFromTopic key={activeProjectId ?? 'empty'} onMapTopic={handleMapTopic} />
+                ) : (
+                  <EmptyCanvasHint />
+                )
               )}
 
               {/* The projects could not be loaded: nothing can be saved, so say so. */}

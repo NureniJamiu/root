@@ -10,7 +10,7 @@
  *   - In-place row updates preserving keyboard focus and selection
  */
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToastSurface, clearToasts } from '../../app/Toasts';
@@ -245,6 +245,50 @@ describe('LibraryView', () => {
     expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Read and annotate');
     expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Use it in your projects');
     expect(screen.getByTestId('library-empty-learn')).toHaveAttribute('href', '/about');
+  });
+
+  it('deletes all selected entries after a warning confirmation', async () => {
+    const e1 = makeEntry({ id: 'e1', metadata: { title: 'First Paper' } });
+    const e2 = makeEntry({ id: 'e2', metadata: { title: 'Second Paper' } });
+
+    vi.spyOn(libraryApi, 'listEntries').mockResolvedValue([e1, e2]);
+    vi.spyOn(libraryApi, 'listJobs').mockResolvedValue([]);
+    vi.spyOn(libraryApi, 'listProjectInclusions').mockResolvedValue([
+      makeInclusion({ projectId: 'p1', entryId: 'e1' }),
+    ]);
+    const deleteSpy = vi
+      .spyOn(libraryApi, 'deleteEntry')
+      .mockImplementation(async (id) => ({ deleted: true, id }));
+
+    await act(async () => {
+      renderWithToasts(<LibraryView projects={[{ id: 'p1', title: 'Climate Review' }]} />);
+    });
+    await waitFor(() => expect(screen.getByTestId('library-entry-e1')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('btn-export-select-all'));
+    const deleteAll = screen.getByTestId('btn-delete-all');
+    expect(deleteAll).toHaveTextContent('Delete all');
+    fireEvent.click(deleteAll);
+
+    const dialog = screen.getByTestId('delete-selected-confirmation');
+    expect(dialog).toHaveTextContent('Delete all 2 sources from your library?');
+    expect(dialog).toHaveTextContent('This cannot be undone.');
+    expect(screen.getByTestId('delete-selected-projects')).toHaveTextContent('Climate Review');
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('btn-delete-selected-cancel'));
+    expect(screen.queryByTestId('delete-selected-confirmation')).not.toBeInTheDocument();
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('btn-delete-all'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('btn-delete-selected-confirm'));
+    });
+
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledTimes(2));
+    expect(deleteSpy.mock.calls.map((call) => call[0])).toEqual(['e1', 'e2']);
+    await waitFor(() => expect(screen.getByTestId('library-empty')).toBeInTheDocument());
+    expect(screen.getByTestId('toast')).toHaveTextContent('Deleted 2 sources from your library.');
   });
 
   it('polls every ~3s only while a job is queued/running, updates rows in place preserving focus, and stops when finished', async () => {

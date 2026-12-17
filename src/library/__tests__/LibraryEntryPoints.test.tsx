@@ -523,6 +523,29 @@ describe('LibraryEntryPoints', () => {
     expect(screen.getByTestId('toast')).toHaveTextContent(REFERENCE_EXPORT_RANGE_ERROR);
   });
 
+  it('offers delete for selected entries and labels it Delete all when every entry is selected', () => {
+    const onDeleteSelected = vi.fn();
+    const { rerender } = renderWithToasts(
+      <LibraryEntryPoints selectedEntryIds={['e1']} totalEntryCount={3} onOpenEntry={vi.fn()} onDeleteSelected={onDeleteSelected} />,
+    );
+    fireEvent.click(screen.getByTestId('btn-delete-selected'));
+    expect(onDeleteSelected).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('btn-delete-selected')).toHaveTextContent('Delete 1 selected');
+
+    rerender(
+      <>
+        <LibraryEntryPoints
+          selectedEntryIds={['e1', 'e2', 'e3']}
+          totalEntryCount={3}
+          onOpenEntry={vi.fn()}
+          onDeleteSelected={onDeleteSelected}
+        />
+        <ToastSurface />
+      </>,
+    );
+    expect(screen.getByTestId('btn-delete-all')).toHaveTextContent('Delete all');
+  });
+
   it('preserves entryPointsSlot override in LibraryView when provided', async () => {
     vi.spyOn(libraryApi, 'listEntries').mockResolvedValue([]);
     vi.spyOn(libraryApi, 'listJobs').mockResolvedValue([]);

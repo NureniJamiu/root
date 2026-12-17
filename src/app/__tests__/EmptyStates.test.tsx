@@ -61,6 +61,15 @@ describe('friendly empty states', () => {
     expect(screen.getByTestId('ai-start-learn')).toHaveAttribute('href', '/about');
   });
 
+  it('lets the topic card be dismissed with its close button', () => {
+    render(<StartFromTopic onMapTopic={vi.fn()} />);
+
+    expect(screen.getByTestId('ai-start-from-topic')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-start-dismiss')).toHaveAttribute('aria-label', 'Dismiss start from a topic');
+    fireEvent.click(screen.getByTestId('ai-start-dismiss'));
+    expect(screen.queryByTestId('ai-start-from-topic')).not.toBeInTheDocument();
+  });
+
   it('guides an empty document start page towards templates, canvas drafts, and learning', () => {
     const props = startPageProps();
     render(<StartPage {...props} />);
