@@ -1,0 +1,137 @@
+/*
+ * App theme for react-toastify.
+ *
+ * The library ships its own structural styles; these overrides map its
+ * variables and surfaces onto the workspace tokens so toasts match the
+ * editorial light/dark themes.
+ */
+.Toastify__toast-container {
+  --toastify-color-light: rgb(var(--panel));
+  --toastify-color-dark: rgb(var(--panel));
+  --toastify-color-info: rgb(var(--topic));
+  --toastify-color-success: rgb(var(--finding));
+  --toastify-color-warning: rgb(var(--evidence));
+  --toastify-color-error: rgb(var(--question));
+  --toastify-icon-color-info: rgb(var(--topic));
+  --toastify-icon-color-success: rgb(var(--finding));
+  --toastify-icon-color-warning: rgb(var(--evidence));
+  --toastify-icon-color-error: rgb(var(--question));
+  --toastify-text-color-light: rgb(var(--ink-strong));
+  --toastify-text-color-dark: rgb(var(--ink-strong));
+  --toastify-font-family: var(--font-family-sans);
+  --toastify-toast-width: max-content;
+  --toastify-toast-min-height: 0;
+  --toastify-toast-padding: 10px 34px 10px 14px;
+  --toastify-toast-bd-radius: 8px;
+  --toastify-toast-shadow: 0 8px 24px -14px rgb(var(--shadow) / 0.35);
+  --toastify-toast-offset: 16px;
+  --toastify-z-index: 100;
+  --toastify-spinner-color: rgb(var(--topic));
+  --toastify-spinner-color-empty-area: rgb(var(--topic) / 0.25);
+  --toastify-color-progress-light: rgb(var(--topic));
+  --toastify-color-progress-info: rgb(var(--topic));
+  --toastify-color-progress-success: rgb(var(--finding));
+  --toastify-color-progress-warning: rgb(var(--evidence));
+  --toastify-color-progress-error: rgb(var(--question));
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
+  gap: 8px;
+  font-family: var(--font-family-sans);
+  pointer-events: none;
+}
+
+.Toastify__toast-container--top-right {
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  left: auto;
+  transform: none;
+  align-items: flex-end;
+}
+
+.Toastify__toast {
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
+  margin-bottom: 0;
+  background: rgb(var(--panel));
+  color: rgb(var(--ink-strong));
+  border: 1px solid rgb(var(--rule));
+  border-radius: 8px;
+  box-shadow: 0 8px 24px -14px rgb(var(--shadow) / 0.35);
+  font-family: var(--font-family-sans);
+  font-size: 13px;
+  line-height: 19px;
+  pointer-events: auto;
+}
+
+.Toastify__toast--default,
+.Toastify__toast--info {
+  border-color: rgb(var(--topic) / 0.45);
+}
+
+.Toastify__toast--success {
+  border-color: rgb(var(--finding) / 0.45);
+}
+
+.Toastify__toast--warning {
+  border-color: rgb(var(--evidence) / 0.45);
+}
+
+.Toastify__toast--error {
+  border-color: rgb(var(--question) / 0.45);
+}
+
+.Toastify__toast-icon {
+  width: 18px;
+  margin-inline-end: 10px;
+  align-items: center;
+}
+
+.Toastify__spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+.Toastify__close-button {
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  padding: 2px;
+  line-height: 0;
+}
+
+.Toastify__close-button--light,
+.Toastify__close-button--auto {
+  color: rgb(var(--muted));
+  opacity: 1;
+}
+
+.Toastify__close-button:hover,
+.Toastify__close-button:focus {
+  color: rgb(var(--ink-strong));
+  opacity: 1;
+}
+
+.Toastify__progress-bar--wrp {
+  height: 3px;
+}
+
+@media only screen and (max-width: 480px) {
+  .Toastify__toast-container,
+  .Toastify__toast-container--top-right {
+    top: max(16px, env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+    left: auto;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    transform: none;
+  }
+
+  .Toastify__toast {
+    --toastify-toast-width: max-content;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    margin-bottom: 0;
+    border-radius: 8px;
+  }
+}

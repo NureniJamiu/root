@@ -14,7 +14,14 @@ import {
   showSuccess,
   showWarning,
   updateToast,
+  type ToastId,
 } from '../Toasts';
+
+function autoDismissLatestToast(): void {
+  const bar = document.querySelector('.Toastify__toast:last-child .Toastify__progress-bar--animated');
+  if (!bar) throw new Error('Expected an auto-dismissing toast progress bar');
+  fireEvent.animationEnd(bar);
+}
 
 describe('Typed toast system', () => {
   beforeEach(() => {
@@ -22,7 +29,7 @@ describe('Typed toast system', () => {
   });
 
   afterEach(() => {
-    clearToasts();
+    act(() => clearToasts());
     vi.useRealTimers();
   });
 
@@ -81,12 +88,10 @@ describe('Typed toast system', () => {
     expect(screen.queryByTestId('toast-spinner')).toBeNull();
     expect(screen.getByTestId('toast')).toHaveTextContent('PDF added to your library.');
 
-    act(() => {
-      vi.advanceTimersByTime(10_000);
-    });
+    autoDismissLatestToast();
     expect(screen.queryByTestId('toast')).toBeNull();
 
-    let processingId = 0;
+    let processingId: ToastId = 0;
     act(() => {
       processingId = showProcessing('Processing source…', { key: 'process' });
     });
@@ -118,9 +123,7 @@ describe('Typed toast system', () => {
     expect(screen.queryByTestId('toast-action')).toBeNull();
     expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'success');
 
-    act(() => {
-      vi.advanceTimersByTime(10_000);
-    });
+    autoDismissLatestToast();
     expect(screen.queryByTestId('toast')).toBeNull();
   });
 
@@ -129,7 +132,7 @@ describe('Typed toast system', () => {
     const action = vi.fn();
     render(<ToastSurface />);
 
-    let id = 0;
+    let id: ToastId = 0;
     act(() => {
       id = showError('Could not save', { retry });
     });
@@ -164,16 +167,14 @@ describe('Typed toast system', () => {
     });
     expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'info');
     expect(screen.getByTestId('toast')).toHaveTextContent('Just so you know');
-    act(() => {
-      vi.advanceTimersByTime(10_000);
-    });
+    autoDismissLatestToast();
     expect(screen.queryByTestId('toast')).toBeNull();
   });
 });
 
 describe('save-error toast', () => {
   afterEach(() => {
-    clearToasts();
+    act(() => clearToasts());
     vi.useRealTimers();
   });
 
@@ -197,9 +198,7 @@ describe('save-error toast', () => {
     act(() => emitSaveError({ message: 'Could not reach the server' }));
     expect(screen.getByTestId('toast')).toHaveTextContent('Not saved: Could not reach the server');
     expect(screen.queryByTestId('toast-reload')).toBeNull();
-    act(() => {
-      vi.advanceTimersByTime(10_000);
-    });
+    autoDismissLatestToast();
     expect(screen.queryByTestId('toast')).toBeNull();
   });
 });

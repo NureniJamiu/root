@@ -1,14 +1,21 @@
 import { useEffect } from 'react';
 import {
   ToastContainer,
-  toast as reactToast,
-  type ToastOptions as ReactToastOptions,
+  toast,
+  type CloseButtonProps,
+  type IconProps,
+  type Id as ToastId,
+  type ToastContentProps,
+  type ToastOptions as ReactToastifyOptions,
   type TypeOptions,
   type UpdateOptions,
-} from 'react-toastify/unstyled';
+} from 'react-toastify';
+import './toastify.css';
 
 import { onSaveError as onStoreSaveError } from '../data';
 import { onLoadError, onSaveError as onPersistenceSaveError } from '../persistence';
+
+export type { ToastId };
 
 export type ToastKind = 'loading' | 'processing' | 'info' | 'success' | 'warning' | 'error';
 
@@ -45,7 +52,7 @@ export interface ToastUpdate {
 }
 
 export interface Toast {
-  readonly id: number;
+  readonly id: ToastId;
   readonly message: string;
   readonly kind: ToastKind;
   readonly key?: string;
@@ -55,80 +62,17 @@ export interface Toast {
   readonly action?: ToastAction;
 }
 
-let toastCounter = 0;
-const toasts = new Map<number, Toast>();
-const keyToId = new Map<string, number>();
-const timers = new Map<number, ReturnType<typeof setTimeout>>();
+interface ToastRecord {
+  readonly message: string;
+  readonly kind: ToastKind;
+  readonly persistent?: boolean;
+  readonly reload?: boolean;
+  readonly retry?: () => void;
+  readonly action?: ToastAction;
+}
 
 /** How long (ms) before a non-sticky toast auto-dismisses. */
 const TOAST_LIFETIME_MS = 4_000;
-
-reactToast.onChange((item) => {
-  if (item.status === 'removed' && typeof item.id === 'number') {
-    removeLocalToast(item.id);
-  }
-});
-
-function removeLocalToast(id: number): void {
-  const timer = timers.get(id);
-  if (timer !== undefined) {
-    clearTimeout(timer);
-    timers.delete(id);
-  }
-  const toast = toasts.get(id);
-  toasts.delete(id);
-  if (toast?.key !== undefined && keyToId.get(toast.key) === id) {
-    keyToId.delete(toast.key);
-  }
-}
-
-function isSticky(toast: Toast): boolean {
-  return (
-    toast.kind === 'loading' ||
-    toast.kind === 'processing' ||
-    toast.persistent === true ||
-    toast.reload === true ||
-    toast.retry !== undefined ||
-    toast.action !== undefined
-  );
-}
-
-function isProgressToast(kind: ToastKind): boolean {
-  return kind === 'loading' || kind === 'processing';
-}
-
-function scheduleDismiss(id: number, durationMs: number = TOAST_LIFETIME_MS): void {
-  const timer = timers.get(id);
-  if (timer !== undefined) {
-    clearTimeout(timer);
-    timers.delete(id);
-  }
-  const toast = toasts.get(id);
-  if (!toast || isSticky(toast)) return;
-  timers.set(
-    id,
-    setTimeout(() => {
-      timers.delete(id);
-      dismissToast(id);
-    }, durationMs),
-  );
-}
-
-/** Remove every toast (for tests and sign-out). */
-export function clearToasts(): void {
-  for (const timer of timers.values()) clearTimeout(timer);
-  timers.clear();
-  toasts.clear();
-  keyToId.clear();
-  reactToast.dismiss();
-  reactToast.clearWaitingQueue();
-}
-
-/** Dismiss one toast by id. */
-export function dismissToast(id: number): void {
-  removeLocalToast(id);
-  reactToast.dismiss(id);
-}
 
 const TYPE_BY_KIND: Record<ToastKind, TypeOptions> = {
   loading: 'info',
@@ -139,140 +83,207 @@ const TYPE_BY_KIND: Record<ToastKind, TypeOptions> = {
   error: 'error',
 };
 
-const TONE_TOKEN: Record<ToastKind, string> = {
-  loading: 'topic',
-  processing: 'topic',
-  info: 'topic',
-  success: 'finding',
-  warning: 'evidence',
-  error: 'question',
-};
+// Keep a small metadata cache only so the imperative `updateToast(id, patch)`
+// helper can merge partial patches when a field is omitted.
+const toastMeta = new Map<ToastId, { message: string; kind: ToastKind }>();
 
-// react-toastify debounces updates by 100ms by default. Keyed progress → result
-// updates and imperative updates should replace the toast immediately instead.
-const IMMEDIATE_UPDATE = { delay: undefined } as unknown as UpdateOptions;
+toast.onChange((item) => {
+  if (item.status === 'removed') toastMeta.delete(item.id);
+});
 
-function reactToastOptions(toast: Toast, durationMs?: number): ReactToastOptions {
-  return {
-    toastId: toast.id,
-    type: TYPE_BY_KIND[toast.kind],
-    autoClose: isSticky(toast) ? false : (durationMs ?? TOAST_LIFETIME_MS),
-    isLoading: isProgressToast(toast.kind),
-    closeButton: false,
-    customProgressBar: true,
-    closeOnClick: false,
-    draggable: false,
-    pauseOnHover: false,
-    pauseOnFocusLoss: false,
-    icon: false,
-  };
+function isSticky(record: ToastRecord): boolean {
+  return (
+    record.kind === 'loading' ||
+    record.kind === 'processing' ||
+    record.persistent === true ||
+    record.reload === true ||
+    record.retry !== undefined ||
+    record.action !== undefined
+  );
 }
 
-function updateOptions(toast: Toast, durationMs?: number): UpdateOptions {
-  return {
-    ...reactToastOptions(toast, durationMs),
-    render: <ToastCard toast={toast} />,
-    ...IMMEDIATE_UPDATE,
-  };
+function isProgressToast(kind: ToastKind): boolean {
+  return kind === 'loading' || kind === 'processing';
 }
 
-function ToastCard({ toast }: { readonly toast: Toast }): JSX.Element {
-  const token = TONE_TOKEN[toast.kind];
+function autoCloseFor(record: ToastRecord, durationMs?: number): number | false {
+  return isSticky(record) ? false : (durationMs ?? TOAST_LIFETIME_MS);
+}
+
+function ToastLoadingIcon(_props: IconProps): JSX.Element {
+  return <div data-testid="toast-spinner" className="Toastify__spinner" />;
+}
+
+function ToastCloseButton({ closeToast, theme, ariaLabel = 'Dismiss' }: CloseButtonProps): JSX.Element {
+  return (
+    <button
+      className={`Toastify__close-button Toastify__close-button--${theme}`}
+      type="button"
+      data-testid="toast-dismiss"
+      onClick={(event) => {
+        event.stopPropagation();
+        closeToast(true);
+      }}
+      aria-label={ariaLabel}
+    >
+      <svg aria-hidden="true" viewBox="0 0 14 16">
+        <path
+          fillRule="evenodd"
+          d="M7.71 8.23l3.75 3.75-1.48 1.48-3.75-3.75-3.75 3.75L1 11.98l3.75-3.75L1 4.48 2.48 3l3.75 3.75L9.98 3l1.48 1.48-3.75 3.75z"
+        />
+      </svg>
+    </button>
+  );
+}
+
+function actionClass(accent: boolean): string {
+  return accent
+    ? 'shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-topic underline underline-offset-2 hover:text-topic-strong cursor-pointer'
+    : 'shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-ink-strong underline underline-offset-2 hover:text-topic cursor-pointer';
+}
+
+function ToastMessage({
+  record,
+  closeToast,
+}: {
+  readonly record: ToastRecord;
+  readonly closeToast: ToastContentProps['closeToast'];
+}): JSX.Element {
   return (
     <div
       data-testid="toast"
-      data-kind={toast.kind}
-      role={toast.kind === 'error' ? 'alert' : 'status'}
-      aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
-      className="pointer-events-auto flex max-w-full items-center gap-2.5 rounded-[8px] border bg-panel px-3.5 py-2.5 font-sans text-[13px] leading-[19px] text-ink-strong shadow-[0_8px_24px_-14px_rgb(var(--shadow)/0.35)]"
-      style={{ borderColor: `rgb(var(--${token}) / 0.45)` }}
+      data-kind={record.kind}
+      role={record.kind === 'error' ? 'alert' : 'status'}
+      aria-live={record.kind === 'error' ? 'assertive' : 'polite'}
+      className="flex flex-wrap items-center gap-x-2.5 gap-y-1"
     >
-      {isProgressToast(toast.kind) ? (
-        <span
-          aria-hidden="true"
-          data-testid="toast-spinner"
-          className="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-t-transparent animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]"
-          style={{ borderColor: `rgb(var(--${token}))`, borderTopColor: 'transparent' }}
-        />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="h-2 w-2 shrink-0 rounded-full"
-          style={{ background: `rgb(var(--${token}))` }}
-        />
-      )}
       <span className="min-w-0 break-words" style={{ letterSpacing: '-0.01em' }}>
-        {toast.message}
+        {record.message}
       </span>
-      {toast.retry && (
+      {record.retry && (
         <button
           type="button"
+          data-testid="toast-retry"
+          className={actionClass(false)}
           onClick={() => {
-            const retry = toast.retry;
-            dismissToast(toast.id);
+            const retry = record.retry;
+            closeToast();
             retry?.();
           }}
-          className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-ink-strong underline underline-offset-2 hover:text-topic cursor-pointer"
-          data-testid="toast-retry"
         >
           Retry
         </button>
       )}
-      {toast.reload && (
+      {record.reload && (
         <button
           type="button"
-          onClick={() => window.location.reload()}
-          className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-ink-strong underline underline-offset-2 hover:text-topic cursor-pointer"
           data-testid="toast-reload"
+          className={actionClass(false)}
+          onClick={() => window.location.reload()}
         >
           Reload
         </button>
       )}
-      {toast.action && (
+      {record.action && (
         <button
           type="button"
+          data-testid="toast-action"
+          className={actionClass(true)}
           onClick={() => {
-            const action = toast.action;
-            dismissToast(toast.id);
+            const action = record.action;
+            closeToast();
             action?.onClick();
           }}
-          className="shrink-0 whitespace-nowrap bg-transparent border-0 p-0 font-sans text-[13px] font-semibold text-topic underline underline-offset-2 hover:text-topic-strong cursor-pointer"
-          data-testid="toast-action"
         >
-          {toast.action.label}
+          {record.action.label}
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => dismissToast(toast.id)}
-        aria-label="Dismiss"
-        className="shrink-0 bg-transparent border-0 p-0 leading-none text-muted hover:text-ink-strong cursor-pointer"
-        style={{ fontFamily: 'inherit', fontSize: 14 }}
-        data-testid="toast-dismiss"
-      >
-        ✕
-      </button>
     </div>
   );
 }
 
+function ToastRenderer({ closeToast, data }: ToastContentProps<ToastRecord>): JSX.Element {
+  return <ToastMessage record={data} closeToast={closeToast} />;
+}
+
+function createOptions(
+  record: ToastRecord,
+  options: Pick<ToastOptions, 'key' | 'durationMs'>,
+): ReactToastifyOptions<ToastRecord> {
+  return {
+    ...(options.key !== undefined ? { toastId: options.key } : {}),
+    autoClose: autoCloseFor(record, options.durationMs),
+    closeButton: true,
+    data: record,
+    ...(isProgressToast(record.kind) ? { icon: ToastLoadingIcon } : {}),
+  };
+}
+
+// react-toastify schedules updates on a 100ms delay by default. Our UI treats
+// keyed progress → result updates as immediate state replacements.
+const IMMEDIATE_UPDATE = { delay: undefined } as unknown as UpdateOptions;
+
+function updateOptions(record: ToastRecord, durationMs?: number): UpdateOptions<ToastRecord> {
+  const progress = isProgressToast(record.kind);
+  return {
+    render: ToastRenderer,
+    type: TYPE_BY_KIND[record.kind],
+    isLoading: progress,
+    autoClose: autoCloseFor(record, durationMs),
+    closeButton: true,
+    icon: progress ? ToastLoadingIcon : null,
+    data: record,
+    ...(IMMEDIATE_UPDATE as UpdateOptions<ToastRecord>),
+  };
+}
+
+function createReactToast(
+  record: ToastRecord,
+  options: Pick<ToastOptions, 'key' | 'durationMs'>,
+): ToastId {
+  const toastOptions = createOptions(record, options);
+  switch (record.kind) {
+    case 'loading':
+    case 'processing':
+      return toast.loading(ToastRenderer, toastOptions);
+    case 'success':
+      return toast.success(ToastRenderer, toastOptions);
+    case 'warning':
+      return toast.warning(ToastRenderer, toastOptions);
+    case 'error':
+      return toast.error(ToastRenderer, toastOptions);
+    case 'info':
+      return toast.info(ToastRenderer, toastOptions);
+  }
+}
+
+/** Remove every toast (for tests and sign-out). */
+export function clearToasts(): void {
+  toastMeta.clear();
+  toast.dismiss();
+  toast.clearWaitingQueue();
+}
+
+/** Dismiss one toast by id. */
+export function dismissToast(id: ToastId): void {
+  toastMeta.delete(id);
+  toast.dismiss(id);
+}
+
 /** Update an existing toast in place, for example when a loading request finishes. */
-export function updateToast(id: number, update: ToastUpdate): boolean {
-  const prev = toasts.get(id);
-  if (!prev) return false;
-  const next: Toast = {
-    id: prev.id,
-    message: update.message ?? prev.message,
-    kind: update.kind ?? prev.kind,
-    ...(prev.key !== undefined ? { key: prev.key } : {}),
+export function updateToast(id: ToastId, update: ToastUpdate): boolean {
+  if (!toast.isActive(id)) return false;
+  const previous = toastMeta.get(id);
+  const record: ToastRecord = {
+    message: update.message ?? previous?.message ?? '',
+    kind: update.kind ?? previous?.kind ?? 'info',
     ...(update.persistent !== undefined ? { persistent: update.persistent } : {}),
     ...(update.reload !== undefined ? { reload: update.reload } : {}),
     ...(update.retry !== undefined ? { retry: update.retry } : {}),
     ...(update.action !== undefined ? { action: update.action } : {}),
   };
-  toasts.set(id, next);
-  reactToast.update(id, updateOptions(next, update.durationMs));
-  scheduleDismiss(id, update.durationMs);
+  toast.update(id, updateOptions(record, update.durationMs));
+  toastMeta.set(id, { message: record.message, kind: record.kind });
   return true;
 }
 
@@ -280,84 +291,72 @@ export function updateToast(id: number, update: ToastUpdate): boolean {
  * Show a toast. Passing an existing `key` updates that toast in place so a
  * progress toast can turn into its success or error result.
  */
-export function showToast(message: string, options: ToastOptions = {}): number {
-  if (options.key !== undefined) {
-    const existingId = keyToId.get(options.key);
-    const existing = existingId !== undefined ? toasts.get(existingId) : undefined;
-    if (existing) {
-      // A keyed update replaces the transient state of the previous toast:
-      // a loading toast turning into a result must not inherit stale sticky
-      // flags or action buttons from the earlier state.
-      const next: Toast = {
-        id: existing.id,
-        message,
-        kind: options.kind ?? existing.kind,
-        ...(existing.key !== undefined ? { key: existing.key } : {}),
-        ...(options.persistent !== undefined ? { persistent: options.persistent } : {}),
-        ...(options.reload !== undefined ? { reload: options.reload } : {}),
-        ...(options.retry !== undefined ? { retry: options.retry } : {}),
-        ...(options.action !== undefined ? { action: options.action } : {}),
-      };
-      toasts.set(next.id, next);
-      reactToast.update(next.id, updateOptions(next, options.durationMs));
-      scheduleDismiss(next.id, options.durationMs);
-      return next.id;
-    }
-    if (existingId !== undefined) keyToId.delete(options.key);
+export function showToast(message: string, options: ToastOptions = {}): ToastId {
+  if (options.key !== undefined && toast.isActive(options.key)) {
+    // A keyed update replaces the transient state of the previous toast:
+    // a loading toast turning into a result must not inherit stale sticky
+    // flags or action buttons from the earlier state.
+    const previous = toastMeta.get(options.key);
+    const record: ToastRecord = {
+      message,
+      kind: options.kind ?? previous?.kind ?? 'info',
+      ...(options.persistent !== undefined ? { persistent: options.persistent } : {}),
+      ...(options.reload !== undefined ? { reload: options.reload } : {}),
+      ...(options.retry !== undefined ? { retry: options.retry } : {}),
+      ...(options.action !== undefined ? { action: options.action } : {}),
+    };
+    toast.update(options.key, updateOptions(record, options.durationMs));
+    toastMeta.set(options.key, { message: record.message, kind: record.kind });
+    return options.key;
   }
 
-  const id = ++toastCounter;
-  const toast: Toast = {
-    id,
+  const record: ToastRecord = {
     message,
     kind: options.kind ?? 'info',
-    ...(options.key !== undefined ? { key: options.key } : {}),
     ...(options.persistent !== undefined ? { persistent: options.persistent } : {}),
     ...(options.reload !== undefined ? { reload: options.reload } : {}),
     ...(options.retry !== undefined ? { retry: options.retry } : {}),
     ...(options.action !== undefined ? { action: options.action } : {}),
   };
-  toasts.set(id, toast);
-  if (options.key !== undefined) keyToId.set(options.key, id);
-  reactToast(<ToastCard toast={toast} />, reactToastOptions(toast, options.durationMs));
-  scheduleDismiss(id, options.durationMs);
+  const id = createReactToast(record, options);
+  toastMeta.set(id, { message: record.message, kind: record.kind });
   return id;
 }
 
 /** Back-compat entry point: show a short message in the toast surface. */
-export function showNotice(message: string, options: ToastOptions = {}): number {
+export function showNotice(message: string, options: ToastOptions = {}): ToastId {
   return showToast(message, options);
 }
 
 /** Show a persistent progress toast with a spinner. Update it by the returned id or key. */
-export function showLoading(message: string, options: Omit<ToastOptions, 'kind'> = {}): number {
+export function showLoading(message: string, options: Omit<ToastOptions, 'kind'> = {}): ToastId {
   return showToast(message, { ...options, kind: 'loading' });
 }
 
 /** Alias for longer background work, rendered like `loading`. */
-export function showProcessing(message: string, options: Omit<ToastOptions, 'kind'> = {}): number {
+export function showProcessing(message: string, options: Omit<ToastOptions, 'kind'> = {}): ToastId {
   return showToast(message, { ...options, kind: 'processing' });
 }
 
-export function showSuccess(message: string, options: Omit<ToastOptions, 'kind'> = {}): number {
+export function showSuccess(message: string, options: Omit<ToastOptions, 'kind'> = {}): ToastId {
   return showToast(message, { ...options, kind: 'success' });
 }
 
-export function showWarning(message: string, options: Omit<ToastOptions, 'kind'> = {}): number {
+export function showWarning(message: string, options: Omit<ToastOptions, 'kind'> = {}): ToastId {
   return showToast(message, { ...options, kind: 'warning' });
 }
 
-export function showError(message: string, options: Omit<ToastOptions, 'kind'> = {}): number {
+export function showError(message: string, options: Omit<ToastOptions, 'kind'> = {}): ToastId {
   return showToast(message, { ...options, kind: 'error' });
 }
 
-export function showInfo(message: string, options: Omit<ToastOptions, 'kind'> = {}): number {
+export function showInfo(message: string, options: Omit<ToastOptions, 'kind'> = {}): ToastId {
   return showToast(message, { ...options, kind: 'info' });
 }
 
 /**
  * Subscribes to the data-store and persistence error buses and renders each
- * notification as a dismissable toast with a state-specific tone and action.
+ * notification as a dismissable react-toastify toast.
  */
 export function ToastSurface(): JSX.Element {
   useEffect(() => {
@@ -388,8 +387,7 @@ export function ToastSurface(): JSX.Element {
         position="top-right"
         transition={false}
         autoClose={TOAST_LIFETIME_MS}
-        closeButton={false}
-        customProgressBar
+        closeButton={ToastCloseButton}
         closeOnClick={false}
         draggable={false}
         pauseOnHover={false}
@@ -397,8 +395,6 @@ export function ToastSurface(): JSX.Element {
         role="presentation"
         theme="light"
         aria-label="Notifications"
-        className="pointer-events-none fixed top-4 right-4 z-[100] flex w-[max-content] max-w-[min(420px,calc(100vw-32px))] flex-col items-end gap-2"
-        toastClassName="max-w-full"
       />
     </div>
   );
