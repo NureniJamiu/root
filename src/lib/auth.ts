@@ -38,6 +38,14 @@ export function createAuth({ database, appUrl, rateLimitInDatabase = false, vali
         await sendMail(passwordResetMail(user.email, user.name, url));
       },
     },
+    // Accounts here are not email-verified, so the Profile page can change
+    // the sign-in email without a confirmation round trip.
+    user: {
+      changeEmail: {
+        enabled: true,
+        updateEmailWithoutVerification: true,
+      },
+    },
     // On by default in production; the limits for sign-in and reset are stricter.
     rateLimit: {
       window: 60,

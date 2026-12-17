@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppHeader } from '../AppHeader';
 import { StructuralIndexRail } from '../StructuralIndexRail';
 import { NodeInspectorRail } from '../NodeInspectorRail';
 import { CanvasView } from '../../canvas/CanvasView';
 import { useCanvasStore, emptyCanvas } from '../../data';
+import { setThemePreference } from '../../theme/theme';
 
 // Mock reactflow styles
 vi.mock('reactflow/dist/style.css', () => ({}));
@@ -22,6 +23,10 @@ describe('Batch Fixes Verification', () => {
       writable: true,
       value: ResizeObserverStub,
     });
+  });
+
+  afterEach(() => {
+    setThemePreference('system');
   });
   it('Projects rail renders a compact project switcher, close button, and blue New Project button', () => {
     const handleClose = vi.fn();
@@ -98,6 +103,50 @@ describe('Batch Fixes Verification', () => {
     expect(handleDelete).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('btn-confirm-delete-project-p1'));
     expect(handleDelete).toHaveBeenCalledWith('p1');
+  });
+
+  it('Profile menu offers Profile, Settings, Theme and Sign out', () => {
+    const onOpenProfile = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onSignOut = vi.fn();
+
+    render(
+      <StructuralIndexRail
+        nodeCount={0}
+        projects={[{ id: 'p1', title: 'Biology Research', nodeCount: 3 }]}
+        activeProjectId="p1"
+        user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+        onOpenProfile={onOpenProfile}
+        onOpenSettings={onOpenSettings}
+        onSignOut={onSignOut}
+      />,
+    );
+
+    const profile = screen.getByTestId('rail-user-profile');
+    fireEvent.click(profile);
+    const menu = screen.getByTestId('profile-menu');
+    expect(menu).toBeInTheDocument();
+    expect(screen.getByTestId('profile-menu-profile')).toHaveTextContent('Profile');
+    expect(screen.getByTestId('profile-menu-settings')).toHaveTextContent('Settings');
+    expect(screen.getByTestId('profile-menu-theme')).toContainElement(screen.getByTestId('theme-toggle'));
+    expect(screen.getByTestId('btn-sign-out')).toHaveTextContent('Sign out');
+
+    fireEvent.click(screen.getByTestId('profile-menu-profile'));
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('profile-menu')).not.toBeInTheDocument();
+
+    fireEvent.click(profile);
+    fireEvent.click(screen.getByTestId('profile-menu-settings'));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('profile-menu')).not.toBeInTheDocument();
+
+    fireEvent.click(profile);
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark theme' }));
+    expect(localStorage.getItem('root.theme')).toBe('dark');
+
+    fireEvent.click(screen.getByTestId('btn-sign-out'));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('profile-menu')).not.toBeInTheDocument();
   });
 
   it('Projects rail uses friendly research-stage, word-count, and @-linking wording', () => {

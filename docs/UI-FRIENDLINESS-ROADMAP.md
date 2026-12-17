@@ -65,11 +65,11 @@
   - **Center/Right:** Focused view switcher (`Canvas | Split | Write`), `AI` assistant, `Share`, `+ Add Idea`, and `Inspector` toggle.
   - **Overflow (`···`) Menu:** Move secondary utilities (`History`, `Type filter`, `Read web page`) into a clean menu.
 
-### Step 7: Clickable Profile, Profile Page & Settings Page
-- [ ] **Clickable Profile Menu (`StructuralIndexRail.tsx`):** Replace the static user card and permanent red `Sign out` button with a clickable profile row that opens a popover (`Profile`, `Settings`, `Theme`, `Sign out`).
-- [ ] **New Routes (`src/routing/routes.ts`, `RootRouter.tsx`):** Add `/profile` and `/settings` routes protected by `AuthGuard`.
-- [ ] **Profile Page:** View/edit display name, initials/avatar, email, and password/security settings.
-- [ ] **Settings Page:** Consolidate settings into clear tabs, properly placing **AI Settings** inside Settings:
+### Step 7: Clickable Profile, Profile Page & Settings Page (Done)
+- [x] **Clickable Profile Menu (`StructuralIndexRail.tsx`):** Replace the static user card and permanent red `Sign out` button with a clickable profile row that opens a popover (`Profile`, `Settings`, `Theme`, `Sign out`).
+- [x] **New Routes (`src/routing/routes.ts`, `RootRouter.tsx`):** Add `/profile` and `/settings` routes protected by `AuthGuard`.
+- [x] **Profile Page:** View/edit display name, initials/avatar, email, and password/security settings.
+- [x] **Settings Page:** Consolidate settings into clear tabs, properly placing **AI Settings** inside Settings:
   - **General & Appearance** (Theme, default view)
   - **AI & Models** (migrated from `AiSettingsDialog.tsx` — model selection, API keys, usage)
   - **Plan & Billing** (migrated from `BillingSection` inside `AiSettingsDialog.tsx`)

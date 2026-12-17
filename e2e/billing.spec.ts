@@ -39,14 +39,16 @@ async function mockBilling(page: Page, status: typeof free | typeof pro = free):
 async function openAiSettings(page: Page): Promise<void> {
   await page.getByTestId('btn-ai-menu').click();
   await page.getByTestId(/btn-ai-(settings|setup)/).click();
+  await expect(page.getByTestId('settings-page')).toBeVisible();
   await expect(page.getByTestId('ai-settings')).toBeVisible();
 }
 
-test('upgrade to Pro from AI settings goes to Checkout', async ({ dashboard: page }) => {
+test('upgrade to Pro from Settings goes to Checkout', async ({ dashboard: page }) => {
   const seen = await mockBilling(page);
   await openDashboard(page);
   await openAiSettings(page);
 
+  await page.getByTestId('settings-tab-billing').click();
   const billing = page.getByTestId('billing-section');
   await expect(billing).toContainText('Pro adds drafting');
   await expect(page.getByTestId('billing-test-mode')).toBeVisible();
@@ -58,13 +60,14 @@ test('upgrade to Pro from AI settings goes to Checkout', async ({ dashboard: pag
 test('coming back from Checkout confirms the payment and shows Pro', async ({ dashboard: page }) => {
   const seen = await mockBilling(page);
   await page.goto('/dashboard?billing=success&session_id=cs_test_123');
-  await expect(page.getByTestId('ai-settings')).toBeVisible();
+  await expect(page.getByTestId('settings-page')).toBeVisible();
   await expect(page.getByText('Welcome to Pro.')).toBeVisible();
   await expect(page.getByTestId('billing-section')).toContainText('Pro renews on');
   await expect(page.getByTestId('billing-manage')).toBeVisible();
   expect(seen.syncs).toEqual(['cs_test_123']);
-  // The query string is gone, so a reload does not confirm it again.
-  expect(new URL(page.url()).search).toBe('');
+  // The Checkout parameters are gone, so a reload does not confirm it again.
+  expect(new URL(page.url()).searchParams.get('billing')).toBeNull();
+  expect(new URL(page.url()).searchParams.get('session_id')).toBeNull();
 });
 
 test('a cancelled Checkout says nothing was charged', async ({ dashboard: page }) => {

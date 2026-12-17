@@ -29,7 +29,6 @@ import {
   AiMenu,
   AiPanel,
   AiRequestError,
-  AiSettingsDialog,
   StartFromTopic,
   aiActions,
   aiApi,
@@ -513,7 +512,6 @@ export function AppShell(): JSX.Element {
   /* ------------------------------- AI ---------------------------------- */
 
   const aiBusy = useAiProposalStore((s) => s.pending !== null || s.proposal !== null);
-  const [isAiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiPanel, setAiPanel] = useState<{ open: boolean; tab: AiPanelTab }>({ open: false, tab: 'ask' });
   const [isObservationsOpen, setIsObservationsOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
@@ -708,6 +706,11 @@ export function AppShell(): JSX.Element {
     }),
     [focusIdea, showDocuments, openDocument, docs.documents],
   );
+  const navigateTo = useCallback((path: string) => {
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, []);
+
   const [draftingWithAi, setDraftingWithAi] = useState(false);
 
   useEffect(() => {
@@ -728,10 +731,10 @@ export function AppShell(): JSX.Element {
       await aiConfigActions.load(true);
       if (back.kind === 'success') {
         showSuccess(status?.plan === 'pro' ? 'Welcome to Pro.' : 'Payment received. Pro turns on in a moment.');
-        setAiSettingsOpen(true);
+        navigateTo('/settings?tab=billing');
       }
     })();
-  }, []);
+  }, [navigateTo]);
 
   // Suggestions belong to the project they were made for.
   useEffect(() => {
@@ -952,11 +955,6 @@ export function AppShell(): JSX.Element {
     else handleAddFreeIdea();
   }, [addIdeaParent, handleAddFreeIdea]);
 
-  const navigateTo = useCallback((path: string) => {
-    window.history.pushState({}, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, []);
-
   const handleSignOut = useCallback(async () => {
     try {
       await auth?.signOut();
@@ -1099,7 +1097,8 @@ export function AppShell(): JSX.Element {
             onOpenMethodology={isOwner ? handleToggleMethodology : undefined}
             isMethodologyOpen={isMethodologyOpen}
             methodologyDisabled={!isReady}
-            onOpenSettings={() => setAiSettingsOpen(true)}
+            onOpenSettings={() => navigateTo('/settings')}
+            onOpenProfile={() => navigateTo('/profile')}
           />
         </div>
 
@@ -1249,7 +1248,7 @@ export function AppShell(): JSX.Element {
               isOwner ? (
                 <AiMenu
                   onMapTopic={handleMapTopic}
-                  onOpenSettings={() => setAiSettingsOpen(true)}
+                  onOpenSettings={() => navigateTo('/settings?tab=ai')}
                   onOpenPanel={openAiPanel}
                   disabled={!isReady}
                 />
@@ -1516,8 +1515,6 @@ export function AppShell(): JSX.Element {
             onClose={() => setPassagePromptEdgeId(null)}
           />
         )}
-
-        {isAiSettingsOpen && <AiSettingsDialog onClose={() => setAiSettingsOpen(false)} />}
 
         <MethodologyDrawer
           open={isMethodologyOpen}

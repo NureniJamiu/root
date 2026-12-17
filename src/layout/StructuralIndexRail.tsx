@@ -4,6 +4,8 @@ import { ChevronDownIcon, PlusIcon } from '../nodes';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Kbd } from '../ui/Kbd';
+import { ThemeToggle } from '../ui/ThemeToggle';
+import { initialsFor } from '../lib/user';
 import { RootLogo } from './Logo';
 import {
   CanvasIcon,
@@ -88,6 +90,8 @@ export interface StructuralIndexRailProps {
   readonly dataAnalysisSlot?: ReactNode;
   /** Open Settings. */
   readonly onOpenSettings?: (() => void) | undefined;
+  /** Open the profile page. */
+  readonly onOpenProfile?: (() => void) | undefined;
 }
 
 type RailPopover = 'projects' | 'guide' | 'profile' | null;
@@ -113,13 +117,6 @@ const GUIDE_SHORTCUTS: ReadonlyArray<{ keys: readonly string[]; label: string }>
   { keys: ['Ctrl/⌘', 'Shift', 'Z'], label: 'Redo' },
   { keys: ['Alt', '1 2 3 4'], label: 'Canvas, split, write or library view' },
 ];
-
-function initialsFor(user: RailUser): string {
-  const source = user.name?.trim() || user.email;
-  const parts = source.split(/[\s@._-]+/).filter(Boolean);
-  const letters = parts.length > 1 ? `${parts[0]![0]}${parts[1]![0]}` : source.slice(0, 2);
-  return letters.toUpperCase();
-}
 
 export function StructuralIndexRail({
   nodeCount,
@@ -149,6 +146,7 @@ export function StructuralIndexRail({
   methodologyDisabled = false,
   dataAnalysisSlot,
   onOpenSettings,
+  onOpenProfile,
 }: StructuralIndexRailProps): JSX.Element {
   const [pendingProjectDelete, setPendingProjectDelete] = useState<ProjectItem | null>(null);
   const [pendingPurgeProject, setPendingPurgeProject] = useState<TrashedProjectItem | null>(null);
@@ -707,26 +705,66 @@ export function StructuralIndexRail({
 
           {user && (
             <div ref={profileRef} className="relative">
-              {openPopover === 'profile' && onSignOut && (
+              {openPopover === 'profile' && (
                 <div
-                  className="absolute left-0 right-0 bottom-[calc(100%+6px)] bg-panel border border-rule-strong rounded-[8px] p-1.5 z-50"
+                  className="absolute left-0 right-0 bottom-[calc(100%+6px)] bg-panel border border-rule-strong rounded-[8px] p-1.5 z-50 flex flex-col gap-0.5"
                   role="menu"
                   aria-label="Account"
                   data-testid="profile-menu"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenPopover(null);
-                      onSignOut();
-                    }}
-                    className="w-full h-8 px-2.5 flex items-center gap-2 rounded-[6px] font-sans text-[12px] font-medium text-danger hover:bg-danger-soft transition-colors cursor-pointer"
-                    data-testid="btn-sign-out"
+                  {onOpenProfile && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenPopover(null);
+                        onOpenProfile();
+                      }}
+                      className="w-full h-8 px-2.5 flex items-center gap-2 rounded-[6px] font-sans text-[12px] text-ink-read hover:bg-subtle hover:text-ink-strong transition-colors cursor-pointer"
+                      data-testid="profile-menu-profile"
+                    >
+                      Profile
+                    </button>
+                  )}
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenPopover(null);
+                        onOpenSettings();
+                      }}
+                      className="w-full h-8 px-2.5 flex items-center gap-2 rounded-[6px] font-sans text-[12px] text-ink-read hover:bg-subtle hover:text-ink-strong transition-colors cursor-pointer"
+                      data-testid="profile-menu-settings"
+                    >
+                      Settings
+                    </button>
+                  )}
+                  <div
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                    data-testid="profile-menu-theme"
                   >
-                    <SignOutIcon className="w-3.5 h-3.5" />
-                    Sign out
-                  </button>
+                    <span className="font-sans text-[12px] text-ink-read">Theme</span>
+                    <ThemeToggle />
+                  </div>
+                  {onSignOut && (
+                    <>
+                      <div className="h-px bg-rule my-1" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenPopover(null);
+                          onSignOut();
+                        }}
+                        className="w-full h-8 px-2.5 flex items-center gap-2 rounded-[6px] font-sans text-[12px] font-medium text-danger hover:bg-danger-soft transition-colors cursor-pointer"
+                        data-testid="btn-sign-out"
+                      >
+                        <SignOutIcon className="w-3.5 h-3.5" />
+                        Sign out
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
               <button

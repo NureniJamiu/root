@@ -1,16 +1,15 @@
 /**
- * AI settings: the person's plan and allowance, which model runs their AI
- * features, and their own API keys (sealed on the server, never shown again).
+ * AI settings: which model runs the AI features, the person's own API keys
+ * (sealed on the server, never shown again) and their monthly usage. Lives in
+ * the Settings page's AI & Models tab.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import { FEATURES, FEATURE_LABELS } from '../lib/ai/plans';
+import { FEATURE_LABELS } from '../lib/ai/plans';
 import { KEYED_PROVIDERS, PROVIDER_LABELS } from '../lib/ai/models';
 import type { KeyedProvider } from '../lib/ai/models';
 import type { AiTestResult } from '../lib/ai/contracts';
-import { BillingSection } from '../billing';
-import { useRouter } from '../routing';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { aiConfigActions, useAiConfigStore } from './aiConfig';
@@ -23,15 +22,15 @@ const KEY_LINKS: Record<KeyedProvider, { url: string; hint: string }> = {
   openrouter: { url: 'https://openrouter.ai/keys', hint: 'Includes free models (marked “:free”).' },
 };
 
-export interface AiSettingsDialogProps {
-  readonly onClose: () => void;
-}
-
-export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Element {
-  const { navigate } = useRouter();
+export function AiSettingsPanel(): JSX.Element {
   const config = useAiConfigStore((s) => s.config);
+  const status = useAiConfigStore((s) => s.status);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void aiConfigActions.load();
+  }, []);
 
   const run = async (work: () => Promise<void>): Promise<void> => {
     setBusy(true);
@@ -45,165 +44,116 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
     }
   };
 
+  if (!config) {
+    return (
+      <p className="m-0 font-sans text-[14px] text-ink-read" data-testid="ai-settings">
+        {status === 'error' ? 'AI settings could not be loaded. Try again shortly.' : 'Loading…'}
+      </p>
+    );
+  }
+
   return (
-    <div
-      className="root-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ai-settings-title"
-        className="root-modal-panel w-[560px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[8px]"
-        data-testid="ai-settings"
-      >
-        <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4">
-          <div>
-            <span className="font-sans text-[12px] font-medium text-muted">Settings</span>
-            <h2 id="ai-settings-title" className="m-0 font-sans text-[22px] font-normal text-ink-strong">
-              AI
-            </h2>
-          </div>
-          <Button size="sm" variant="ghost" onClick={onClose} aria-label="Close" data-testid="ai-settings-close">
-            Close
-          </Button>
+    <div className="flex flex-col gap-6" data-testid="ai-settings">
+      {error && (
+        <p className="m-0 font-sans text-[13px] text-question" role="alert">
+          {error}
+        </p>
+      )}
+
+      <Section title="This month">
+        <Allowance />
+      </Section>
+
+      {(config.acceptRates ?? []).some((r) => r.offered > 0) && (
+        <Section title="Suggestions kept this month">
+          <ul className="m-0 p-0 list-none grid grid-cols-2 gap-x-3 gap-y-1" data-testid="ai-accept-rates">
+            {(config.acceptRates ?? [])
+              .filter((r) => r.offered > 0)
+              .map((r) => (
+                <li key={r.feature} className="font-sans text-[13px] text-ink">
+                  {FEATURE_LABELS[r.feature]}{' '}
+                  <span className="font-sans text-[11.5px] text-muted">
+                    {r.accepted} of {r.offered} · {Math.round((r.accepted / r.offered) * 100)}%
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </Section>
+      )}
+
+      <Section title="Model">
+        <div className="flex flex-col gap-1" role="radiogroup" aria-label="Model">
+          <ModelRow
+            label="Automatic"
+            description="A fast model for suggestions and a stronger one for drafts."
+            checked={config.selectedModelId === null}
+            disabled={busy}
+            onSelect={() => void run(async () => aiConfigActions.set(await aiApi.setModel(null)))}
+            testId="ai-model-auto"
+          />
+          {config.models.map((m) => {
+            const usable = m.available && !m.locked;
+            const why = m.locked ? 'Pro plan or your own key' : !m.available ? 'Needs an API key' : null;
+            return (
+              <ModelRow
+                key={m.id}
+                label={m.label}
+                description={m.description}
+                badge={why ?? (m.tier === 'premium' ? 'Premium' : null)}
+                checked={config.selectedModelId === m.id}
+                disabled={busy || !usable}
+                onSelect={() => void run(async () => aiConfigActions.set(await aiApi.setModel(m.id)))}
+                testId={`ai-model-${m.id}`}
+              />
+            );
+          })}
         </div>
+      </Section>
 
-        {!config ? (
-          <p className="px-6 pb-6 m-0 font-sans text-[14px] text-ink-read">Loading…</p>
-        ) : (
-          <div className="px-6 pb-6 flex flex-col gap-6">
-            {error && (
-              <p className="m-0 font-sans text-[13px] text-question" role="alert">
-                {error}
-              </p>
-            )}
+      <Section title="Your API keys">
+        <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
+          Calls on your own key go straight to that provider and don&apos;t count against your monthly actions.
+          Keys are encrypted on the server and never shown again.
+        </p>
+        <div className="flex flex-col gap-2">
+          {KEYED_PROVIDERS.map((p) => (
+            <KeyRow
+              key={p}
+              provider={p}
+              last4={config.keys.find((k) => k.provider === p)?.last4 ?? null}
+              appHasKey={config.appProviders.includes(p)}
+              busy={busy}
+              onSave={(apiKey) => run(async () => aiConfigActions.set(await aiApi.setKey(p, apiKey)))}
+              onRemove={() => run(async () => aiConfigActions.set(await aiApi.removeKey(p)))}
+            />
+          ))}
+        </div>
+        <p className="m-0 font-sans text-[12px] leading-[18px] text-ink-3">
+          Free tiers may use what you send to improve the provider&apos;s models. Keep sensitive research on a
+          paid key.
+        </p>
+      </Section>
 
-            <Section title="Plan">
-              <Allowance />
-              <BillingSection />
-              <ul className="m-0 p-0 list-none grid grid-cols-2 gap-x-3 gap-y-1">
-                {FEATURES.map((f) => {
-                  const on = config.features.includes(f);
-                  return (
-                    <li key={f} className={`font-sans text-[13px] ${on ? 'text-ink' : 'text-faint'}`}>
-                      {on ? '✓' : '—'} {FEATURE_LABELS[f]}
-                      {!on && <span className="font-sans text-[11px] text-muted"> · Pro</span>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </Section>
+      <Section title="What the AI sees">
+        <ul className="m-0 pl-4 flex flex-col gap-1.5 font-sans text-[13px] leading-[19px] text-ink-2">
+          <li>
+            <span className="text-ink">Sent:</span> the topic, card, selection or question a feature needs, plus
+            the nearby context or matching passages. Nothing is sent until you ask.
+          </li>
+          <li>
+            <span className="text-ink">Kept:</span> only a usage row — feature, provider, model and time — so
+            your monthly actions count. Prompts and answers are not stored.
+          </li>
+          <li>
+            <span className="text-ink">Export or delete:</span> download a project any time from its Export
+            menu, or erase the account from the privacy page.
+          </li>
+        </ul>
+      </Section>
 
-            {(config.acceptRates ?? []).some((r) => r.offered > 0) && (
-              <Section title="Suggestions kept this month">
-                <ul className="m-0 p-0 list-none grid grid-cols-2 gap-x-3 gap-y-1" data-testid="ai-accept-rates">
-                  {(config.acceptRates ?? [])
-                    .filter((r) => r.offered > 0)
-                    .map((r) => (
-                      <li key={r.feature} className="font-sans text-[13px] text-ink">
-                        {FEATURE_LABELS[r.feature]}{' '}
-                        <span className="font-sans text-[11.5px] text-muted">
-                          {r.accepted} of {r.offered} · {Math.round((r.accepted / r.offered) * 100)}%
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              </Section>
-            )}
-
-            <Section title="Model">
-              <div className="flex flex-col gap-1" role="radiogroup" aria-label="Model">
-                <ModelRow
-                  label="Automatic"
-                  description="A fast model for suggestions and a stronger one for drafts."
-                  checked={config.selectedModelId === null}
-                  disabled={busy}
-                  onSelect={() => void run(async () => aiConfigActions.set(await aiApi.setModel(null)))}
-                  testId="ai-model-auto"
-                />
-                {config.models.map((m) => {
-                  const usable = m.available && !m.locked;
-                  const why = m.locked ? 'Pro plan or your own key' : !m.available ? 'Needs an API key' : null;
-                  return (
-                    <ModelRow
-                      key={m.id}
-                      label={m.label}
-                      description={m.description}
-                      badge={why ?? (m.tier === 'premium' ? 'Premium' : null)}
-                      checked={config.selectedModelId === m.id}
-                      disabled={busy || !usable}
-                      onSelect={() => void run(async () => aiConfigActions.set(await aiApi.setModel(m.id)))}
-                      testId={`ai-model-${m.id}`}
-                    />
-                  );
-                })}
-              </div>
-            </Section>
-
-            <Section title="Your API keys">
-              <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
-                Calls on your own key go straight to that provider and don&apos;t count against your monthly actions.
-                Keys are encrypted on the server and never shown again.
-              </p>
-              <div className="flex flex-col gap-2">
-                {KEYED_PROVIDERS.map((p) => (
-                  <KeyRow
-                    key={p}
-                    provider={p}
-                    last4={config.keys.find((k) => k.provider === p)?.last4 ?? null}
-                    appHasKey={config.appProviders.includes(p)}
-                    busy={busy}
-                    onSave={(apiKey) => run(async () => aiConfigActions.set(await aiApi.setKey(p, apiKey)))}
-                    onRemove={() => run(async () => aiConfigActions.set(await aiApi.removeKey(p)))}
-                  />
-                ))}
-              </div>
-              <p className="m-0 font-sans text-[12px] leading-[18px] text-ink-3">
-                Free tiers may use what you send to improve the provider&apos;s models. Keep sensitive research on a
-                paid key.
-              </p>
-            </Section>
-
-            <Section title="What the AI sees">
-              <ul className="m-0 pl-4 flex flex-col gap-1.5 font-sans text-[13px] leading-[19px] text-ink-2">
-                <li>
-                  <span className="text-ink">Sent:</span> the topic, card, selection or question a feature needs, plus
-                  the nearby context or matching passages. Nothing is sent until you ask.
-                </li>
-                <li>
-                  <span className="text-ink">Kept:</span> only a usage row — feature, provider, model and time — so
-                  your monthly actions count. Prompts and answers are not stored.
-                </li>
-                <li>
-                  <span className="text-ink">Export or delete:</span> download a project any time from its Export
-                  menu, or erase the account from the privacy page.
-                </li>
-              </ul>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  navigate('/privacy');
-                }}
-                className="mt-2 self-start font-sans text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
-                data-testid="ai-privacy-link"
-              >
-                Read the privacy page
-              </button>
-            </Section>
-
-            <Section title="Connection">
-              <ConnectionTest />
-            </Section>
-          </div>
-        )}
-      </div>
+      <Section title="Connection">
+        <ConnectionTest />
+      </Section>
     </div>
   );
 }
@@ -260,7 +210,13 @@ function ConnectionTest(): JSX.Element {
   );
 }
 
-function Section({ title, children }: { readonly title: string; readonly children: React.ReactNode }): JSX.Element {
+export function SettingsSection({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: React.ReactNode;
+}): JSX.Element {
   return (
     <section className="flex flex-col gap-2.5">
       <h3 className="m-0 font-sans text-[12px] font-medium text-ink-3">{title}</h3>
@@ -268,6 +224,8 @@ function Section({ title, children }: { readonly title: string; readonly childre
     </section>
   );
 }
+
+const Section = SettingsSection;
 
 function ModelRow({
   label,

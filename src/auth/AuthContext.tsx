@@ -5,12 +5,14 @@ import { authClient } from '../lib/auth-client';
 interface AuthContextValue extends AuthState {
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Ask the server for the current session again (after a profile edit). */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { readonly children: React.ReactNode }): JSX.Element {
-  const { data: session, isPending: isLoading } = authClient.useSession();
+  const { data: session, isPending: isLoading, refetch } = authClient.useSession();
 
   const user: AuthUser | null = session?.user
     ? {
@@ -31,6 +33,10 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     await authClient.signOut();
   }, []);
 
+  const refresh = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -38,8 +44,9 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       isLoading,
       signIn,
       signOut,
+      refresh,
     }),
-    [user, isLoading, signIn, signOut],
+    [user, isLoading, signIn, signOut, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
