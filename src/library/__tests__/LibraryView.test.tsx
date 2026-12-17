@@ -244,7 +244,7 @@ describe('LibraryView', () => {
     expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Add a source');
     expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Read and annotate');
     expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Use it in your projects');
-    expect(screen.getByTestId('library-empty-learn')).toHaveAttribute('href', '/about');
+    expect(screen.getByTestId('library-empty-learn')).toHaveAttribute('href', '/learn');
   });
 
   it('deletes all selected entries after a warning confirmation', async () => {

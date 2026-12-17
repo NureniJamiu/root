@@ -13,6 +13,16 @@ describe('matchRoute', () => {
     expect(matchRoute('/settings')).toBe('/settings');
   });
 
+  it('resolves the academy catalog and lesson routes', () => {
+    expect(matchRoute('/learn')).toBe('/learn');
+    expect(matchRoute('/learn/')).toBe('/learn');
+    expect(matchRoute('/learn/foundations/how-root-works')).toBe('/learn/foundations/how-root-works');
+    expect(matchRoute('/learn/foundations/how-root-works/')).toBe('/learn/foundations/how-root-works');
+    expect(matchRoute('/learn/foundations/how-root-works?from=home#takeaway')).toBe(
+      '/learn/foundations/how-root-works',
+    );
+  });
+
   it('resolves the signed-in account pages with their query string intact to the route', () => {
     expect(matchRoute('/settings?tab=ai')).toBe('/settings');
     expect(matchRoute('/settings/?tab=billing')).toBe('/settings');

@@ -94,6 +94,8 @@ export interface StructuralIndexRailProps {
   readonly onOpenSettings?: (() => void) | undefined;
   /** Open the profile page. */
   readonly onOpenProfile?: (() => void) | undefined;
+  /** Open Root Academy (the guide popover's learning link). */
+  readonly onOpenAcademy?: (() => void) | undefined;
   /** Open the Checks panel. */
   readonly onOpenChecks?: (() => void) | undefined;
   readonly isChecksOpen?: boolean;
@@ -159,6 +161,7 @@ export function StructuralIndexRail({
   dataAnalysisSlot,
   onOpenSettings,
   onOpenProfile,
+  onOpenAcademy,
   onOpenChecks,
   isChecksOpen = false,
   checksCount = 0,
@@ -762,6 +765,23 @@ export function StructuralIndexRail({
                     </li>
                   ))}
                 </ul>
+                {onOpenAcademy && (
+                  <>
+                    <div className="h-px bg-rule my-2.5" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenPopover(null);
+                        onOpenAcademy();
+                      }}
+                      className="w-full h-8 px-2 flex items-center justify-between gap-2 rounded-[6px] border border-rule bg-panel-2 font-sans text-[12px] text-ink-3 hover:text-ink-strong hover:border-rule-strong transition-colors cursor-pointer"
+                      data-testid="guide-academy-link"
+                    >
+                      <span>Open Root Academy</span>
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
             <button

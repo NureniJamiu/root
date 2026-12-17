@@ -1,10 +1,9 @@
 /**
- * A small, reusable link to the learning / tutorial home.
+ * A small, reusable link to Root Academy.
  *
- * The standalone tutorial lives outside the workbench today, so the link
- * defaults to the public About page. Set `VITE_LEARN_URL` (for example to the
- * learning subdomain) to point every empty-state hint at it without touching
- * the components.
+ * The academy is served from this app at `/learn`. Set `VITE_LEARN_URL` (for
+ * example to a separate learning site) to point every empty-state hint
+ * somewhere else without touching the components.
  */
 import type { ReactNode } from 'react';
 
@@ -14,7 +13,7 @@ const configuredLearnUrl = import.meta.env.VITE_LEARN_URL;
 export const LEARNING_URL = (
   typeof configuredLearnUrl === 'string' && configuredLearnUrl.trim()
     ? configuredLearnUrl.trim()
-    : '/about'
+    : '/learn'
 ).replace(/\/+$/, '');
 
 export interface LearnLinkProps {

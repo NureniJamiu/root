@@ -9,6 +9,9 @@ const LandingPage = lazy(() => import('../pages/public/LandingPage').then((m) =>
 const AboutPage = lazy(() => import('../pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 const PricingPage = lazy(() => import('../pages/public/PricingPage').then((m) => ({ default: m.PricingPage })));
 const PrivacyPage = lazy(() => import('../pages/public/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
+// Academy pages share the public shell's editorial type and landing styles.
+const AcademyPage = lazy(() => import('../pages/learn/AcademyPage').then((m) => ({ default: m.AcademyPage })));
+const LessonPage = lazy(() => import('../pages/learn/LessonPage').then((m) => ({ default: m.LessonPage })));
 const DashboardPage = lazy(() => import('../pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const ProfilePage = lazy(() => import('../pages/account/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const SettingsPage = lazy(() => import('../pages/account/SettingsPage').then((m) => ({ default: m.SettingsPage })));
@@ -29,6 +32,8 @@ function Route(): JSX.Element {
       return <PricingPage />;
     case '/privacy':
       return <PrivacyPage />;
+    case '/learn':
+      return <AcademyPage />;
     case '/auth/login':
       return <LoginPage />;
     case '/auth/register':
@@ -46,6 +51,7 @@ function Route(): JSX.Element {
     case '/settings':
       return <SettingsPage />;
     default:
+      if (currentRoute.startsWith('/learn/')) return <LessonPage />;
       return <LandingPage />;
   }
 }

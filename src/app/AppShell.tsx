@@ -1106,6 +1106,7 @@ export function AppShell(): JSX.Element {
             readinessDisabled={!isReady}
             onOpenSettings={() => navigateTo('/settings')}
             onOpenProfile={() => navigateTo('/profile')}
+            onOpenAcademy={() => navigateTo('/learn')}
           />
         </div>
 

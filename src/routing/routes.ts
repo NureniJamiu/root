@@ -7,6 +7,8 @@ export type AppRoute =
   | '/about'
   | '/pricing'
   | '/privacy'
+  | '/learn'
+  | `/learn/${string}`
   | '/auth/login'
   | '/auth/register'
   | '/auth/forgot-password'
@@ -29,6 +31,9 @@ export function matchRoute(pathname: string): AppRoute {
   // picks the route.
   const pathOnly = pathname.split('?')[0]!.split('#')[0]!;
   const cleanPath = pathOnly.replace(/\/+$/, '') || '/';
+
+  if (cleanPath === '/learn' || cleanPath === '/learn/') return '/learn';
+  if (cleanPath.startsWith('/learn/')) return cleanPath as `/learn/${string}`;
 
   switch (cleanPath) {
     case '':

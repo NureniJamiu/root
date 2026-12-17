@@ -174,7 +174,7 @@ describe('App shell — integration', () => {
     expect(screen.getByTestId('empty-canvas-hint')).toHaveTextContent(
       'Double-click anywhere to add your first idea',
     );
-    expect(screen.getByTestId('empty-canvas-learn')).toHaveAttribute('href', '/about');
+    expect(screen.getByTestId('empty-canvas-learn')).toHaveAttribute('href', '/learn');
     expect(useCanvasStore.getState().canvas.nodes).toHaveLength(0);
     expect(useCanvasStore.getState().editor.openNodeId).toBeNull();
   });
