@@ -155,8 +155,8 @@ export function StructuralIndexRail({
               onSetStartingPoint(project.id);
             }}
             className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-ink-strong hover:bg-sunken-2 rounded-[6px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
-            title="Set where you are with this research"
-            aria-label={`Set the starting point of ${title}`}
+            title="Research stage"
+            aria-label={`Choose the research stage for ${title}`}
             data-testid={`btn-starting-point-${project.id}`}
           >
             <CompassIcon className="w-3.5 h-3.5" />
@@ -332,7 +332,7 @@ export function StructuralIndexRail({
           <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 flex flex-col gap-0.5">
             {documents.length === 0 ? (
               <p className="px-3 py-1 m-0 font-sans text-[13px] leading-[18px] text-muted">
-                Write up your research next to the canvas. Cite ideas with @.
+                Write up your research next to the canvas. Type @ to link an idea or source.
               </p>
             ) : (
               documents.map((doc) => {
@@ -358,7 +358,7 @@ export function StructuralIndexRail({
                       </span>
                     </button>
                     <span className="font-sans text-[11px] text-muted shrink-0 group-hover:hidden">
-                      {doc.wordCount} w
+                      {doc.wordCount} {doc.wordCount === 1 ? 'word' : 'words'}
                     </span>
                     {onDeleteDocument && (
                       <button

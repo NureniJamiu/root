@@ -11,9 +11,9 @@ import type { DismissedObservation } from '../lib/library-store';
 /** Client-side abort timeout for `POST /api/ai/observe` (Requirement 17.12). */
 export const OBSERVE_TIMEOUT_MS = 60_000;
 
-/** Default error message when AI observations fail or time out (Requirement 17.12). */
-export const OBSERVE_FAILURE_MESSAGE = 'AI observations could not be produced. Please try again.';
-export const OBSERVE_TIMEOUT_MESSAGE = 'AI observations could not be produced within 60 seconds. Please try again.';
+/** Default error message when AI checks fail or time out (Requirement 17.12). */
+export const OBSERVE_FAILURE_MESSAGE = 'The AI check could not finish. Please try again.';
+export const OBSERVE_TIMEOUT_MESSAGE = 'The AI check took longer than 60 seconds. Please try again.';
 
 export interface ObserveApiResponse {
   readonly projectId: string;
@@ -74,13 +74,13 @@ export async function listDismissedObservations(
     });
   } catch (err) {
     if (isAbortError(err)) throw new ObservationRequestError('Request cancelled.', 0, 'aborted');
-    throw new ObservationRequestError('Could not load dismissed observations.', 0, 'network');
+    throw new ObservationRequestError('Could not load dismissed checks.', 0, 'network');
   }
 
   if (!res.ok) {
     const body = await parseErrorBody(res);
     throw new ObservationRequestError(
-      body.error ?? 'Could not load dismissed observations.',
+      body.error ?? 'Could not load dismissed checks.',
       res.status,
       body.code,
     );
@@ -109,13 +109,13 @@ export async function dismissObservation(
     });
   } catch (err) {
     if (isAbortError(err)) throw new ObservationRequestError('Request cancelled.', 0, 'aborted');
-    throw new ObservationRequestError('Could not save observation dismissal.', 0, 'network');
+    throw new ObservationRequestError('Could not save that dismissal.', 0, 'network');
   }
 
   if (!res.ok) {
     const body = await parseErrorBody(res);
     throw new ObservationRequestError(
-      body.error ?? 'Could not save observation dismissal.',
+      body.error ?? 'Could not save that dismissal.',
       res.status,
       body.code,
     );
@@ -165,7 +165,7 @@ export async function requestAiObservations(
       const body = await parseErrorBody(res);
       if (res.status === 403 && body.code === 'upgrade') {
         throw new ObservationRequestError(
-          body.error ?? 'AI observations require the Pro plan.',
+          body.error ?? 'AI checks require the Pro plan.',
           res.status,
           'upgrade',
         );

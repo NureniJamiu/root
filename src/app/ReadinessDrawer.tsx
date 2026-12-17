@@ -1,5 +1,5 @@
 /**
- * `ReadinessDrawer` — the on-demand Research Readiness Assessment workspace
+ * `ReadinessDrawer` — the on-demand Research Review workspace
  * lens (`product-decisions.md` §10g, §0.1, §0.2).
  *
  * Docked as a right-side lens over the workspace (not a separate route) so
@@ -8,9 +8,9 @@
  *
  * Uses the exact same `buildDeterministicObservations` + `buildReadinessReport`
  * engine as `ObservationsPanel` and separates findings strictly into:
- *   - `Actual error` (deterministic only)
- *   - `Potential weakness` (AI semantic review)
- *   - `Needs human judgment` (deterministic conflicts + AI abstentions)
+ *   - `Missing or broken` (automatic checks only)
+ *   - `Worth strengthening` (AI review)
+ *   - `For you to decide` (conflicts + AI abstentions)
  * Never computes or displays a numeric score out of 100.
  */
 
@@ -46,6 +46,7 @@ import {
   useObservationsStore,
 } from '../observations';
 import { Button } from '../ui/Button';
+import { ASSESSMENT_SEVERITY_LABELS } from '../ui/assessmentLabels';
 
 export interface ReadinessDrawerProps {
   readonly projectId: string;
@@ -75,11 +76,7 @@ const SHORT_STAGE: Record<StageId, string> = {
   documentation: 'Writing',
 };
 
-const SEVERITY_LABEL: Record<AssessmentSeverity, string> = {
-  error: 'Actual error',
-  weakness: 'Potential weakness',
-  'needs-human-judgment': 'Needs human judgment',
-};
+const SEVERITY_LABEL = ASSESSMENT_SEVERITY_LABELS;
 
 const SEVERITY_BADGE_STYLE: Record<AssessmentSeverity, string> = {
   error: 'border-danger/40 text-danger bg-danger-soft',
@@ -310,17 +307,17 @@ export function ReadinessDrawer({
   return (
     <aside
       className="absolute top-0 right-0 bottom-0 z-30 w-[520px] max-w-full bg-panel border-l border-rule-strong flex flex-col"
-      aria-label="Research Readiness Assessment"
+      aria-label="Research Review"
       data-testid="readiness-drawer"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 h-11 border-b border-rule shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="font-sans text-[15px] font-medium text-ink-strong m-0 truncate">
-            Readiness Assessment
+            Research Review
           </h2>
           <span className="font-sans text-[11px] uppercase tracking-wider text-muted">
-            No score · Evidence-anchored
+            No score · Based on your evidence
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -340,7 +337,7 @@ export function ReadinessDrawer({
             size="sm"
             variant="ghost"
             onClick={onClose}
-            aria-label="Close Readiness Assessment"
+            aria-label="Close Research Review"
             data-testid="readiness-close"
           >
             Close
@@ -352,16 +349,16 @@ export function ReadinessDrawer({
         {/* Three-way severity summary strip */}
         <section
           className="grid grid-cols-3 gap-2"
-          aria-label="Severity summary"
+          aria-label="Review summary"
           data-testid="readiness-summary"
         >
           {(
             [
-              ['error', 'Actual errors', report.counts.error, 'readiness-count-error'],
-              ['weakness', 'Potential weaknesses', report.counts.weakness, 'readiness-count-weakness'],
+              ['error', 'Missing or broken', report.counts.error, 'readiness-count-error'],
+              ['weakness', 'Worth strengthening', report.counts.weakness, 'readiness-count-weakness'],
               [
                 'needs-human-judgment',
-                'Needs human judgment',
+                'For you to decide',
                 report.counts.needsHumanJudgment,
                 'readiness-count-judgment',
               ],
@@ -394,7 +391,7 @@ export function ReadinessDrawer({
         <section aria-label="Stage breakdown" data-testid="readiness-stages">
           <div className="flex items-center justify-between mb-1.5">
             <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
-              8-Stage Coverage
+              Stage coverage
             </h3>
             {stageFilter !== 'all' && (
               <div className="flex items-center gap-2">
@@ -452,11 +449,11 @@ export function ReadinessDrawer({
         {/* Provenance & Integrity Ledger */}
         <section
           className="border border-rule rounded-[6px] bg-canvas p-2.5 flex flex-col gap-1"
-          aria-label="Provenance and integrity ledger"
+          aria-label="Source and consistency summary"
           data-testid="readiness-provenance"
         >
           <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
-            Provenance &amp; Integrity
+            Sources &amp; consistency
           </h3>
           <p className="m-0 font-sans text-[11.5px] text-ink-read leading-relaxed">
             Cards: {report.provenance.totalNodes} ({report.provenance.byOrigin.researcher} researcher ·{' '}
@@ -476,16 +473,16 @@ export function ReadinessDrawer({
         {/* On-demand AI semantic & judgment audit */}
         <section
           className="border border-rule rounded-[6px] bg-canvas p-2.5 flex flex-col gap-2"
-          aria-label="AI semantic and judgment check"
+          aria-label="AI check"
           data-testid="readiness-ai-section"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
-                AI Semantic &amp; Judgment Check
+                AI check
               </h3>
               <p className="m-0 font-sans text-[12px] text-ink-3">
-                Checks claim-to-passage fit and flags questions needing human judgment.
+                Looks for claims that do not match their cited passage, and questions that need your judgment.
               </p>
             </div>
             {aiReviewAllowed && (
@@ -496,13 +493,13 @@ export function ReadinessDrawer({
                 onClick={() => void runAiReview()}
                 data-testid="readiness-ai-run"
               >
-                {aiReviewState.loading ? 'Checking…' : aiReviewState.checkedAt ? 'Re-run check' : 'Run semantic check'}
+                {aiReviewState.loading ? 'Checking…' : aiReviewState.checkedAt ? 'Check again' : 'Run AI check'}
               </Button>
             )}
           </div>
           {!aiReviewAllowed && (
             <p className="m-0 font-sans text-[12.5px] text-ink-read" data-testid="readiness-ai-pro-note">
-              Deterministic structural checks run automatically on Free. Semantic &amp; judgment audit requires Pro.
+              Basic checks run automatically on Free. The AI check is part of Pro.
             </p>
           )}
           {aiReviewState.checkedAt && !aiReviewState.loading && (
@@ -513,10 +510,10 @@ export function ReadinessDrawer({
         </section>
 
         {/* Object-anchored issues */}
-        <section aria-label="Assessment items" data-testid="readiness-issues">
+        <section aria-label="Review items" data-testid="readiness-issues">
           <div className="flex items-center justify-between gap-2 mb-2">
             <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
-              Object-Anchored Issues ({visibleItems.length})
+              Things to review ({visibleItems.length})
             </h3>
             {report.counts.dismissed > 0 && (
               <label className="flex items-center gap-1.5 font-sans text-[11px] text-muted cursor-pointer">
@@ -533,7 +530,7 @@ export function ReadinessDrawer({
 
           {visibleItems.length === 0 ? (
             <p className="m-0 font-sans text-[13px] text-muted py-2" data-testid="readiness-issues-empty">
-              No assessment items match the current filters.
+              Nothing matches these filters.
             </p>
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col gap-2">
@@ -553,8 +550,11 @@ export function ReadinessDrawer({
                       >
                         {SEVERITY_LABEL[item.severity]}
                       </span>
-                      <span className="font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] bg-sunken-2 text-muted">
-                        {item.origin === 'deterministic' ? item.ruleId ?? item.kind : `AI · ${item.aiKind ?? 'review'}`}
+                      <span
+                        className="font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] bg-sunken-2 text-muted"
+                        title={item.ruleId ?? item.aiKind}
+                      >
+                        {item.origin === 'deterministic' ? 'Automatic check' : 'AI check'}
                       </span>
                       <span className="font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] border border-rule text-muted">
                         {SHORT_STAGE[item.stage]}
@@ -633,7 +633,7 @@ export function ReadinessDrawer({
                             onClick={() => onSelectEdge(edgeId)}
                             className="font-sans text-[11.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
                           >
-                            Inspect connector
+                            View connector
                           </button>
                         ))}
                       {item.entryIds.map((entryId) => (

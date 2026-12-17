@@ -17,6 +17,7 @@ import { useLibraryStore } from '../library';
 import { LIMITATIONS_POLICY } from '../lib/ai/limitations';
 import { buildDeterministicObservations, getProjectAiReview, useObservationsStore } from '../observations';
 import { Button } from '../ui/Button';
+import { ASSESSMENT_SEVERITY_LABELS } from '../ui/assessmentLabels';
 
 import {
   INTEGRITY_NON_GOAL,
@@ -221,11 +222,11 @@ export function IntegrityDrawer({ projectId, open, onClose, onFocusNode }: Integ
         <section className={SECTION} aria-label="Claim verification" data-testid="integrity-claims">
           <h3 className={`${MONO} m-0`}>C · Claim verification</h3>
           <p className="m-0 font-sans text-[12px] leading-[17px] text-ink-3">
-            From the latest AI review. These are potential weaknesses, not errors.
+            From the latest AI review. These are worth strengthening, not missing or broken.
           </p>
           {claims.length === 0 ? (
             <p className="m-0 font-sans text-[12.5px] text-ink-3" data-testid="integrity-claims-empty">
-              No AI review yet. Run the gap check in readiness to add one.
+              No AI review yet. Run the gap check in Research Review to add one.
             </p>
           ) : (
             <List>
@@ -233,7 +234,9 @@ export function IntegrityDrawer({ projectId, open, onClose, onFocusNode }: Integ
                 <Row key={`claim-${i}`}>
                   <span className="text-ink">{claim.title}</span>
                   <span className="block">{claim.description}</span>
-                  <span className="block font-sans text-[11px] text-muted">potential weakness</span>
+                  <span className="block font-sans text-[11px] text-muted">
+                    {ASSESSMENT_SEVERITY_LABELS.weakness.toLowerCase()}
+                  </span>
                 </Row>
               ))}
             </List>
@@ -263,7 +266,9 @@ export function IntegrityDrawer({ projectId, open, onClose, onFocusNode }: Integ
                   <span className="text-ink">{item.title}</span>
                   <span className="block">{item.description}</span>
                   <span className="block font-sans text-[11px] text-muted">
-                    {item.severity === 'error' ? 'actual error' : 'needs human judgment'}
+                    {item.severity === 'error'
+                      ? ASSESSMENT_SEVERITY_LABELS.error.toLowerCase()
+                      : ASSESSMENT_SEVERITY_LABELS['needs-human-judgment'].toLowerCase()}
                   </span>
                 </Row>
               ))}

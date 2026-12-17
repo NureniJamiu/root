@@ -1,6 +1,6 @@
 /**
  * `ObservationsPanel` and `ObservationsToggle` — the researcher-controlled
- * Observations surface for a project (Requirements 14.9, 14.14, 17.1–17.13).
+ * Checks surface for a project (Requirements 14.9, 14.14, 17.1–17.13).
  *
  * Key invariants:
  *   - Closed by default and opens ONLY when the researcher activates
@@ -29,6 +29,7 @@ import type { AssessmentSeverity, PassageAnchor, UUID } from '../data';
 import { ObservationsIcon } from '../layout/panelIcons';
 import { useLibraryStore } from '../library';
 import { Button } from '../ui/Button';
+import { ASSESSMENT_SEVERITY_LABELS } from '../ui/assessmentLabels';
 import { buildDeterministicObservations, filterActiveObservations } from './deterministic';
 import type { DeterministicObservation } from './deterministic';
 import {
@@ -65,8 +66,8 @@ export function ObservationsToggle({
       aria-expanded={open}
       aria-pressed={open}
       className={`!px-2 text-[12px] ${open ? 'bg-sunken-2 text-ink-strong' : ''}`}
-      title="Open Observations panel"
-      aria-label={!open && count > 0 ? `Observations (${count})` : 'Observations'}
+      title="Open checks panel"
+      aria-label={!open && count > 0 ? `Checks (${count})` : 'Checks'}
       icon={<ObservationsIcon className="w-3.5 h-3.5" />}
       data-testid="observations-toggle"
     >
@@ -74,7 +75,7 @@ export function ObservationsToggle({
         <span
           className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-white font-sans text-[11px] font-medium leading-none"
           data-testid="observations-count"
-          aria-label={`${count} current ${count === 1 ? 'observation' : 'observations'}`}
+          aria-label={`${count} current ${count === 1 ? 'check' : 'checks'}`}
         >
           {count}
         </span>
@@ -151,7 +152,7 @@ export interface ObservationsPanelProps {
   readonly onOpenEntry?: ((entryId: string) => void) | undefined;
   /** Open a Passage_Anchor in the Source_Reader (Reqs 17.4, 17.5). */
   readonly onOpenAnchor?: ((anchor: PassageAnchor) => void) | undefined;
-  /** Open the full Research Readiness Assessment workspace lens (M3). */
+  /** Open the full Research Review workspace lens (M3). */
   readonly onOpenReadiness?: (() => void) | undefined;
   /** Optional override for plan gate (`useAiFeature('ai.observe')` by default). */
   readonly aiObserveAllowed?: boolean | undefined;
@@ -160,17 +161,13 @@ export interface ObservationsPanelProps {
 }
 
 const KIND_BADGE: Record<DeterministicObservation['kind'], string> = {
-  rule: 'Rule',
+  rule: 'Automatic check',
   contradiction: 'Contradiction',
   conflict: 'Literature conflict',
   'incomplete-citation': 'Incomplete citation',
 };
 
-const SEVERITY_LABEL: Record<AssessmentSeverity, string> = {
-  error: 'Actual error',
-  weakness: 'Potential weakness',
-  'needs-human-judgment': 'Needs human judgment',
-};
+const SEVERITY_LABEL = ASSESSMENT_SEVERITY_LABELS;
 
 const SEVERITY_PILL_STYLE: Record<AssessmentSeverity, string> = {
   error: 'border-danger/40 text-danger bg-danger-soft',
@@ -238,15 +235,15 @@ export function ObservationsPanel({
 
   async function handleRunAiObserve(): Promise<void> {
     if (!aiObserveAllowed || aiState.loading) return;
-    showLoading('Running AI observations…', { key: 'ai-observe' });
+    showLoading('Running AI checks…', { key: 'ai-observe' });
     const entries = await observationsActions.runAiObserve(projectId, {
       ...(observeTimeoutMs !== undefined ? { timeoutMs: observeTimeoutMs } : {}),
     });
     if (entries !== null) {
       const message =
         entries.length === 0
-          ? 'No AI observations found.'
-          : `Found ${entries.length} AI ${entries.length === 1 ? 'observation' : 'observations'}.`;
+          ? 'No AI checks found.'
+          : `Found ${entries.length} AI ${entries.length === 1 ? 'check' : 'checks'}.`;
       showSuccess(message, { key: 'ai-observe' });
       return;
     }
@@ -281,14 +278,14 @@ export function ObservationsPanel({
     <aside
       className="absolute top-0 right-0 bottom-0 z-30 w-[420px] max-w-full bg-panel border-l border-rule-strong flex flex-col"
       style={{ boxShadow: '-10px 0 28px rgb(var(--shadow) / 0.10)' }}
-      aria-label="Observations"
+      aria-label="Checks"
       data-testid="observations-panel"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3 h-11 border-b border-rule shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="font-sans text-[15px] font-medium text-ink-strong m-0 truncate">
-            Observations
+            Checks
           </h2>
           {currentCount > 0 && (
             <span className="font-sans text-[11px] text-muted" data-testid="observations-panel-count">
@@ -304,14 +301,14 @@ export function ObservationsPanel({
               onClick={onOpenReadiness}
               data-testid="observations-open-readiness"
             >
-              Readiness
+              Review
             </Button>
           )}
           <Button
             size="sm"
             variant="ghost"
             onClick={onClose}
-            aria-label="Close Observations panel"
+            aria-label="Close checks panel"
             data-testid="observations-close"
           >
             Close
@@ -321,8 +318,8 @@ export function ObservationsPanel({
 
       {/* Scrollable body */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-5 select-text">
-        {/* Deterministic Observations */}
-        <section aria-label="Deterministic observations" data-testid="observations-deterministic-section">
+        {/* Automatic checks */}
+        <section aria-label="Automatic checks" data-testid="observations-deterministic-section">
           <div className="flex items-center justify-between mb-2">
             <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
               Structural &amp; Citation Checks
@@ -331,12 +328,12 @@ export function ObservationsPanel({
           </div>
 
           {deterministic.length > 0 && (
-            <div className="flex items-center gap-1 mb-2" role="group" aria-label="Filter by severity">
+            <div className="flex flex-wrap items-center gap-1 mb-2" role="group" aria-label="Filter checks">
               {(
                 [
                   ['all', 'All'],
-                  ['error', 'Errors'],
-                  ['needs-human-judgment', 'Judgment'],
+                  ['error', 'Missing or broken'],
+                  ['needs-human-judgment', 'For you to decide'],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -363,8 +360,8 @@ export function ObservationsPanel({
               data-testid="observations-deterministic-empty"
             >
               {deterministic.length === 0
-                ? 'No structural observations right now.'
-                : 'No observations match this filter.'}
+                ? 'No checks need attention right now.'
+                : 'No checks match this filter.'}
             </p>
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col gap-2">
@@ -386,9 +383,11 @@ export function ObservationsPanel({
                         >
                           {SEVERITY_LABEL[obs.severity]}
                         </span>
-                        <span className="inline-block font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] bg-sunken-2 text-muted">
+                        <span
+                          className="inline-block font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] bg-sunken-2 text-muted"
+                          title={obs.ruleId}
+                        >
                           {KIND_BADGE[obs.kind]}
-                          {obs.ruleId ? ` · ${obs.ruleId}` : ''}
                         </span>
                       </div>
                       <p className="font-sans text-[13px] font-medium text-ink-strong m-0 leading-snug">
@@ -481,11 +480,11 @@ export function ObservationsPanel({
 
         <div className="h-px bg-rule" />
 
-        {/* AI Observations (Reqs 17.5–17.8, 17.11–17.13) */}
-        <section aria-label="AI observations" data-testid="observations-ai-section">
+        {/* AI checks (Reqs 17.5–17.8, 17.11–17.13) */}
+        <section aria-label="AI checks" data-testid="observations-ai-section">
           <div className="flex items-center justify-between gap-2 mb-2">
             <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
-              AI Observations
+              AI checks
             </h3>
             {aiObserveAllowed && (
               <Button
@@ -495,7 +494,7 @@ export function ObservationsPanel({
                 onClick={() => void handleRunAiObserve()}
                 data-testid="ai-observe-run"
               >
-                {aiState.loading ? 'Observing…' : 'Run AI observations'}
+                {aiState.loading ? 'Checking…' : 'Run AI checks'}
               </Button>
             )}
           </div>
@@ -505,7 +504,7 @@ export function ObservationsPanel({
               className="font-sans text-[13px] leading-[19px] text-ink-read m-0 border border-rule rounded-[6px] bg-canvas p-2.5"
               data-testid="ai-observe-pro-required"
             >
-              AI observations require the Pro plan.
+              AI checks require the Pro plan.
             </p>
           ) : (
             <div className="flex flex-col gap-2.5">
@@ -517,7 +516,7 @@ export function ObservationsPanel({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-sans text-[11px] uppercase tracking-wide text-accent">
-                      Staged proposal · {observeProposal.observationTitle}
+                      Preview · {observeProposal.observationTitle}
                     </span>
                   </div>
 
@@ -594,7 +593,7 @@ export function ObservationsPanel({
                   className="font-sans text-[13px] text-muted m-0 py-1"
                   data-testid="observations-ai-empty"
                 >
-                  Run AI observations to look for cross-paper patterns grounded in your accepted evidence.
+                  Run AI checks to look for cross-paper patterns grounded in your accepted evidence.
                 </p>
               )}
 
@@ -618,7 +617,7 @@ export function ObservationsPanel({
                                 {SEVERITY_LABEL.weakness}
                               </span>
                               <span className="inline-block font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] bg-sunken-2 text-muted">
-                                AI proposal
+                                AI suggestion
                               </span>
                             </div>
                             <p className="font-sans text-[13px] font-medium text-ink-strong m-0 leading-snug">
@@ -671,7 +670,7 @@ export function ObservationsPanel({
                               onClick={() => handleProposeOnCanvas(entry)}
                               data-testid={`ai-observe-propose-${entry.key}`}
                             >
-                              Propose on canvas
+                              Show on canvas
                             </Button>
                           </div>
                         )}

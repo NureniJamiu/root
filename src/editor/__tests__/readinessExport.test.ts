@@ -84,12 +84,12 @@ describe('readinessExport', () => {
       modelLabel: 'Gemini Test',
     });
 
-    expect(readinessExportFileName('Sleep Study')).toBe('Sleep Study - Readiness Assessment.md');
-    expect(md).toContain('# Research Readiness Assessment — Sleep Study');
-    expect(md).toContain('Actual errors (deterministic) | 1');
-    expect(md).toContain('Needs human judgment | 1');
-    expect(md).toContain('## Stage Coverage');
-    expect(md).toContain('## Provenance & Integrity Ledger');
+    expect(readinessExportFileName('Sleep Study')).toBe('Sleep Study - Research Review.md');
+    expect(md).toContain('# Research Review — Sleep Study');
+    expect(md).toContain('Missing or broken (automatic checks) | 1');
+    expect(md).toContain('For you to decide | 1');
+    expect(md).toContain('## Stage coverage');
+    expect(md).toContain('## Sources & consistency');
     expect(md).toContain('rule `objective-without-rq` v1');
     expect(md).toContain('Cohort variance remained unmeasured.');
     expect(md).not.toMatch(/\/100|score/i);

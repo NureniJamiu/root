@@ -125,12 +125,16 @@ describe('ReadinessDrawer', () => {
     );
 
     const drawer = screen.getByTestId('readiness-drawer');
+    expect(drawer).toHaveTextContent('Research Review');
     expect(drawer).toHaveTextContent('No score');
     expect(screen.getByTestId('readiness-count-error')).toHaveTextContent(/\d+/);
+    expect(screen.getByTestId('readiness-count-error')).toHaveTextContent('Missing or broken');
+    expect(screen.getByTestId('readiness-count-weakness')).toHaveTextContent('Worth strengthening');
     expect(screen.getByTestId('readiness-count-judgment')).toHaveTextContent('1');
+    expect(screen.getByTestId('readiness-count-judgment')).toHaveTextContent('For you to decide');
     expect(screen.getByTestId('readiness-stages').querySelectorAll('[data-testid^="readiness-stage-"]')).toHaveLength(8);
 
-    // Filter to Needs human judgment -> sees conflict item with clickable anchor & Compare action
+    // Filter to For you to decide -> sees conflict item with clickable anchor & Compare action
     await user.click(screen.getByTestId('readiness-count-judgment'));
     expect(screen.getByTestId('readiness-item-conflict:e-conf')).toBeInTheDocument();
     expect(screen.queryByTestId('readiness-item-rule:objective-without-rq:n-obj:')).toBeNull();

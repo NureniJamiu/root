@@ -7,3 +7,4 @@ export * from './Kbd';
 export * from './Divider';
 export * from './IconButton';
 export * from './ThemeToggle';
+export * from './assessmentLabels';

@@ -93,6 +93,40 @@ describe('Batch Fixes Verification', () => {
     expect(handleDelete).toHaveBeenCalledWith('p1');
   });
 
+  it('Projects rail uses friendly research-stage, word-count, and @-linking wording', () => {
+    const onSetStartingPoint = vi.fn();
+    const { rerender } = render(
+      <StructuralIndexRail
+        nodeCount={0}
+        projects={[{ id: 'p1', title: 'Biology Research', nodeCount: 0 }]}
+        activeProjectId="p1"
+        onSetStartingPoint={onSetStartingPoint}
+        documents={[]}
+        onOpenDocument={vi.fn()}
+        onNewDocument={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('btn-starting-point-p1')).toHaveAttribute('title', 'Research stage');
+    expect(screen.getByText(/Type @ to link an idea or source\./)).toBeInTheDocument();
+
+    rerender(
+      <StructuralIndexRail
+        nodeCount={0}
+        projects={[{ id: 'p1', title: 'Biology Research', nodeCount: 0 }]}
+        activeProjectId="p1"
+        documents={[
+          { id: 'd1', title: 'Field notes', wordCount: 24 },
+          { id: 'd2', title: 'Draft', wordCount: 1 },
+        ]}
+        onOpenDocument={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('24 words')).toBeInTheDocument();
+    expect(screen.getByText('1 word')).toBeInTheDocument();
+  });
+
   it('NodeInspectorRail renders close button and calls onClose to slide right', () => {
     const handleClose = vi.fn();
 
@@ -144,7 +178,11 @@ describe('Batch Fixes Verification', () => {
     expect(onAddNode).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId('btn-guide'));
-    expect(screen.getByTestId('guide-popover')).toBeInTheDocument();
+    const guide = screen.getByTestId('guide-popover');
+    expect(guide).toBeInTheDocument();
+    expect(guide).toHaveTextContent('Quick start');
+    expect(guide).toHaveTextContent('Hover an idea to add a connected idea');
+    expect(guide).toHaveTextContent('Shortcuts');
 
     // Viewport controls no longer live in the header
     expect(screen.queryByTestId('btn-fit')).not.toBeInTheDocument();

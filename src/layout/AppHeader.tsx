@@ -35,9 +35,9 @@ export interface AppHeaderProps {
   readonly aiSlot?: ReactNode;
   /** The source reader's toggle, before the AI menu. */
   readonly readerSlot?: ReactNode;
-  /** The Observations panel toggle, before the AI menu. */
+  /** The Checks panel toggle, before the AI menu. */
   readonly observationsSlot?: ReactNode;
-  /** The Research Readiness Assessment lens toggle, before the AI menu. */
+  /** The Research Review lens toggle, before the AI menu. */
   readonly readinessSlot?: ReactNode;
   /** The Literature Discovery (Suggest papers) control, before the AI menu. */
   readonly discoverSlot?: ReactNode;
@@ -58,7 +58,16 @@ const VIEW_MODES: ReadonlyArray<{ mode: ViewMode; label: string; hint: string }>
   { mode: 'library', label: 'Library', hint: 'Evidence Library (Alt+4)' },
 ];
 
-const GUIDE_ITEMS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
+const GUIDE_TIPS: ReadonlyArray<string> = [
+  'Hover an idea to add a connected idea, edit it, or collapse it.',
+  'Drag from a dot on any side of a card to another card to connect them. A card can have as many connectors as you like.',
+  'Click a connector to select it, then press Delete or use its ✕ button to remove it.',
+  'Drag either end of a connector to re-attach it. Double-click to let it follow the facing sides again.',
+  'A connector’s label says what it means, read from the card it leaves. Select it to change that in the inspector.',
+  'A connector to a Question is dashed. A relation that does not fit its cards is dotted, with a warning mark on its label.',
+];
+
+const GUIDE_SHORTCUTS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
   { keys: ['Space', 'Drag'], label: 'Pan the canvas' },
   { keys: ['Scroll'], label: 'Zoom in and out' },
   { keys: ['Double-click'], label: 'Add an idea on empty canvas' },
@@ -294,21 +303,26 @@ export function AppHeader({
           />
           {isGuideOpen && (
             <div
-              className="absolute right-0 top-[calc(100%+6px)] w-[280px] max-w-[calc(100vw-1rem)] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50"
+              className="absolute right-0 top-[calc(100%+6px)] w-[320px] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-4.5rem)] overflow-y-auto bg-panel border border-rule-strong rounded-[8px] p-4 z-50"
               role="dialog"
-              aria-label="Canvas guide"
+              aria-label="Canvas quick start"
               data-testid="guide-popover"
             >
-              <p className="font-sans text-[13px] leading-[19px] text-ink-read m-0 mb-3">
-                Hover an idea to add a connected idea, edit or collapse it. Drag from a dot on any side of a card to any side of another card (or drop on the card itself) to connect them. A card can have as many connectors as you like.
-              </p>
-              <p className="font-sans text-[13px] leading-[19px] text-ink-read m-0 mb-3">
-                Click a connector to select it, then press Delete or use its ✕ button to remove it. With a connector selected, drag either end to re-attach it (dropped on empty canvas, it goes back). A side you pick stays put; double-click a connector to let it follow the facing sides again. A connector’s label says what it means, read from the card it leaves (a Finding supports a Conclusion). A new connector gets the usual relation for its two cards; select it to change that in the inspector. A connector with no set meaning shows “related to” only while hovered or selected, and is dashed when it leads to a Question. A relation that does not fit its cards is drawn dotted, with a warning mark on its label.
-              </p>
+              <h3 className="m-0 mb-2.5 font-sans text-[13px] font-medium text-ink-strong">Quick start</h3>
+              <ul className="m-0 p-0 list-none flex flex-col gap-2 mb-3.5">
+                {GUIDE_TIPS.map((tip) => (
+                  <li key={tip} className="flex gap-2">
+                    <span className="mt-[7px] w-1 h-1 rounded-full bg-muted shrink-0" aria-hidden="true" />
+                    <span className="font-sans text-[12.5px] leading-[18px] text-ink-read">{tip}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="h-px bg-rule mb-2.5" />
+              <h3 className="m-0 mb-2 font-sans text-[12px] font-medium text-ink-strong">Shortcuts</h3>
               <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
-                {GUIDE_ITEMS.map((item) => (
+                {GUIDE_SHORTCUTS.map((item) => (
                   <li key={item.label} className="flex items-center justify-between gap-3">
-                    <span className="font-sans text-[13px] text-ink">{item.label}</span>
+                    <span className="font-sans text-[12.5px] text-ink">{item.label}</span>
                     <span className="flex items-center gap-1 shrink-0 capitalize">
                       {item.keys.map((k) => (
                         <Kbd key={k}>{k}</Kbd>

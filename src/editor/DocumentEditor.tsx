@@ -592,7 +592,9 @@ function Outline({
                               Stale
                             </span>
                           )}
-                        <span className="font-sans text-[11px] text-muted">{words}w</span>
+                        <span className="font-sans text-[11px] text-muted">
+                          {words} {words === 1 ? 'word' : 'words'}
+                        </span>
                       </span>
                     </button>
                   ) : (

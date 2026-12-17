@@ -32,15 +32,15 @@
   - `info` (neutral/topic accent)
 - [x] **Move Inline Statuses to Toasts:** Route background actions (saving errors, ingestion queued/completed, AI generation progress/failures, exports, invites) through the upgraded toast system instead of cluttering lists and panels with persistent status banners or badges.
 
-### Step 3: Simpler, Friendlier Wordings
-- [ ] **Sidebar & Documents (`StructuralIndexRail.tsx`):**
+### Step 3: Simpler, Friendlier Wordings (Done)
+- [x] **Sidebar & Documents (`StructuralIndexRail.tsx`):**
   - `"24 w"` → `"24 words"`
   - `"Set where you are with this research"` → `"Research stage"`
   - `"Cite ideas with @."` → `"Type @ to link an idea or source."`
-- [ ] **Readiness & Checks (`ReadinessDrawer.tsx`, `ObservationsPanel.tsx`):**
+- [x] **Readiness & Checks (`ReadinessDrawer.tsx`, `ObservationsPanel.tsx`):**
   - Clarify `Observations` vs `Readiness` naming (e.g., `"Checks"` / `"Review"`).
   - `"Actual error"` / `"Potential weakness"` / `"Needs human judgment"` → `"Missing or broken"` / `"Worth strengthening"` / `"For you to decide"`.
-- [ ] **Guide Popover (`AppHeader.tsx`):** Replace the two dense paragraphs of connector mechanics with a scannable, bulleted quick-start card.
+- [x] **Guide Popover (`AppHeader.tsx`):** Replace the two dense paragraphs of connector mechanics with a scannable, bulleted quick-start card.
 
 ### Step 4: Evidence Library Cleanup & Detail Modal
 - [ ] **Declutter Badges (`src/library/LibraryView.tsx`, `LibraryEntryDetail.tsx`):**

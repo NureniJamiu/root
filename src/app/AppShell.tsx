@@ -1190,10 +1190,10 @@ export function AppShell(): JSX.Element {
                 aria-pressed={isReadinessOpen}
                 disabled={!isReady}
                 className={`!px-2 text-[12px] ${isReadinessOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
-                title="Open Research Readiness Assessment"
+                title="Open Research Review"
                 aria-label={!isReadinessOpen && readinessErrorCount > 0
-                  ? `Readiness, ${readinessErrorCount} active ${readinessErrorCount === 1 ? 'error' : 'errors'}`
-                  : 'Readiness'}
+                  ? `Review, ${readinessErrorCount} ${readinessErrorCount === 1 ? 'item is' : 'items are'} missing or broken`
+                  : 'Review'}
                 icon={<ReadinessIcon className="w-3.5 h-3.5" />}
                 data-testid="readiness-toggle"
               >
@@ -1201,7 +1201,7 @@ export function AppShell(): JSX.Element {
                   <span
                     className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger-fill text-white font-sans text-[11px] font-medium leading-none"
                     data-testid="readiness-error-count"
-                    aria-label={`${readinessErrorCount} active ${readinessErrorCount === 1 ? 'error' : 'errors'}`}
+                    aria-label={`${readinessErrorCount} ${readinessErrorCount === 1 ? 'item is' : 'items are'} missing or broken`}
                   >
                     {readinessErrorCount}
                   </span>

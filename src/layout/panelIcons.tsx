@@ -43,7 +43,7 @@ export function HistoryIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   );
 }
 
-/** Research readiness glyph: a checked verification circle. */
+/** Research Review glyph: a checked verification circle. */
 export function ReadinessIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   return (
     <svg {...ICON_DEFAULTS} {...props}>
@@ -67,7 +67,7 @@ export function MethodologyIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   );
 }
 
-/** Observations glyph: an open eye. */
+/** Checks glyph: an open eye. */
 export function ObservationsIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   return (
     <svg {...ICON_DEFAULTS} {...props}>

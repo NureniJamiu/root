@@ -33,6 +33,7 @@ import {
 import { billingActions, useBillingStore } from '../billing';
 import { showError, showInfo, showLoading, showSuccess } from '../app/Toasts';
 import { Button } from '../ui/Button';
+import { ASSESSMENT_SEVERITY_LABELS } from '../ui/assessmentLabels';
 import { aiActions } from './aiActions';
 import { aiConfigActions, useAiFeature } from './aiConfig';
 import { AnswerText, SourceChip } from './AnswerText';
@@ -56,7 +57,7 @@ export interface AiPanelProps {
   readonly onTabChange: (tab: AiPanelTab) => void;
   readonly onClose: () => void;
   readonly nav: SourceNavigation;
-  /** Optional handler to open the workspace Readiness Assessment lens (M3). */
+  /** Optional handler to open the workspace Research Review (M3). */
   readonly onOpenReadiness?: () => void;
 }
 
@@ -314,14 +315,10 @@ const KIND_LABELS: Record<ReviewKind, string> = {
   contradiction: 'Contradiction',
   'claim-mismatch': 'Claim mismatch',
   gap: 'Gap',
-  judgment: 'Needs judgment',
+  judgment: 'Judgment call',
 };
 
-const REVIEW_SEVERITY_LABELS: Record<AssessmentSeverity, string> = {
-  error: 'Actual error',
-  weakness: 'Potential weakness',
-  'needs-human-judgment': 'Needs human judgment',
-};
+const REVIEW_SEVERITY_LABELS = ASSESSMENT_SEVERITY_LABELS;
 
 const REVIEW_SEVERITY_STYLES: Record<AssessmentSeverity, string> = {
   error: 'border-danger/40 text-danger bg-danger-soft',
@@ -393,8 +390,8 @@ function ReviewTab({
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="ai-review">
       <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
-        Looks for unsupported conclusions, uncited claims, claim-to-passage mismatches, contradictions, and questions
-        needing human judgment.
+        Looks for unsupported conclusions, uncited claims, claims that do not match their passage, contradictions,
+        and questions that need your judgment.
       </p>
       {!allowed ? (
         <UpgradeNote feature="ai.review" />
@@ -410,7 +407,7 @@ function ReviewTab({
           )}
           {onOpenReadiness && (
             <Button size="sm" variant="secondary" onClick={onOpenReadiness} data-testid="ai-review-open-readiness">
-              Readiness lens
+              Open review
             </Button>
           )}
         </div>
