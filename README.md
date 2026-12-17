@@ -1,5 +1,6 @@
 # Root
-<img width="1919" height="960" alt="image" src="https://github.com/user-attachments/assets/0b2e8756-edd3-4337-807e-0c4e82f3c04a" />
+<img width="1440" height="781" alt="image" src="https://github.com/user-attachments/assets/ab7f6249-6bc3-4283-b84b-e4afb16479ff" />
+
 
 
 A visual canvas for research. Connect topics, findings, questions and conclusions on a canvas, then write up the work in a document beside it that cites those ideas.
