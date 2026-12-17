@@ -19,7 +19,7 @@ import { resolveAccess } from './access';
 import type { Access, Capability } from './access';
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
-import { sqliteBlobStore } from './blob-store';
+import { sqliteBlobStore, sqliteProjectBlobStore } from './blob-store';
 import { createAuditStore, diffCanvas } from './audit-store';
 import { createCommentStore, CommentError } from './comment-store';
 import { createProjectLifecycle } from './project-lifecycle';
@@ -200,7 +200,9 @@ export async function createApp({
   });
   const documents = createDocumentStore(sql, blobs);
   const comments = createCommentStore(sql);
-  const audit = createAuditStore(sql, blobs);
+  // History snapshots are blob-backed on Workers and stored in `project_asset`
+  // on Node, so the drawer has versions to restore in both runtimes.
+  const audit = createAuditStore(sql, blobs ?? sqliteProjectBlobStore(sql));
   const searchIndex = createSearchIndex(sql);
   const memberships = createMembershipStore(sql, {
     ...(env.VITE_APP_URL ? { appUrl: env.VITE_APP_URL } : {}),
@@ -237,6 +239,13 @@ export async function createApp({
   function param(req: express.Request, name: string): string {
     const value = (req.params as Record<string, string | string[] | undefined>)[name];
     return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+  }
+
+  /** A query-string value. `param` only sees path segments, never `?…`. */
+  function query(req: express.Request, name: string): string {
+    const value = (req.query as Record<string, unknown>)[name];
+    if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : '';
+    return typeof value === 'string' ? value : '';
   }
 
   function requireProject(capability: Capability | ((req: express.Request) => Capability)): express.RequestHandler {
@@ -371,15 +380,15 @@ export async function createApp({
   // 4b. Owner-only history of the project and its bounded snapshots.
   app.get('/api/projects/:id/history', requireProject('manage'), async (req, res) => {
     try {
-      const actorKind = param(req, 'actorKind');
-      const parsedLimit = Number(param(req, 'limit'));
+      const actorKind = query(req, 'actorKind');
+      const parsedLimit = Number(query(req, 'limit'));
       const filters = {
         ...(actorKind === 'researcher' || actorKind === 'supervisor' || actorKind === 'ai' || actorKind === 'system'
           ? { actorKind: actorKind as 'researcher' | 'supervisor' | 'ai' | 'system' }
           : {}),
-        ...(param(req, 'action') ? { action: param(req, 'action') } : {}),
-        ...(param(req, 'from') ? { from: param(req, 'from') } : {}),
-        ...(param(req, 'to') ? { to: param(req, 'to') } : {}),
+        ...(query(req, 'action') ? { action: query(req, 'action') } : {}),
+        ...(query(req, 'from') ? { from: query(req, 'from') } : {}),
+        ...(query(req, 'to') ? { to: query(req, 'to') } : {}),
         ...(parsedLimit > 0 ? { limit: parsedLimit } : {}),
       };
       return res.json(await audit.list(param(req, 'id'), filters));
@@ -711,8 +720,8 @@ export async function createApp({
       const access = accessOf(res)!;
       const actorId = res.locals.actorId as string;
       const ownerId = access.ownerId;
-      const objectKind = param(req, 'objectKind');
-      const objectId = param(req, 'objectId');
+      const objectKind = query(req, 'objectKind');
+      const objectId = query(req, 'objectId');
       let filter: { kind: 'node' | 'document' | 'library-entry'; id: string } | undefined;
       if ((objectKind === 'node' || objectKind === 'document' || objectKind === 'library-entry') && objectId) {
         filter = { kind: objectKind, id: objectId };

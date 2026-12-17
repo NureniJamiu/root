@@ -117,6 +117,79 @@ export function sqliteBlobStore(sql: Sql): BlobStore {
   };
 }
 
+/**
+ * The Node fallback for project blobs (history snapshots): `project_asset`
+ * already holds a project's bytes, so snapshot JSON lives there too and a
+ * purge that deletes the project's rows leaves nothing behind. Keys are
+ * `projects/<projectId>/…`, as on R2.
+ */
+export function sqliteProjectBlobStore(sql: Sql): BlobStore {
+  function splitKey(key: string): { projectId: string; id: string } | null {
+    const parts = key.split('/');
+    if (parts[0] !== 'projects' || !parts[1]) return null;
+    return { projectId: parts[1], id: parts.slice(2).join('/') };
+  }
+
+  function splitPrefix(prefix: string): { projectId: string; id: string } | null {
+    const parts = prefix.split('/');
+    if (parts[0] !== 'projects' || !parts[1]) return null;
+    return { projectId: parts[1], id: parts.slice(2).join('/') };
+  }
+
+  function requireKey(key: string): { projectId: string; id: string } {
+    const parsed = splitKey(key);
+    if (!parsed || !parsed.id) throw new Error(`blob key is not a project key: ${key}`);
+    return parsed;
+  }
+
+  return {
+    async put(key, bytes, mime) {
+      const { projectId, id } = requireKey(key);
+      await sql.run(
+        'INSERT INTO project_asset (projectId, id, mime, bytes, createdAt) VALUES (?, ?, ?, ?, ?) ' +
+          'ON CONFLICT (projectId, id) DO UPDATE SET mime = excluded.mime, bytes = excluded.bytes',
+        projectId,
+        id,
+        mime,
+        Uint8Array.from(bytes),
+        new Date().toISOString(),
+      );
+    },
+    async get(key) {
+      const { projectId, id } = requireKey(key);
+      const row = await sql.first<{ mime: string; bytes: unknown }>(
+        'SELECT mime, bytes FROM project_asset WHERE projectId = ? AND id = ?',
+        projectId,
+        id,
+      );
+      return row ? { bytes: bytesOf(row.bytes), mime: row.mime } : null;
+    },
+    async delete(keys) {
+      if (keys.length === 0) return;
+      await sql.batch(
+        keys.map((key) => {
+          const { projectId, id } = requireKey(key);
+          return stmt('DELETE FROM project_asset WHERE projectId = ? AND id = ?', projectId, id);
+        }),
+      );
+    },
+    async deletePrefix(prefix) {
+      const parsed = splitPrefix(prefix);
+      if (!parsed) throw new Error(`blob prefix is not a project prefix: ${prefix}`);
+      if (!parsed.id) {
+        await sql.run('DELETE FROM project_asset WHERE projectId = ?', parsed.projectId);
+        return;
+      }
+      await sql.run(
+        'DELETE FROM project_asset WHERE projectId = ? AND id LIKE ? ESCAPE ?',
+        parsed.projectId,
+        `${likeEscape(parsed.id)}%`,
+        '\\',
+      );
+    },
+  };
+}
+
 /** Escape the LIKE wildcards in a literal prefix so it matches verbatim. */
 function likeEscape(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
