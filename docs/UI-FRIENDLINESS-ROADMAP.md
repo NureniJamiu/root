@@ -49,15 +49,15 @@
 - [x] **Reduce Card Nesting:** Present library entries as clean list rows divided by hairline rules rather than heavy stacked cards.
 - [x] **Modal for Paper / Evidence Details:** Replace the right-hand detail sidebar in `LibraryView.tsx` with a centered **modal popup** when an evidence item/paper is clicked, giving abstracts, extracted items, and anchors comfortable reading width without squishing the library list.
 
-### Step 5: Sidebar Redesign for Extensions
-- [ ] **Compact Project Switcher (`StructuralIndexRail.tsx`):** Replace the always-expanded project list with a clean project switcher at the top + `+ New Project`.
-- [ ] **Workspace Extensions Navigation:** Organize the active project's tools cleanly in the sidebar:
+### Step 5: Sidebar Redesign for Extensions (Done)
+- [x] **Compact Project Switcher (`StructuralIndexRail.tsx`):** Replace the always-expanded project list with a clean project switcher at the top + `+ New Project`.
+- [x] **Workspace Extensions Navigation:** Organize the active project's tools cleanly in the sidebar:
   - **Canvas** (Research Map)
   - **Evidence Library** (moved out of the top bar)
   - **Writing** (with the active project's documents nested underneath)
   - **Data & Analysis** (dedicated extension slot)
   - **Methodology** (moved out of the top bar)
-- [ ] **Bottom Utility Area:** Help/Guide trigger, Settings link, and the clickable Profile trigger.
+- [x] **Bottom Utility Area:** Help/Guide trigger, Settings link, and the clickable Profile trigger.
 
 ### Step 6: Dashboard Top Bar Tidyness
 - [ ] **Declutter `AppHeader.tsx`:** With `Library` and `Methodology` moved to the sidebar, keep the top bar focused on:

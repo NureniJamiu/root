@@ -183,3 +183,49 @@ export function DownloadIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
     </svg>
   );
 }
+
+/** Canvas / research map glyph: connected ideas. */
+export function CanvasIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg {...ICON_DEFAULTS} {...props}>
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="8" r="2.5" />
+      <circle cx="12" cy="18" r="2.5" />
+      <path d="m8.3 6.5 7.2 1" />
+      <path d="M7.2 8.2 10.8 15.7" />
+      <path d="m15.8 10.2-2.6 5.6" />
+    </svg>
+  );
+}
+
+/** Evidence library glyph: a book on a shelf. */
+export function LibraryIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg {...ICON_DEFAULTS} {...props}>
+      <path d="M4 19.5V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Z" />
+      <path d="M4 19.5A2 2 0 0 1 6 17.5h12" />
+    </svg>
+  );
+}
+
+/** Data & analysis glyph: a bar chart. */
+export function DataAnalysisIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg {...ICON_DEFAULTS} {...props}>
+      <path d="M4 20V10" />
+      <path d="M10 20V4" />
+      <path d="M16 20v-7" />
+      <path d="M3 20h18" />
+    </svg>
+  );
+}
+
+/** Settings glyph: a gear. */
+export function SettingsIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg {...ICON_DEFAULTS} {...props}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </svg>
+  );
+}

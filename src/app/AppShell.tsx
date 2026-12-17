@@ -70,7 +70,6 @@ import {
   DownloadIcon,
   HistoryIcon,
   IntegrityIcon,
-  MethodologyIcon,
   NodeInspectorRail,
   ReaderIcon,
   ReadinessIcon,
@@ -967,6 +966,19 @@ export function AppShell(): JSX.Element {
     navigateTo('/auth/login');
   }, [auth, navigateTo]);
 
+  const handleToggleMethodology = useCallback(() => {
+    setMethodologyOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsObservationsOpen(false);
+        setIsReadinessOpen(false);
+        setInterpretationDrawer({ open: false, findingId: null });
+        setAiPanel((p) => ({ ...p, open: false }));
+      }
+      return next;
+    });
+  }, []);
+
   const isReady = activeProjectId !== '';
 
   // Alt+1/2/3/4 switch between canvas, split, write and library, from anywhere but a form field.
@@ -1081,6 +1093,13 @@ export function AppShell(): JSX.Element {
             onOpenDocument={handleOpenDocument}
             onNewDocument={isReady && isOwner ? handleNewDocument : undefined}
             onDeleteDocument={isOwner ? (id) => void docs.remove(id) : undefined}
+            viewMode={viewMode}
+            onSelectView={setViewMode}
+            canUseLibrary={isOwner}
+            onOpenMethodology={isOwner ? handleToggleMethodology : undefined}
+            isMethodologyOpen={isMethodologyOpen}
+            methodologyDisabled={!isReady}
+            onOpenSettings={() => setAiSettingsOpen(true)}
           />
         </div>
 
@@ -1207,33 +1226,6 @@ export function AppShell(): JSX.Element {
                   </span>
                 )}
               </Button>
-            }
-            methodologySlot={
-              isOwner ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  setMethodologyOpen((prev) => {
-                    const next = !prev;
-                    if (next) {
-                      setIsObservationsOpen(false);
-                      setIsReadinessOpen(false);
-                      setInterpretationDrawer({ open: false, findingId: null });
-                      setAiPanel((p) => ({ ...p, open: false }));
-                    }
-                    return next;
-                  })
-                }
-                aria-pressed={isMethodologyOpen}
-                disabled={!isReady}
-                className={`!px-2 text-[12px] ${isMethodologyOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
-                title="Methodology diagnostic, consistency checks and instruments"
-                aria-label="Methodology"
-                icon={<MethodologyIcon className="w-3.5 h-3.5" />}
-                data-testid="btn-methodology"
-              />
-              ) : undefined
             }
             discoverSlot={
               isOwner ? (

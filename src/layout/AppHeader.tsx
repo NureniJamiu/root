@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ENABLED_NODE_TYPE_IDS, nodeTypeLabel } from '../data';
 import type { NodeType } from '../data';
 import { ChevronDownIcon, PencilIcon, PlusIcon, typeColor } from '../nodes';
 import { Button } from '../ui/Button';
-import { Kbd } from '../ui/Kbd';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { RootLogo } from './Logo';
-import { GuideIcon, PanelLeftIcon, PanelRightIcon } from './panelIcons';
+import { PanelLeftIcon, PanelRightIcon } from './panelIcons';
 
 export interface AppHeaderProps {
   readonly title: string;
@@ -41,8 +40,6 @@ export interface AppHeaderProps {
   readonly readinessSlot?: ReactNode;
   /** The Literature Discovery (Suggest papers) control, before the AI menu. */
   readonly discoverSlot?: ReactNode;
-  /** The Stage 5 Methodology workspace & diagnostic toggle. */
-  readonly methodologySlot?: ReactNode;
   /** Shared project: the title is fixed and there is no Add Idea button. */
   readonly readOnly?: boolean;
   /** Owner-only sharing control, shown beside Add Idea. */
@@ -55,29 +52,6 @@ const VIEW_MODES: ReadonlyArray<{ mode: ViewMode; label: string; hint: string }>
   { mode: 'canvas', label: 'Canvas', hint: 'Canvas only (Alt+1)' },
   { mode: 'split', label: 'Split', hint: 'Canvas and document side by side (Alt+2)' },
   { mode: 'write', label: 'Write', hint: 'Document only (Alt+3)' },
-  { mode: 'library', label: 'Library', hint: 'Evidence Library (Alt+4)' },
-];
-
-const GUIDE_TIPS: ReadonlyArray<string> = [
-  'Hover an idea to add a connected idea, edit it, or collapse it.',
-  'Drag from a dot on any side of a card to another card to connect them. A card can have as many connectors as you like.',
-  'Click a connector to select it, then press Delete or use its ✕ button to remove it.',
-  'Drag either end of a connector to re-attach it. Double-click to let it follow the facing sides again.',
-  'A connector’s label says what it means, read from the card it leaves. Select it to change that in the inspector.',
-  'A connector to a Question is dashed. A relation that does not fit its cards is dotted, with a warning mark on its label.',
-];
-
-const GUIDE_SHORTCUTS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
-  { keys: ['Space', 'Drag'], label: 'Pan the canvas' },
-  { keys: ['Scroll'], label: 'Zoom in and out' },
-  { keys: ['Double-click'], label: 'Add an idea on empty canvas' },
-  { keys: ['Shift', 'Drag'], label: 'Snap a dragged idea to the grid' },
-  { keys: ['Del'], label: 'Delete the selected idea or connector' },
-  { keys: ['Esc'], label: 'Clear the selection' },
-  { keys: ['N'], label: 'Add an idea in the middle of the view' },
-  { keys: ['Ctrl/⌘', 'Z'], label: 'Undo the last change' },
-  { keys: ['Ctrl/⌘', 'Shift', 'Z'], label: 'Redo' },
-  { keys: ['Alt', '1 2 3 4'], label: 'Canvas, split, write or library view' },
 ];
 
 export function AppHeader({
@@ -103,35 +77,16 @@ export function AppHeader({
   observationsSlot,
   readinessSlot,
   discoverSlot,
-  methodologySlot,
   shareSlot,
   readOnly = false,
 }: AppHeaderProps): JSX.Element {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(title);
-  const [isGuideOpen, setIsGuideOpen] = useState(false);
-  const guideRef = useRef<HTMLDivElement>(null);
 
   // Keep the draft in step with the active project (e.g. after switching projects).
   useEffect(() => {
     if (!isEditingTitle) setTitleDraft(title);
   }, [title, isEditingTitle]);
-
-  useEffect(() => {
-    if (!isGuideOpen) return;
-    function handlePointerDown(e: PointerEvent) {
-      if (!guideRef.current?.contains(e.target as globalThis.Node)) setIsGuideOpen(false);
-    }
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setIsGuideOpen(false);
-    }
-    window.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isGuideOpen]);
 
   const handleTitleSubmit = () => {
     setIsEditingTitle(false);
@@ -224,7 +179,7 @@ export function AppHeader({
             aria-label="View"
             data-testid="view-mode"
           >
-            {(readOnly ? VIEW_MODES.filter((item) => item.mode !== 'library') : VIEW_MODES).map(({ mode, label, hint }) => (
+            {VIEW_MODES.map(({ mode, label, hint }) => (
               <button
                 key={mode}
                 type="button"
@@ -283,57 +238,9 @@ export function AppHeader({
 
         {readinessSlot}
 
-        {methodologySlot}
-
         {discoverSlot}
 
         {aiSlot}
-
-        <div className="relative" ref={guideRef}>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setIsGuideOpen((v) => !v)}
-            aria-expanded={isGuideOpen}
-            aria-label="Guide"
-            title="Guide"
-            className={`!px-2 text-[12px] ${isGuideOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
-            icon={<GuideIcon className="w-3.5 h-3.5" />}
-            data-testid="btn-guide"
-          />
-          {isGuideOpen && (
-            <div
-              className="absolute right-0 top-[calc(100%+6px)] w-[320px] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-4.5rem)] overflow-y-auto bg-panel border border-rule-strong rounded-[8px] p-4 z-50"
-              role="dialog"
-              aria-label="Canvas quick start"
-              data-testid="guide-popover"
-            >
-              <h3 className="m-0 mb-2.5 font-sans text-[13px] font-medium text-ink-strong">Quick start</h3>
-              <ul className="m-0 p-0 list-none flex flex-col gap-2 mb-3.5">
-                {GUIDE_TIPS.map((tip) => (
-                  <li key={tip} className="flex gap-2">
-                    <span className="mt-[7px] w-1 h-1 rounded-full bg-muted shrink-0" aria-hidden="true" />
-                    <span className="font-sans text-[12.5px] leading-[18px] text-ink-read">{tip}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="h-px bg-rule mb-2.5" />
-              <h3 className="m-0 mb-2 font-sans text-[12px] font-medium text-ink-strong">Shortcuts</h3>
-              <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
-                {GUIDE_SHORTCUTS.map((item) => (
-                  <li key={item.label} className="flex items-center justify-between gap-3">
-                    <span className="font-sans text-[12.5px] text-ink">{item.label}</span>
-                    <span className="flex items-center gap-1 shrink-0 capitalize">
-                      {item.keys.map((k) => (
-                        <Kbd key={k}>{k}</Kbd>
-                      ))}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
 
         {shareSlot}
 

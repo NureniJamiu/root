@@ -22,8 +22,10 @@ test('a project moves to the trash, comes back, exports, then goes for good', as
   const projectId = await firstProjectId(page);
 
   // Move to the trash: the row leaves the project list and appears under Trash.
+  await page.getByTestId('project-switcher').click();
   await page.getByTestId(`btn-delete-project-${projectId}`).click();
   await page.getByTestId(`btn-confirm-delete-project-${projectId}`).click();
+  await page.getByTestId('project-switcher').click();
   await expect(page.getByTestId(`project-item-${projectId}`)).toHaveCount(0);
   await expect(page.getByTestId('rail-trash')).toBeVisible();
   await page.getByTestId('btn-toggle-trash').click();
@@ -34,6 +36,7 @@ test('a project moves to the trash, comes back, exports, then goes for good', as
 
   // Restore it.
   await page.getByTestId(`btn-restore-project-${projectId}`).click();
+  await page.getByTestId('project-switcher').click();
   await expect(page.getByTestId(`project-item-${projectId}`)).toBeVisible();
 
   // JSON export: the manifest names the format and carries the canvas.
@@ -52,6 +55,7 @@ test('a project moves to the trash, comes back, exports, then goes for good', as
   expect((await download).suggestedFilename()).toMatch(/\.zip$/);
 
   // Trash it again and purge it for good.
+  await page.getByTestId('project-switcher').click();
   await page.getByTestId(`btn-delete-project-${projectId}`).click();
   await page.getByTestId(`btn-confirm-delete-project-${projectId}`).click();
   await expect(page.getByTestId(`btn-purge-project-${projectId}`)).toBeVisible();

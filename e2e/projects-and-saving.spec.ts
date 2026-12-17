@@ -47,9 +47,10 @@ test('switching projects keeps each canvas in its own project', async ({ dashboa
   const projects = await listProjects(page);
   expect(projects).toHaveLength(2);
   const [first, second] = [...projects].sort((a, b) => a.title.localeCompare(b.title));
-  await page.getByTestId(`project-item-${first!.id}`).click();
-  await page.getByTestId(`project-item-${second!.id}`).click();
-  await page.getByTestId(`project-item-${first!.id}`).click();
+  for (const project of [first!, second!, first!]) {
+    await page.getByTestId('project-switcher').click();
+    await page.getByTestId(`project-item-${project.id}`).click();
+  }
   await expect(page.locator('[data-testid="node-title"]')).toHaveText('Only in the first project');
   await waitForSaved(page);
 
@@ -73,13 +74,16 @@ test('new projects get unused names, and a deleted project stays deleted', async
   expect(new Set(names).size).toBe(3);
 
   const victim = (await listProjects(page)).find((p) => p.title === 'Project 2')!;
+  await page.getByTestId('project-switcher').click();
   await page.getByTestId(`project-item-${victim.id}`).hover();
   await page.getByTestId(`btn-delete-project-${victim.id}`).click();
   await page.getByTestId(`btn-confirm-delete-project-${victim.id}`).click();
+  await page.getByTestId('project-switcher').click();
   await expect(page.getByTestId(`project-item-${victim.id}`)).toHaveCount(0);
 
   await page.reload();
   await openDashboard(page);
+  await page.getByTestId('project-switcher').click();
   await expect(page.getByTestId(`project-item-${victim.id}`)).toHaveCount(0);
 
   await page.getByTestId('btn-new-project').click();
