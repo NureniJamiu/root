@@ -118,7 +118,7 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
         border: `${borderWidth}px solid ${borderColor}`,
         background: 'rgb(var(--panel))',
         color: style.text,
-        borderRadius: 2,
+        borderRadius: 8,
         boxShadow: 'none',
         width: 290,
         minWidth: 260,
@@ -138,7 +138,7 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
       {/* Real-time dragging coordinate delta badge */}
       {isDragging && (
         <div
-          className="absolute -top-7 right-0 z-30 font-mono text-[9px] px-2 py-0.5 rounded-[2px] flex items-center gap-2 pointer-events-none whitespace-nowrap"
+          className="absolute -top-7 right-0 z-30 font-sans text-[11px] px-2 py-0.5 rounded-[6px] flex items-center gap-2 pointer-events-none whitespace-nowrap"
           style={{
             background: 'rgb(var(--accent-deep))',
             color: 'rgb(var(--on-accent))',
@@ -174,26 +174,26 @@ function NodeCardImpl(props: NodeProps<NodeCardData>): JSX.Element | null {
 
         {/* Image / Asset preview */}
         {node.images.length > 0 && (
-          <div className="relative w-full h-[115px] bg-black rounded-[2px] overflow-hidden border border-rule flex items-center justify-center my-0.5">
+          <div className="relative w-full h-[115px] bg-black rounded-[6px] overflow-hidden border border-rule flex items-center justify-center my-0.5">
             <img
               src={node.images[0]?.dataUrl}
               alt="Attached Visual"
               className="w-full h-full object-cover"
             />
-            <div className="absolute bottom-0 inset-x-0 bg-black/75 px-2 py-0.5 flex items-center justify-between font-mono text-[8px] text-white tracking-wider">
+            <div className="absolute bottom-0 inset-x-0 bg-black/75 px-2 py-0.5 flex items-center justify-between font-sans text-[11px] text-white tracking-wider">
               <span>Visual Asset • Reference</span>
             </div>
           </div>
         )}
 
         {/* Card Footer: Metadata, Branch Stats, and Clean Collapsed Badge */}
-        <div className="flex items-center justify-between pt-1.5 border-t border-rule font-mono text-[9px] text-muted tracking-wide select-none">
+        <div className="flex items-center justify-between pt-1.5 border-t border-rule font-sans text-[11px] text-muted tracking-wide select-none">
           <span className="inline-flex items-center gap-2">
             {shortId}
             {node.source && <SourceBadge source={node.source} />}
             {node.provenance.origin === 'ai' && node.provenance.ai.rationale && (
               <span
-                className="inline-flex items-center px-1 rounded-[2px] bg-sunken text-ink-3"
+                className="inline-flex items-center px-1 rounded-[6px] bg-sunken text-ink-3"
                 title={node.provenance.ai.rationale.justification}
                 data-testid="node-rationale-badge"
               >
@@ -358,7 +358,7 @@ function SourceCardContent({ node }: { readonly node: Node }): JSX.Element {
 
       {/* Title (empty when Publication_Metadata lacks title on a linked entry, Req 13.1) */}
       <div
-        className="font-serif leading-tight"
+        className="font-sans leading-tight"
         data-testid="node-title"
         style={{
           fontSize: '16.5px',
@@ -378,7 +378,7 @@ function SourceCardContent({ node }: { readonly node: Node }): JSX.Element {
       {/* Authors & publication year from Publication_Metadata */}
       {hasBibMeta && (
         <div
-          className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-serif text-[12px] leading-[17px] text-ink-3"
+          className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-sans text-[12px] leading-[17px] text-ink-3"
           data-testid="source-card-bib"
         >
           {authors && (
@@ -388,7 +388,7 @@ function SourceCardContent({ node }: { readonly node: Node }): JSX.Element {
           )}
           {authors && year && <span aria-hidden="true">·</span>}
           {year && (
-            <span className="font-mono text-[10px] text-muted" data-testid="source-card-year">
+            <span className="font-sans text-[11px] text-muted" data-testid="source-card-year">
               {year}
             </span>
           )}
@@ -398,17 +398,17 @@ function SourceCardContent({ node }: { readonly node: Node }): JSX.Element {
       {/* Reactive Library_Store status row (Requirements 6.5, 6.6, 13.7) */}
       {entry && (
         <div
-          className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-rule font-mono text-[9px] leading-[12px] tracking-[0.04em]"
+          className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-rule font-sans text-[11px] leading-[12px] tracking-[0.04em]"
           data-testid="source-card-status"
         >
           <span
-            className="inline-flex items-center px-1.5 py-[1px] rounded-[2px] border border-rule bg-sunken text-ink-2"
+            className="inline-flex items-center px-1.5 py-[1px] rounded-[6px] border border-rule bg-sunken text-ink-2"
             data-testid="source-card-verification"
           >
             {verificationStatusLabel(entry.verificationStatus)}
           </span>
           <span
-            className={`inline-flex items-center px-1.5 py-[1px] rounded-[2px] border ${
+            className={`inline-flex items-center px-1.5 py-[1px] rounded-[6px] border ${
               entry.contentState === 'metadata-only'
                 ? 'border-dashed border-ink-3 bg-panel-2 text-ink'
                 : entry.contentState === 'failed'
@@ -420,13 +420,13 @@ function SourceCardContent({ node }: { readonly node: Node }): JSX.Element {
             {sourceCardContentStateLabel(entry.contentState)}
           </span>
           <span
-            className="inline-flex items-center px-1.5 py-[1px] rounded-[2px] border border-rule bg-panel text-ink-3"
+            className="inline-flex items-center px-1.5 py-[1px] rounded-[6px] border border-rule bg-panel text-ink-3"
             data-testid="source-card-quality"
           >
             Quality: {qualityLabel(entry.sourceQuality)}
           </span>
           <span
-            className="inline-flex items-center px-1.5 py-[1px] rounded-[2px] border border-rule bg-panel text-ink-3"
+            className="inline-flex items-center px-1.5 py-[1px] rounded-[6px] border border-rule bg-panel text-ink-3"
             data-testid="source-card-relevance"
           >
             Relevance: {relevanceLabel(inclusion?.relevance ?? 'not-assessed')}
@@ -463,7 +463,7 @@ function Header({ node, isConclusion, isTheme = false }: HeaderProps): JSX.Eleme
 
       {/* Title */}
       <div
-        className={`font-serif leading-tight ${isConclusion ? 'italic' : ''}`}
+        className={`font-sans leading-tight ${isConclusion ? 'italic' : ''}`}
         data-testid="node-title"
         style={{
           fontSize: '16.5px',
@@ -487,21 +487,21 @@ function Header({ node, isConclusion, isTheme = false }: HeaderProps): JSX.Eleme
 /* TypeBadge — Architectural classification tag                               */
 /* -------------------------------------------------------------------------- */
 
-/** The type's name in mono capitals, in its type or family colour (D11). */
+/** The type's name in small sans capitals, in its type or family colour (D11). */
 function TypeBadge({ type }: { readonly type: Node['type'] }): JSX.Element {
   const token = typeColorToken(type);
   const color = `rgb(var(--${token}))`;
   return (
     <div
-      className="inline-flex items-center gap-1 select-none font-mono"
+      className="inline-flex items-center gap-1 select-none font-sans"
       style={{
-        fontSize: '9px',
-        lineHeight: '12px',
+        fontSize: '11px',
+        lineHeight: '15px',
         letterSpacing: '0.06em',
         textTransform: 'uppercase',
         fontWeight: 600,
         padding: '2px 5px',
-        borderRadius: 2,
+        borderRadius: 6,
         background: `rgb(var(--${token}) / ${token === 'finding' ? 0.1 : 0.08})`,
         color,
         border: `1px solid ${color}`,
@@ -545,7 +545,7 @@ function EvidenceBadge({ nodeId }: { readonly nodeId: UUID }): JSX.Element | nul
   if (label === '') return null;
   return (
     <span
-      className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-[2px] font-mono text-[9px] leading-[12px] tracking-[0.04em] bg-danger-soft text-danger border border-dashed border-danger/40 select-none whitespace-nowrap"
+      className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-[6px] font-sans text-[11px] leading-[12px] tracking-[0.04em] bg-danger-soft text-danger border border-dashed border-danger/40 select-none whitespace-nowrap"
       title={hint}
       data-testid="node-evidence-badge"
       data-rule-ids={ruleIds}
@@ -572,7 +572,7 @@ function SourceBadge({ source }: { readonly source: NonNullable<Node['source']> 
   }
   return (
     <span
-      className="inline-flex items-center gap-1 px-1 rounded-[2px] bg-sunken text-ink-3 max-w-[120px]"
+      className="inline-flex items-center gap-1 px-1 rounded-[6px] bg-sunken text-ink-3 max-w-[120px]"
       title={source.title ? `Source: ${source.title}` : 'Has a source'}
       data-testid="node-source-badge"
     >
@@ -591,7 +591,7 @@ function DocCountBadge({ nodeId }: { readonly nodeId: UUID }): JSX.Element | nul
   if (count === 0) return null;
   return (
     <span
-      className="inline-flex items-center gap-1 px-1 rounded-[2px] bg-sunken text-ink-3"
+      className="inline-flex items-center gap-1 px-1 rounded-[6px] bg-sunken text-ink-3"
       title={`Cited in ${count} ${count === 1 ? 'document' : 'documents'}`}
       data-testid="node-doc-count"
     >
@@ -618,7 +618,7 @@ function BodyPreview({ body, isConclusion, isInterpretation = false }: BodyPrevi
   if (body.trim().length === 0) return null;
   return (
     <div
-      className={`mt-0.5 leading-[20px] font-serif ${isConclusion || isInterpretation ? 'italic' : ''} ${
+      className={`mt-0.5 leading-[20px] font-sans ${isConclusion || isInterpretation ? 'italic' : ''} ${
         isInterpretation ? 'pl-2.5 border-l-2' : ''
       }`}
       data-testid="node-body-preview"

@@ -41,7 +41,7 @@ export function ghostEdges(proposal: AiProposal, anchor: GhostAnchor | undefined
       ...(label
         ? {
             label,
-            labelStyle: { fontSize: 10, fontFamily: 'var(--font-mono, monospace)', fill: 'rgb(var(--ink-3))' },
+            labelStyle: { fontSize: 10, fontFamily: 'var(--font-sans, sans-serif)', fill: 'rgb(var(--ink-3))' },
             labelBgStyle: { fill: 'rgb(var(--panel))' },
             labelBgPadding: [4, 2] as [number, number],
           }

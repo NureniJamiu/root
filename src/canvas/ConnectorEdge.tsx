@@ -134,7 +134,7 @@ function ConnectorEdgeImpl(props: EdgeProps<ConnectorEdgeData>): JSX.Element {
         <EdgeLabelRenderer>
           {showLabel && data && (
             <div
-              className="nodrag nopan inline-flex items-center gap-1 px-1.5 py-[1px] rounded-[2px] bg-panel font-mono text-[9px] leading-[12px] tracking-[0.04em] uppercase whitespace-nowrap select-none"
+              className="nodrag nopan inline-flex items-center gap-1 px-1.5 py-[1px] rounded-[6px] bg-panel font-sans text-[11px] leading-[12px] tracking-[0.04em] uppercase whitespace-nowrap select-none"
               style={{
                 position: 'absolute',
                 transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
@@ -157,7 +157,7 @@ function ConnectorEdgeImpl(props: EdgeProps<ConnectorEdgeData>): JSX.Element {
           )}
           {showBadge && data?.badgeLabel && (
             <div
-              className="nodrag nopan inline-flex items-center gap-1 px-1.5 py-[1px] rounded-[2px] bg-danger-soft text-danger border border-dashed border-danger/40 font-mono text-[9px] leading-[12px] tracking-[0.04em] whitespace-nowrap select-none"
+              className="nodrag nopan inline-flex items-center gap-1 px-1.5 py-[1px] rounded-[6px] bg-danger-soft text-danger border border-dashed border-danger/40 font-sans text-[11px] leading-[12px] tracking-[0.04em] whitespace-nowrap select-none"
               style={{
                 position: 'absolute',
                 transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY + (showLabel ? 18 : 0)}px)`,

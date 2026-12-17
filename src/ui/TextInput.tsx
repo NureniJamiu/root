@@ -12,7 +12,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
   return (
     <input
       ref={ref}
-      className={`w-full bg-panel text-ink-strong text-[13px] leading-[20px] font-mono placeholder:text-ink-3 rounded-[2px] border transition-colors duration-150 outline-none px-3 py-2 ${
+      className={`w-full bg-panel text-ink-strong text-[13px] leading-[20px] font-sans placeholder:text-ink-3 rounded-[6px] border transition-colors duration-150 outline-none px-3 py-2 ${
         hasError
           ? 'border-question focus:border-question'
           : 'border-rule-strong hover:border-muted focus:border-ink-strong'

@@ -896,12 +896,12 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
 
         {/* Canvas toolbar — the single home for viewport controls */}
         <div
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 bg-panel border border-rule rounded-[2px] p-1"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 bg-panel border border-rule rounded-[6px] p-1"
           role="toolbar"
           aria-label="Canvas controls"
           data-testid="canvas-hud"
         >
-          <div className="flex items-center gap-0.5 bg-sunken rounded-[2px] p-0.5" role="group" aria-label="Interaction mode">
+          <div className="flex items-center gap-0.5 bg-sunken rounded-[6px] p-0.5" role="group" aria-label="Interaction mode">
             <ToolbarModeButton
               label="Select & edit"
               isActive={!isPanActive}
@@ -935,7 +935,7 @@ function CanvasViewInner(props: CanvasViewProps): JSX.Element {
           <button
             type="button"
             onClick={handleResetZoom}
-            className="h-7 min-w-[48px] px-1 font-mono text-[10.5px] text-ink rounded-[2px] hover:bg-sunken transition-colors cursor-pointer tabular-nums"
+            className="h-7 min-w-[48px] px-1 font-sans text-[11.5px] text-ink rounded-[6px] hover:bg-sunken transition-colors cursor-pointer tabular-nums"
             title="Reset zoom to 100%"
             data-testid="zoom-percent"
           >
@@ -1013,7 +1013,7 @@ function ToolbarIconButton({ label, onClick, testId, children }: ToolbarButtonBa
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="w-7 h-7 inline-flex items-center justify-center rounded-[2px] text-ink-read hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer"
+      className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-ink-read hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer"
       data-testid={testId}
     >
       {children}
@@ -1035,7 +1035,7 @@ function ToolbarModeButton({
       aria-label={label}
       aria-pressed={isActive}
       title={label}
-      className={`w-7 h-6 inline-flex items-center justify-center rounded-[2px] border transition-colors cursor-pointer ${
+      className={`w-7 h-6 inline-flex items-center justify-center rounded-[6px] border transition-colors cursor-pointer ${
         isActive
           ? 'bg-panel text-ink-strong border-rule'
           : 'border-transparent text-muted hover:text-ink-strong'

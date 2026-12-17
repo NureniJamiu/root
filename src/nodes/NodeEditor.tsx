@@ -70,6 +70,7 @@ import type { ImageEntry, Node, NodeEdits, NodeType, Source, UUID } from '../dat
 import { Button, ConfirmDialog } from '../ui';
 
 import { SourceFields } from './SourceFields';
+import { CloseIcon, ImageIcon } from './icons';
 import { typeStyles } from './typeStyles';
 
 /* -------------------------------------------------------------------------- */
@@ -80,7 +81,7 @@ type NoteFormat = 'bold' | 'italic' | 'list' | 'link';
 
 const NOTE_FORMATS: ReadonlyArray<{ format: NoteFormat; label: string; glyph: string; className?: string }> = [
   { format: 'bold', label: 'Bold', glyph: 'B', className: 'font-bold' },
-  { format: 'italic', label: 'Italic', glyph: 'I', className: 'italic font-serif text-[13px]' },
+  { format: 'italic', label: 'Italic', glyph: 'I', className: 'italic font-sans text-[13px]' },
   { format: 'list', label: 'Bulleted list', glyph: '•' },
   { format: 'link', label: 'Link', glyph: '↗' },
 ];
@@ -130,13 +131,13 @@ function humanize(id: string): string {
 }
 
 const FIELD_LABEL =
-  'font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-ink-3';
+  'font-sans text-[12px] font-medium text-ink-3';
 
 const FIELD_INPUT =
-  'w-full bg-panel text-ink border border-rule-strong rounded-[3px] outline-none placeholder:text-faint transition-[border-color,box-shadow] duration-150 hover:border-faint focus:border-topic focus:shadow-[0_0_0_3px_rgb(var(--topic)/0.12)]';
+  'w-full bg-panel text-ink border border-rule-strong rounded-[6px] outline-none placeholder:text-faint transition-[border-color,box-shadow] duration-150 hover:border-faint focus:border-topic focus:shadow-[0_0_0_3px_rgb(var(--topic)/0.12)]';
 
 const KBD =
-  'inline-flex items-center px-1 h-4 mr-1 rounded-[2px] border border-rule-2 bg-panel text-[9.5px] text-ink-read';
+  'inline-flex items-center px-1.5 h-4 mr-1 rounded-[6px] border border-rule-2 bg-panel font-sans text-[11px] text-ink-read';
 
 /** Shortcut hint for the save key: ⌘ on Apple platforms, Ctrl elsewhere. */
 const MOD_KEY =
@@ -511,7 +512,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
       aria-label={isNew ? 'New idea' : 'Edit idea'}
     >
       <div
-        className="root-modal-panel flex flex-col w-[560px] max-w-full max-h-[90vh] bg-panel text-ink border border-rule-2 rounded-[4px] overflow-hidden"
+        className="root-modal-panel flex flex-col w-[560px] max-w-full max-h-[90vh] bg-panel text-ink border border-rule-2 rounded-[8px] overflow-hidden"
         data-testid="node-editor"
         onPaste={onPaste}
       >
@@ -523,10 +524,10 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
             aria-hidden="true"
           />
           <div className="flex flex-col gap-1 min-w-0">
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
+            <span className="font-sans text-[12px] font-medium text-muted">
               {isNew ? 'New idea' : 'Edit idea'} · {typeLabel}
             </span>
-            <h2 className="font-serif text-[22px] leading-[28px] font-normal text-ink-strong truncate">
+            <h2 className="font-sans text-[22px] leading-[28px] font-normal text-ink-strong truncate">
               {draft.title.trim() || (isNew ? 'Untitled idea' : 'Untitled')}
             </h2>
           </div>
@@ -535,13 +536,10 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
             onClick={cancel}
             aria-label="Close without saving"
             title="Close without saving (Esc)"
-            className="shrink-0 w-8 h-8 -mr-2 inline-flex items-center justify-center rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer"
+            className="shrink-0 w-8 h-8 -mr-2 inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer"
             data-testid="node-editor-dismiss"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <line x1="6" y1="6" x2="18" y2="18" />
-              <line x1="18" y1="6" x2="6" y2="18" />
-            </svg>
+            <CloseIcon className="w-4 h-4" />
           </button>
         </div>
 
@@ -559,7 +557,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
               maxLength={TITLE_MAX}
               autoFocus
               placeholder="Name this idea"
-              className={`${FIELD_INPUT} h-10 px-3 font-serif text-[16px]`}
+              className={`${FIELD_INPUT} h-10 px-3 font-sans text-[16px]`}
               data-testid="node-editor-title"
             />
           </label>
@@ -568,7 +566,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
           <div className="flex flex-col gap-1.5">
             <span className={FIELD_LABEL}>Card type</span>
             <div
-              className="flex flex-col gap-1 p-1 bg-sunken rounded-[3px]"
+              className="flex flex-col gap-1.5 p-1.5 bg-sunken rounded-[8px]"
               role="group"
               aria-label="Card type"
               data-testid="node-editor-type-buttons"
@@ -582,7 +580,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                   data-testid={`node-editor-type-family-${group.family}`}
                 >
                   {ENABLED_TYPES_BY_FAMILY.length > 1 ? (
-                    <span className="px-1 pt-0.5 font-mono text-[9.5px] uppercase tracking-[0.08em] text-faint">
+                    <span className="px-1.5 pt-0.5 font-sans text-[11px] font-medium text-muted">
                       {group.label}
                     </span>
                   ) : null}
@@ -596,7 +594,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                           type="button"
                           onClick={() => onPickType(t)}
                           aria-pressed={isSelected}
-                          className={`h-8 px-1.5 inline-flex items-center justify-center gap-1.5 rounded-[2px] border font-mono text-[11px] whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                          className={`h-8 px-2 inline-flex items-center justify-center gap-1.5 rounded-[6px] border font-sans text-[12px] font-medium whitespace-nowrap transition-all duration-150 cursor-pointer ${
                             isSelected
                               ? 'bg-panel text-ink-strong'
                               : 'border-transparent text-ink-3 hover:text-ink-strong hover:bg-panel/60'
@@ -630,7 +628,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                       <select
                         value={String(draft.fields?.[field.key] ?? '')}
                         onChange={(e) => onPickField(field.key, e.target.value)}
-                        className={`${FIELD_INPUT} h-9 px-2 font-mono text-[12px] cursor-pointer`}
+                        className={`${FIELD_INPUT} h-9 px-2.5 font-sans text-[12.5px] cursor-pointer`}
                         data-testid={`node-editor-field-${field.key}`}
                       >
                         <option value="">Not specified</option>
@@ -657,7 +655,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                             e.target.value === 'true' ? true : e.target.value === 'false' ? false : undefined,
                           )
                         }
-                        className={`${FIELD_INPUT} h-9 px-2 font-mono text-[12px] cursor-pointer`}
+                        className={`${FIELD_INPUT} h-9 px-2.5 font-sans text-[12.5px] cursor-pointer`}
                         data-testid={`node-editor-field-${field.key}`}
                       >
                         <option value="">Not specified</option>
@@ -677,7 +675,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                         maxLength={field.maxLength ?? undefined}
                         placeholder="Not specified"
                         onChange={(e) => onPickField(field.key, e.target.value)}
-                        className={`${FIELD_INPUT} h-9 px-2.5 font-mono text-[12px]`}
+                        className={`${FIELD_INPUT} h-9 px-2.5 font-sans text-[12.5px]`}
                         data-testid={`node-editor-field-${field.key}`}
                       />
                     </label>
@@ -705,7 +703,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                           .filter((s) => s.length > 0);
                         onPickField(field.key, field.maxItems ? items.slice(0, field.maxItems) : items);
                       }}
-                      className={`${FIELD_INPUT} px-2.5 py-1.5 font-mono text-[12px] resize-y`}
+                      className={`${FIELD_INPUT} px-2.5 py-1.5 font-sans text-[12.5px] resize-y`}
                       data-testid={`node-editor-field-${field.key}`}
                     />
                   </label>
@@ -717,24 +715,24 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
           {/* AI Methodology Rationale (preserved from accepted proposal, §7b) */}
           {rationale ? (
             <div
-              className="flex flex-col gap-2 p-3 rounded-[3px] border border-rule bg-sunken/70"
+              className="flex flex-col gap-2 p-3 rounded-[6px] border border-rule bg-sunken/70"
               data-testid="node-editor-rationale"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className={FIELD_LABEL}>Proposed rationale</span>
-                <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-muted">
+                <span className="font-sans text-[11px] font-medium text-muted">
                   {node.provenance.edited ? 'AI-proposed · researcher-edited' : 'AI-proposed'}
                 </span>
               </div>
-              <p className="m-0 font-serif text-[13px] leading-[19px] text-ink">
+              <p className="m-0 font-sans text-[13px] leading-[19px] text-ink">
                 {rationale.justification}
               </p>
               {rationale.ruledOut.length > 0 ? (
                 <div className="flex flex-col gap-1 pt-1 border-t border-rule">
-                  <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-ink-3">
+                  <span className="font-sans text-[11px] font-medium text-ink-3">
                     Ruled-out alternatives
                   </span>
-                  <ul className="m-0 pl-4 font-serif text-[12.5px] leading-[18px] text-ink-read">
+                  <ul className="m-0 pl-4 font-sans text-[12.5px] leading-[18px] text-ink-read">
                     {rationale.ruledOut.map((alt, idx) => (
                       <li key={`${alt.option}-${idx}`}>
                         <strong className="font-medium text-ink">{alt.option}:</strong> {alt.reason}
@@ -753,7 +751,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                 Notes &amp; details
               </label>
               <span
-                className="font-mono text-[10px] tabular-nums"
+                className="font-sans text-[11.5px] tabular-nums"
                 style={{ color: counterWarn ? SECONDARY : 'rgb(var(--muted))' }}
                 data-testid="node-editor-body-counter"
               >
@@ -769,13 +767,13 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                   onClick={() => applyFormat(f.format)}
                   title={f.label}
                   aria-label={f.label}
-                  className="h-6 min-w-6 px-1.5 inline-flex items-center justify-center rounded-[2px] border border-rule bg-panel text-ink-read hover:border-ink-strong hover:text-ink-strong transition-colors cursor-pointer font-mono text-[11px]"
+                  className="h-6 min-w-6 px-1.5 inline-flex items-center justify-center rounded-[6px] border border-rule bg-panel text-ink-read hover:border-ink-strong hover:text-ink-strong transition-colors cursor-pointer font-sans text-[11.5px]"
                   data-testid={`node-editor-format-${f.format}`}
                 >
                   <span className={f.className}>{f.glyph}</span>
                 </button>
               ))}
-              <span className="ml-auto font-mono text-[9.5px] text-faint">Markdown works: **bold**, *italic*, - lists</span>
+              <span className="ml-auto font-sans text-[11px] text-faint">Markdown works: **bold**, *italic*, - lists</span>
             </div>
             <textarea
               id={`node-editor-body-${nodeId}`}
@@ -785,7 +783,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
               maxLength={BODY_MAX}
               rows={7}
               placeholder="Sources, evidence, open threads…"
-              className={`${FIELD_INPUT} px-3 py-2 font-serif text-[14px] leading-[22px] resize-y min-h-[120px]`}
+              className={`${FIELD_INPUT} px-3 py-2 font-sans text-[14px] leading-[22px] resize-y min-h-[120px]`}
               data-testid="node-editor-body"
             />
           </div>
@@ -806,21 +804,17 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
               onDrop={onDrop}
               onDragOver={onDragOver}
               onDragEnter={onDragOver}
-              className="flex flex-row items-center justify-center gap-3 px-4 py-4 rounded-[3px] bg-panel-2 transition-colors"
+              className="flex flex-row items-center justify-center gap-3 px-4 py-4 rounded-[6px] bg-panel-2 transition-colors"
               style={{ border: dropZoneBorder }}
               data-testid="node-editor-drop-zone"
               data-flashing={dropFlash ? 'true' : 'false'}
             >
-              <svg className="w-5 h-5 text-faint shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <path d="m21 15-5-5L5 21" />
-              </svg>
-              <span className="font-serif text-[13px] text-ink-3">Drop or paste images, or</span>
+              <ImageIcon className="w-5 h-5 text-faint shrink-0" />
+              <span className="font-sans text-[13px] text-ink-3">Drop or paste images, or</span>
               <button
                 type="button"
                 onClick={openFilePicker}
-                className="h-7 px-3 font-mono text-[11px] text-ink bg-panel border border-rule-strong rounded-[2px] hover:border-ink-strong transition-colors cursor-pointer"
+                className="h-7 px-3 font-sans text-[12px] font-medium text-ink bg-panel border border-rule-strong rounded-[6px] hover:border-ink-strong transition-colors cursor-pointer"
                 data-testid="node-editor-pick-file"
               >
                 Choose files…
@@ -838,7 +832,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
 
             {imageError !== null ? (
               <div
-                className="font-mono text-[11px]"
+                className="font-sans text-[12px]"
                 style={{ color: SECONDARY }}
                 data-testid="node-editor-image-error"
                 role="alert"
@@ -852,18 +846,18 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                 {draft.images.map((img) => (
                   <div
                     key={img.id}
-                    className="group relative rounded-[3px] border border-rule bg-panel p-0.5"
+                    className="group relative rounded-[6px] border border-rule bg-panel p-0.5"
                   >
                     <img
                       src={img.dataUrl}
                       alt=""
-                      className="block w-[72px] h-[72px] object-cover rounded-[2px]"
+                      className="block w-[72px] h-[72px] object-cover rounded-[6px]"
                     />
                     <button
                       type="button"
                       onClick={() => setPendingImageRemove(img.id)}
                       aria-label="Remove image"
-                      className="absolute top-1 right-1 w-5 h-5 inline-flex items-center justify-center rounded-full bg-black/70 text-white text-[10px] opacity-80 group-hover:opacity-100 hover:bg-danger-fill transition-all cursor-pointer"
+                      className="absolute top-1 right-1 w-5 h-5 inline-flex items-center justify-center rounded-full bg-black/70 text-white text-[11px] opacity-80 group-hover:opacity-100 hover:bg-danger-fill transition-all cursor-pointer"
                       data-testid={`node-editor-remove-image-${img.id}`}
                     >
                       ✕
@@ -877,7 +871,7 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
 
         {/* Footer ------------------------------------------------------- */}
         <div className="flex flex-row items-center justify-between gap-3 px-6 py-3.5 border-t border-rule bg-panel-2">
-          <span className="hidden sm:inline-flex items-center gap-3 font-mono text-[10px] text-muted">
+          <span className="hidden sm:inline-flex items-center gap-3 font-sans text-[11.5px] text-muted">
             <span><kbd className={KBD}>Esc</kbd> cancel</span>
             <span><kbd className={KBD}>{MOD_KEY}↵</kbd> save</span>
           </span>

@@ -36,7 +36,7 @@ export function ImageMosaic({ images }: { readonly images: readonly ImageEntry[]
         key={image.id}
         type="button"
         onClick={() => setOpenAt(index)}
-        className={`group/tile relative overflow-hidden rounded-[4px] bg-sunken border border-rule cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-topic ${className}`}
+        className={`group/tile relative overflow-hidden rounded-[6px] bg-sunken border border-rule cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-topic ${className}`}
         aria-label={isLast ? `Open image ${index + 1} of ${images.length}, ${extra} more` : `Open image ${index + 1} of ${images.length}`}
         data-testid={`inspector-image-${index}`}
       >
@@ -47,7 +47,7 @@ export function ImageMosaic({ images }: { readonly images: readonly ImageEntry[]
         />
         {isLast && (
           <span
-            className="absolute inset-0 flex items-end justify-end p-2 bg-black/35 font-mono text-[15px] font-medium text-white"
+            className="absolute inset-0 flex items-end justify-end p-2 bg-black/35 font-sans text-[15px] font-medium text-white"
             data-testid="inspector-image-more"
           >
             +{extra}
@@ -149,7 +149,7 @@ export function ImageLightbox({
         aria-label="Close gallery"
         data-testid="lightbox-close"
       >
-        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
           <path d="M18 6 6 18M6 6l12 12" />
         </svg>
       </button>
@@ -158,7 +158,7 @@ export function ImageLightbox({
         key={image.id}
         src={image.dataUrl}
         alt={`Image ${index + 1} of ${count}`}
-        className="root-modal-panel max-w-[86vw] max-h-[80vh] object-contain rounded-[4px] cursor-default"
+        className="root-modal-panel max-w-[86vw] max-h-[80vh] object-contain rounded-[8px] cursor-default"
         onClick={(e) => e.stopPropagation()}
         onLoad={(e) => {
           const img = e.currentTarget;
@@ -167,7 +167,7 @@ export function ImageLightbox({
         data-testid="lightbox-image"
       />
 
-      <div className="mt-4 font-mono text-[11px] text-white/70" onClick={(e) => e.stopPropagation()}>
+      <div className="mt-4 font-sans text-[11px] text-white/70" onClick={(e) => e.stopPropagation()}>
         <span data-testid="lightbox-counter">
           {index + 1} / {count}
         </span>

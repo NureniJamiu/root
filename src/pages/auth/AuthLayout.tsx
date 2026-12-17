@@ -18,11 +18,11 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps): JSX.
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-8 cursor-pointer" onClick={() => navigate('/')}>
           <RootLogo className="h-9 w-auto mb-3" />
-          <h1 className="text-xl font-serif font-medium text-ink tracking-tight">{title}</h1>
-          {subtitle && <p className="text-xs text-muted font-sans mt-1">{subtitle}</p>}
+          <h1 className="text-[22px] font-sans font-medium text-ink tracking-tight">{title}</h1>
+          {subtitle && <p className="text-[13px] text-muted font-sans mt-1">{subtitle}</p>}
         </div>
 
-        <div className="bg-panel border border-rule rounded-sm p-6">
+        <div className="bg-panel border border-rule rounded-[8px] p-6">
           {children}
         </div>
 
@@ -30,7 +30,7 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps): JSX.
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="text-xs font-mono text-muted hover:text-ink-strong transition-colors"
+            className="text-[12.5px] font-sans text-muted hover:text-ink-strong transition-colors cursor-pointer"
           >
             ← Back to Root home
           </button>

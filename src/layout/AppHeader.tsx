@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ENABLED_NODE_TYPE_IDS, nodeTypeLabel } from '../data';
 import type { NodeType } from '../data';
-import { typeColor } from '../nodes';
+import { ChevronDownIcon, PencilIcon, PlusIcon, typeColor } from '../nodes';
 import { Button } from '../ui/Button';
 import { Kbd } from '../ui/Kbd';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { RootLogo } from './Logo';
-import { PanelLeftIcon, PanelRightIcon } from './panelIcons';
+import { GuideIcon, PanelLeftIcon, PanelRightIcon } from './panelIcons';
 
 export interface AppHeaderProps {
   readonly title: string;
@@ -142,7 +142,7 @@ export function AppHeader({
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="w-7 h-7 inline-flex items-center justify-center rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken-2 transition-colors cursor-pointer shrink-0"
+              className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken-2 transition-colors cursor-pointer shrink-0"
               title="Expand sidebar"
               aria-label="Expand sidebar"
               aria-expanded={false}
@@ -180,35 +180,26 @@ export function AppHeader({
               autoFocus
               maxLength={titleMaxLength}
               aria-label="Project title"
-              className="font-serif text-[17px] font-medium text-ink-strong border-b border-ink-strong bg-transparent outline-none px-1 py-0.5 min-w-[220px]"
+              className="font-sans text-[17px] font-medium text-ink-strong border-b border-ink-strong bg-transparent outline-none px-1 py-0.5 min-w-[220px]"
             />
           ) : (
             <button
               type="button"
               onClick={() => !readOnly && setIsEditingTitle(true)}
-              className={`group flex items-center gap-1.5 min-w-0 py-1 px-1.5 rounded-[2px] transition-colors ${
+              className={`group flex items-center gap-1.5 min-w-0 py-1 px-1.5 rounded-[6px] transition-colors ${
                 readOnly ? 'cursor-default' : 'cursor-text hover:bg-sunken'
               }`}
               title={readOnly ? undefined : 'Rename project'}
             >
-              <span className="font-serif text-[17px] font-medium text-ink-strong tracking-tight truncate">
+              <span className="font-sans text-[17px] font-medium text-ink-strong tracking-tight truncate">
                 {title || 'Untitled Project'}
               </span>
               {!readOnly && (
-                <svg
-                  className="w-3 h-3 shrink-0 text-muted opacity-0 group-hover:opacity-100 transition-opacity"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                  <path d="m15 5 4 4" />
-                </svg>
+                <PencilIcon className="w-3.5 h-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100 transition-opacity" />
               )}
             </button>
           )}
-          <span className="ml-2 font-mono text-[10px] text-muted tracking-wide whitespace-nowrap shrink-0">
+          <span className="ml-2 font-sans text-[11.5px] text-muted whitespace-nowrap shrink-0">
             {nodeCount} {nodeCount === 1 ? 'idea' : 'ideas'} · {connectionCount}{' '}
             {connectionCount === 1 ? 'connection' : 'connections'}
           </span>
@@ -219,7 +210,7 @@ export function AppHeader({
       <div className="flex items-center gap-2 shrink-0">
         {viewMode && onViewModeChange && (
           <div
-            className="flex items-center h-8 border border-rule-2 rounded-[4px] p-0.5 bg-panel"
+            className="flex items-center h-8 border border-rule-2 rounded-[6px] p-0.5 bg-panel"
             role="radiogroup"
             aria-label="View"
             data-testid="view-mode"
@@ -232,7 +223,7 @@ export function AppHeader({
                 aria-checked={viewMode === mode}
                 title={hint}
                 onClick={() => onViewModeChange(mode)}
-                className={`h-full px-2.5 rounded-[2px] font-mono text-[11px] transition-colors cursor-pointer ${
+                className={`h-full px-2.5 rounded-[6px] font-sans text-[12px] font-medium transition-colors cursor-pointer ${
                   viewMode === mode ? 'bg-inverse text-on-inverse' : 'text-muted hover:text-ink-strong hover:bg-sunken'
                 }`}
                 data-testid={`view-mode-${mode}`}
@@ -258,7 +249,7 @@ export function AppHeader({
                 value={activeTypeFilter ?? ''}
                 onChange={(e) => onSelectTypeFilter(e.target.value === '' ? null : (e.target.value as NodeType))}
                 aria-label="Highlight ideas by type"
-                className="h-8 appearance-none rounded-[4px] border border-rule-2 bg-panel pl-6 pr-7 font-mono text-[11px] text-ink hover:border-ink focus:outline-none focus-visible:border-topic focus-visible:ring-1 focus-visible:ring-topic transition-colors cursor-pointer"
+                className="h-8 appearance-none rounded-[6px] border border-rule-2 bg-panel pl-6 pr-7 font-sans text-[12px] font-medium text-ink hover:border-ink focus:outline-none focus-visible:border-topic focus-visible:ring-1 focus-visible:ring-topic transition-colors cursor-pointer"
                 data-testid="type-filter-select"
               >
                 <option value="">All</option>
@@ -268,16 +259,7 @@ export function AppHeader({
                   </option>
                 ))}
               </select>
-              <svg
-                className="pointer-events-none absolute right-2 w-3 h-3 text-muted"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
+              <ChevronDownIcon className="pointer-events-none absolute right-2 w-3.5 h-3.5 text-muted" />
             </span>
           </label>
         )}
@@ -304,35 +286,29 @@ export function AppHeader({
             variant="ghost"
             onClick={() => setIsGuideOpen((v) => !v)}
             aria-expanded={isGuideOpen}
-            className={`text-[11px] px-2 ${isGuideOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
-            icon={
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                <line x1="12" y1="17" x2="12.01" y2="17" />
-              </svg>
-            }
+            className={`text-[12px] px-2 ${isGuideOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+            icon={<GuideIcon className="w-3.5 h-3.5" />}
             data-testid="btn-guide"
           >
             Guide
           </Button>
           {isGuideOpen && (
             <div
-              className="absolute right-0 top-[calc(100%+6px)] w-[280px] bg-panel border border-rule-strong rounded-[2px] p-3 z-50"
+              className="absolute right-0 top-[calc(100%+6px)] w-[280px] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50"
               role="dialog"
               aria-label="Canvas guide"
               data-testid="guide-popover"
             >
-              <p className="font-serif text-[13px] leading-[19px] text-ink-read m-0 mb-3">
+              <p className="font-sans text-[13px] leading-[19px] text-ink-read m-0 mb-3">
                 Hover an idea to add a connected idea, edit or collapse it. Drag from a dot on any side of a card to any side of another card (or drop on the card itself) to connect them. A card can have as many connectors as you like.
               </p>
-              <p className="font-serif text-[13px] leading-[19px] text-ink-read m-0 mb-3">
+              <p className="font-sans text-[13px] leading-[19px] text-ink-read m-0 mb-3">
                 Click a connector to select it, then press Delete or use its ✕ button to remove it. With a connector selected, drag either end to re-attach it (dropped on empty canvas, it goes back). A side you pick stays put; double-click a connector to let it follow the facing sides again. A connector’s label says what it means, read from the card it leaves (a Finding supports a Conclusion). A new connector gets the usual relation for its two cards; select it to change that in the inspector. A connector with no set meaning shows “related to” only while hovered or selected, and is dashed when it leads to a Question. A relation that does not fit its cards is drawn dotted, with a warning mark on its label.
               </p>
               <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
                 {GUIDE_ITEMS.map((item) => (
                   <li key={item.label} className="flex items-center justify-between gap-3">
-                    <span className="font-serif text-[13px] text-ink">{item.label}</span>
+                    <span className="font-sans text-[13px] text-ink">{item.label}</span>
                     <span className="flex items-center gap-1 shrink-0 capitalize">
                       {item.keys.map((k) => (
                         <Kbd key={k}>{k}</Kbd>
@@ -354,13 +330,8 @@ export function AppHeader({
             onClick={onAddNode}
             disabled={addNodeDisabled}
             title={addNodeHint}
-            className="h-9 px-4 text-[9.5px] uppercase"
-            icon={
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            }
+            className="h-8 px-3.5 text-[12px]"
+            icon={<PlusIcon className="w-3.5 h-3.5" />}
             data-testid="btn-add-idea"
           >
             Add Idea
@@ -373,7 +344,7 @@ export function AppHeader({
             <button
               type="button"
               onClick={onToggleInspector}
-              className={`w-7 h-7 inline-flex items-center justify-center rounded-[2px] transition-colors cursor-pointer ${isInspectorOpen
+              className={`w-7 h-7 inline-flex items-center justify-center rounded-[6px] transition-colors cursor-pointer ${isInspectorOpen
                 ? 'text-ink-strong bg-sunken-2'
                 : 'text-muted hover:text-ink-strong hover:bg-sunken'
                 }`}

@@ -64,7 +64,7 @@ export function BranchToolbarGroup({ selectedIds }: BranchToolbarGroupProps): JS
 
   return (
     <div className="flex items-center gap-0.5" role="group" aria-label="Show and hide branches">
-      <div className="flex items-center gap-0.5 bg-sunken rounded-[2px] p-0.5" role="group" aria-label="Apply to">
+      <div className="flex items-center gap-0.5 bg-sunken rounded-[6px] p-0.5" role="group" aria-label="Apply to">
         <ScopeButton
           label="All"
           title="Collapse and expand act on every idea"
@@ -189,12 +189,12 @@ export function WalkthroughBar({ onRevealed }: WalkthroughBarProps): JSX.Element
     <>
     <SpeakerNote revealed={revealed} finished={finished} />
     <div
-      className="root-walkthrough-bar absolute bottom-16 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 bg-inverse text-on-inverse rounded-[3px] pl-3 pr-1 py-1"
+      className="root-walkthrough-bar absolute bottom-16 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 bg-inverse text-on-inverse rounded-[6px] pl-3 pr-1 py-1"
       role="toolbar"
       aria-label="Walkthrough"
       data-testid="walkthrough-bar"
     >
-      <span className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.04em] whitespace-nowrap">
+      <span className="flex items-center gap-2 font-sans text-[11.5px] tracking-[0.04em] whitespace-nowrap">
         <span className="w-1.5 h-1.5 rounded-full bg-question-fill animate-pulse" aria-hidden="true" />
         <span className="uppercase text-on-inverse/70">Walkthrough</span>
         <span className="tabular-nums" data-testid="walkthrough-progress">
@@ -246,7 +246,7 @@ function SpeakerNote({ revealed, finished }: { readonly revealed: readonly UUID[
       <button
         type="button"
         onClick={() => setHidden(false)}
-        className="absolute bottom-[104px] left-1/2 -translate-x-1/2 z-10 h-6 px-2.5 rounded-[2px] bg-inverse text-on-inverse/80 font-mono text-[10px] uppercase tracking-[0.06em] cursor-pointer hover:text-on-inverse"
+        className="absolute bottom-[104px] left-1/2 -translate-x-1/2 z-10 h-6 px-2.5 rounded-[6px] bg-inverse text-on-inverse/80 font-sans text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-on-inverse"
         data-testid="btn-speaker-note-show"
       >
         Show notes
@@ -255,16 +255,16 @@ function SpeakerNote({ revealed, finished }: { readonly revealed: readonly UUID[
   }
   return (
     <div
-      className="absolute bottom-[104px] left-1/2 -translate-x-1/2 z-10 w-[min(560px,calc(100%-32px))] bg-inverse text-on-inverse rounded-[3px] pl-3.5 pr-2 py-2.5 flex items-start gap-2"
+      className="absolute bottom-[104px] left-1/2 -translate-x-1/2 z-10 w-[min(560px,calc(100%-32px))] bg-inverse text-on-inverse rounded-[6px] pl-3.5 pr-2 py-2.5 flex items-start gap-2"
       role="note"
       aria-label="Speaker note"
       data-testid="speaker-note"
     >
-      <p className="m-0 flex-1 font-serif text-[14px] leading-[21px]">{text}</p>
+      <p className="m-0 flex-1 font-sans text-[14px] leading-[21px]">{text}</p>
       <button
         type="button"
         onClick={() => setHidden(true)}
-        className="shrink-0 font-mono text-[10px] uppercase tracking-[0.06em] text-on-inverse/60 hover:text-on-inverse cursor-pointer px-1 py-0.5"
+        className="shrink-0 font-sans text-[11px] uppercase tracking-[0.06em] text-on-inverse/60 hover:text-on-inverse cursor-pointer px-1 py-0.5"
         title="Hide speaker notes"
         data-testid="btn-speaker-note-hide"
       >
@@ -300,7 +300,7 @@ function ScopeButton({
       disabled={disabled}
       aria-pressed={isActive}
       title={title}
-      className={`h-6 px-2 inline-flex items-center rounded-[2px] border font-mono text-[10px] whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`h-6 px-2 inline-flex items-center rounded-[6px] border font-sans text-[11px] whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
         isActive
           ? 'bg-panel text-ink-strong border-rule'
           : 'border-transparent text-muted enabled:hover:text-ink-strong'
@@ -334,7 +334,7 @@ function BranchButton({
       disabled={disabled}
       aria-label={label}
       title={label}
-      className={`w-7 h-7 inline-flex items-center justify-center rounded-[2px] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-35 ${
+      className={`w-7 h-7 inline-flex items-center justify-center rounded-[6px] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-35 ${
         isActive ? 'text-question bg-danger-soft' : 'text-ink-read enabled:hover:text-ink-strong enabled:hover:bg-sunken'
       }`}
       data-testid={testId}
@@ -365,7 +365,7 @@ function BarButton({
       onClick={onClick}
       disabled={disabled}
       title={label}
-      className={`h-7 px-2.5 inline-flex items-center rounded-[2px] font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-35 ${
+      className={`h-7 px-2.5 inline-flex items-center rounded-[6px] font-sans text-[11.5px] whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-35 ${
         primary
           ? 'bg-on-inverse text-inverse enabled:hover:bg-accent enabled:hover:text-on-accent'
           : 'text-on-inverse/85 enabled:hover:bg-on-inverse/15 enabled:hover:text-on-inverse'

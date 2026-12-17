@@ -31,6 +31,7 @@ import {
   useObservationsStore,
 } from '../observations/useObservationsStore';
 import { billingActions, useBillingStore } from '../billing';
+import { showError, showInfo, showLoading, showSuccess } from '../app/Toasts';
 import { Button } from '../ui/Button';
 import { aiActions } from './aiActions';
 import { aiConfigActions, useAiFeature } from './aiConfig';
@@ -84,7 +85,7 @@ export function AiPanel({ projectId, open, tab, onTabChange, onClose, nav, onOpe
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => onTabChange(t.id)}
-              className={`h-7 px-2.5 rounded-[2px] font-mono text-[11px] cursor-pointer transition-colors ${
+              className={`h-7 px-2.5 rounded-[6px] font-sans text-[11px] cursor-pointer transition-colors ${
                 tab === t.id ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong'
               }`}
               data-testid={`ai-tab-${t.id}`}
@@ -123,7 +124,7 @@ function UpgradeNote({ feature }: { readonly feature: Feature }): JSX.Element {
   }, []);
   return (
     <div className="flex flex-col items-start gap-2">
-      <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read" data-testid="ai-upgrade-note">
+      <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read" data-testid="ai-upgrade-note">
         {FEATURE_LABELS[feature]} is part of the {plan ? PLAN_DEFINITIONS[plan].label : 'a paid'} plan.
       </p>
       {canPay && plan === 'pro' && (
@@ -215,7 +216,7 @@ function AskTab({
     <>
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-4" data-testid="ai-ask-turns">
         {turns.length === 0 && (
-          <div className="flex flex-col gap-2 font-serif text-[13px] leading-[19px] text-ink-read">
+          <div className="flex flex-col gap-2 font-sans text-[13px] leading-[19px] text-ink-read">
             <p className="m-0">
               Ask anything about this project. Answers come only from your ideas and documents, and cite them, so you
               can check every claim.
@@ -227,25 +228,25 @@ function AskTab({
         )}
         {turns.map((turn, i) => (
           <div key={i} className="flex flex-col gap-1.5" data-testid="ai-ask-turn">
-            <p className="m-0 self-end max-w-[85%] px-2.5 py-1.5 rounded-[3px] bg-sunken font-serif text-[13px] text-ink-strong whitespace-pre-wrap">
+            <p className="m-0 self-end max-w-[85%] px-2.5 py-1.5 rounded-[6px] bg-sunken font-sans text-[13px] text-ink-strong whitespace-pre-wrap">
               {turn.question}
             </p>
             {turn.answer && (
-              <div className="font-serif text-[13.5px] leading-[20px] text-ink" data-testid="ai-ask-answer">
+              <div className="font-sans text-[13.5px] leading-[20px] text-ink" data-testid="ai-ask-answer">
                 <AnswerText text={turn.answer} nav={nav} />
               </div>
             )}
             {turn.status === 'streaming' && !turn.answer && (
-              <span className="font-mono text-[10px] text-muted animate-pulse">Reading the project…</span>
+              <span className="font-sans text-[11px] text-muted animate-pulse">Reading the project…</span>
             )}
             {turn.status === 'error' && (
-              <p className="m-0 font-serif text-[13px] text-question" role="alert">
+              <p className="m-0 font-sans text-[13px] text-question" role="alert">
                 {turn.error}
               </p>
             )}
-            {turn.status === 'stopped' && <span className="font-mono text-[10px] text-muted">Stopped.</span>}
+            {turn.status === 'stopped' && <span className="font-sans text-[11px] text-muted">Stopped.</span>}
             {turn.status === 'done' && (turn.model || turn.search) && (
-              <span className="font-mono text-[10px] text-muted">
+              <span className="font-sans text-[11px] text-muted">
                 {[turn.model, turn.search ? SEARCH_NOTES[turn.search] : null].filter(Boolean).join(' · ')}
               </span>
             )}
@@ -274,7 +275,7 @@ function AskTab({
           rows={2}
           placeholder="Ask about this project…"
           aria-label="Question"
-          className="w-full resize-none px-2 py-1.5 rounded-[2px] border border-rule bg-paper font-serif text-[13px] text-ink-strong focus:outline-none focus:border-accent select-text"
+          className="w-full resize-none px-2 py-1.5 rounded-[6px] border border-rule bg-paper font-sans text-[13px] text-ink-strong focus:outline-none focus:border-accent select-text"
           data-testid="ai-ask-input"
         />
         <div className="flex items-center justify-between gap-2">
@@ -357,14 +358,30 @@ function ReviewTab({
   const run = async (): Promise<void> => {
     controller.current = new AbortController();
     setState({ status: 'busy' });
+    showLoading('Checking your project…', { key: 'ai-review' });
     try {
       const res = await aiApi.review(projectId, controller.current.signal);
       aiConfigActions.setAllowance(res.allowance);
       observationsActions.setAiReview(projectId, res.issues, res.model.label);
       setState({ status: 'done', issues: res.issues, model: res.model.label });
+      const message =
+        res.issues.length === 0
+          ? 'Gap check finished with no weak spots found.'
+          : `Gap check found ${res.issues.length} ${res.issues.length === 1 ? 'item' : 'items'} to review.`;
+      showSuccess(message, { key: 'ai-review' });
     } catch (error) {
       const message = errorMessage(error);
-      setState(message ? { status: 'error', message } : { status: 'idle' });
+      setState({ status: 'idle' });
+      if (message) {
+        showError(message, {
+          key: 'ai-review',
+          retry: () => {
+            void run();
+          },
+        });
+      } else {
+        showInfo('Gap check stopped.', { key: 'ai-review' });
+      }
     } finally {
       controller.current = null;
     }
@@ -375,7 +392,7 @@ function ReviewTab({
 
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="ai-review">
-      <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+      <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
         Looks for unsupported conclusions, uncited claims, claim-to-passage mismatches, contradictions, and questions
         needing human judgment.
       </p>
@@ -398,34 +415,29 @@ function ReviewTab({
           )}
         </div>
       )}
-      {state.status === 'error' && (
-        <p className="m-0 font-serif text-[13px] text-question" role="alert">
-          {state.message}
-        </p>
-      )}
       {activeIssues && activeIssues.length === 0 && (
-        <p className="m-0 font-serif text-[13px] text-ink">No weak spots found.</p>
+        <p className="m-0 font-sans text-[13px] text-ink">No weak spots found.</p>
       )}
       {activeIssues && activeIssues.length > 0 && (
         <ul className="m-0 p-0 list-none flex flex-col gap-2.5" data-testid="ai-review-issues">
           {activeIssues.map((issue, i) => {
             const sev = effectiveReviewSeverity(issue);
             return (
-              <li key={i} className="flex flex-col gap-1 p-2.5 rounded-[2px] border border-rule" data-testid="ai-review-issue">
+              <li key={i} className="flex flex-col gap-1 p-2.5 rounded-[6px] border border-rule" data-testid="ai-review-issue">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`font-mono text-[9.5px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[2px] border ${REVIEW_SEVERITY_STYLES[sev]}`}
+                    className={`font-sans text-[11px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[6px] border ${REVIEW_SEVERITY_STYLES[sev]}`}
                     data-testid="ai-review-severity"
                   >
                     {REVIEW_SEVERITY_LABELS[sev]}
                   </span>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
+                  <span className="font-sans text-[11px] uppercase tracking-[0.08em] text-muted">
                     {KIND_LABELS[issue.kind]}
                     {issue.ruleId ? ' · rule' : ''}
                   </span>
                 </div>
-                <span className="font-serif text-[13px] leading-[19px] text-ink-strong">{issue.message}</span>
-                {issue.suggestion && <span className="font-serif text-[12.5px] leading-[18px] text-ink-3">{issue.suggestion}</span>}
+                <span className="font-sans text-[13px] leading-[19px] text-ink-strong">{issue.message}</span>
+                {issue.suggestion && <span className="font-sans text-[12.5px] leading-[18px] text-ink-3">{issue.suggestion}</span>}
                 {issue.sources.length > 0 && (
                   <span className="flex flex-wrap gap-y-1 -mx-0.5">
                     {issue.sources.map((source, j) => (
@@ -438,7 +450,7 @@ function ReviewTab({
           })}
         </ul>
       )}
-      {activeIssues && activeModel && <span className="font-mono text-[10px] text-muted">{activeModel}</span>}
+      {activeIssues && activeModel && <span className="font-sans text-[11px] text-muted">{activeModel}</span>}
     </div>
   );
 }
@@ -487,13 +499,32 @@ function TidyTab(): JSX.Element {
     controller.current = new AbortController();
     setState({ status: 'busy' });
     setSkipped(new Set());
+    showLoading('Looking for tidy suggestions…', { key: 'ai-tidy' });
     try {
       const res = await aiApi.tidy({ canvas: toPromptCanvas(useCanvasStore.getState().canvas) }, controller.current.signal);
       aiConfigActions.setAllowance(res.allowance);
       setState({ status: 'done', suggestions: res.suggestions, model: res.model.label });
+      if (res.suggestions.length === 0) {
+        showInfo('Your canvas already looks tidy.', { key: 'ai-tidy' });
+      } else {
+        showSuccess(
+          `Suggested ${res.suggestions.length} tidy ${res.suggestions.length === 1 ? 'change' : 'changes'}.`,
+          { key: 'ai-tidy' },
+        );
+      }
     } catch (error) {
       const message = errorMessage(error);
-      setState(message ? { status: 'error', message } : { status: 'idle' });
+      setState({ status: 'idle' });
+      if (message) {
+        showError(message, {
+          key: 'ai-tidy',
+          retry: () => {
+            void run();
+          },
+        });
+      } else {
+        showInfo('Tidy suggestions stopped.', { key: 'ai-tidy' });
+      }
     } finally {
       controller.current = null;
     }
@@ -528,7 +559,7 @@ function TidyTab(): JSX.Element {
 
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="ai-tidy">
-      <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+      <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
         Suggests better types and titles for your ideas and connectors that are missing. Nothing changes until you
         apply it, and it all undoes in one step.
       </p>
@@ -554,19 +585,14 @@ function TidyTab(): JSX.Element {
           </div>
         )
       )}
-      {state.status === 'error' && (
-        <p className="m-0 font-serif text-[13px] text-question" role="alert">
-          {state.message}
-        </p>
-      )}
       {state.status === 'applied' && (
-        <p className="m-0 font-serif text-[13px] text-ink" role="status">
+        <p className="m-0 font-sans text-[13px] text-ink" role="status">
           Applied {state.count} {state.count === 1 ? 'change' : 'changes'}. Undo with Ctrl+Z (⌘Z on a Mac).
         </p>
       )}
       {state.status === 'done' && shown.length === 0 && (
         <>
-          <p className="m-0 font-serif text-[13px] text-ink">Your canvas already looks tidy.</p>
+          <p className="m-0 font-sans text-[13px] text-ink">Your canvas already looks tidy.</p>
           <Button size="sm" variant="secondary" onClick={() => setState({ status: 'idle' })}>
             OK
           </Button>
@@ -577,7 +603,7 @@ function TidyTab(): JSX.Element {
           <ul className="m-0 p-0 list-none flex flex-col gap-2" data-testid="ai-tidy-suggestions">
             {shown.map(({ s, i, text }) => (
               <li key={i}>
-                <label className="flex items-start gap-2 p-2 rounded-[2px] border border-rule cursor-pointer hover:border-ink">
+                <label className="flex items-start gap-2 p-2 rounded-[6px] border border-rule cursor-pointer hover:border-ink">
                   <input
                     type="checkbox"
                     className="mt-1"
@@ -592,8 +618,8 @@ function TidyTab(): JSX.Element {
                     }
                   />
                   <span className="flex flex-col gap-0.5">
-                    <span className="font-serif text-[13px] leading-[19px] text-ink-strong">{text}</span>
-                    {s.reason && <span className="font-serif text-[12px] leading-[17px] text-ink-3">{s.reason}</span>}
+                    <span className="font-sans text-[13px] leading-[19px] text-ink-strong">{text}</span>
+                    {s.reason && <span className="font-sans text-[12px] leading-[17px] text-ink-3">{s.reason}</span>}
                   </span>
                 </label>
               </li>
@@ -606,7 +632,7 @@ function TidyTab(): JSX.Element {
             <Button size="sm" variant="ghost" onClick={dismiss} data-testid="ai-tidy-dismiss">
               Dismiss
             </Button>
-            <span className="ml-auto font-mono text-[10px] text-muted">{state.model}</span>
+            <span className="ml-auto font-sans text-[11px] text-muted">{state.model}</span>
           </div>
         </>
       )}
@@ -642,13 +668,25 @@ function ScriptTab({ nav }: { readonly nav: SourceNavigation }): JSX.Element {
     controller.current = new AbortController();
     setState({ status: 'busy' });
     setCopied(false);
+    showLoading('Writing speaker notes…', { key: 'ai-script' });
     try {
       const res = await aiActions.writeScript(steps, controller.current.signal);
       speakerNotesActions.set({ canvasId: canvas.id, ...res.script, modelLabel: res.model.label });
       setState({ status: 'idle' });
+      showSuccess('Speaker notes ready.', { key: 'ai-script' });
     } catch (error) {
       const message = errorMessage(error);
-      setState(message ? { status: 'error', message } : { status: 'idle' });
+      setState({ status: 'idle' });
+      if (message) {
+        showError(message, {
+          key: 'ai-script',
+          retry: () => {
+            void run();
+          },
+        });
+      } else {
+        showInfo('Speaker notes stopped.', { key: 'ai-script' });
+      }
     } finally {
       controller.current = null;
     }
@@ -672,7 +710,7 @@ function ScriptTab({ nav }: { readonly nav: SourceNavigation }): JSX.Element {
 
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="ai-script">
-      <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+      <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
         Writes what to say as a walkthrough reveals your ideas one at a time: an opening, a short note per idea and a
         closing. The note for each idea shows above the walkthrough bar while you present.
       </p>
@@ -680,7 +718,7 @@ function ScriptTab({ nav }: { readonly nav: SourceNavigation }): JSX.Element {
         <UpgradeNote feature="ai.script" />
       ) : (
         <>
-          <div className="flex flex-col gap-1.5 font-serif text-[13px] text-ink" role="radiogroup" aria-label="What to present">
+          <div className="flex flex-col gap-1.5 font-sans text-[13px] text-ink" role="radiogroup" aria-label="What to present">
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="radio" name="ai-script-scope" checked={effectiveScope === 'all'} onChange={() => setScope('all')} />
               The whole canvas
@@ -717,35 +755,30 @@ function ScriptTab({ nav }: { readonly nav: SourceNavigation }): JSX.Element {
           </div>
         </>
       )}
-      {state.status === 'error' && (
-        <p className="m-0 font-serif text-[13px] text-question" role="alert">
-          {state.message}
-        </p>
-      )}
       {notes && (
         <>
           <div className="flex flex-col gap-3 pt-1" data-testid="ai-script-notes">
             {notes.opening && (
               <section className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">Opening</span>
-                <p className="m-0 font-serif text-[13px] leading-[19px] text-ink">{notes.opening}</p>
+                <span className="font-sans text-[11px] uppercase tracking-[0.08em] text-muted">Opening</span>
+                <p className="m-0 font-sans text-[13px] leading-[19px] text-ink">{notes.opening}</p>
               </section>
             )}
             <ol className="m-0 p-0 list-none flex flex-col gap-2.5">
               {notes.steps.map((step, i) => (
                 <li key={step.ideaId} className="flex flex-col gap-1" data-testid="ai-script-step">
                   <span className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] text-muted tabular-nums w-5">{i + 1}</span>
+                    <span className="font-sans text-[11px] text-muted tabular-nums w-5">{i + 1}</span>
                     <SourceChip source={{ kind: 'idea', ideaId: step.ideaId }} nav={nav} />
                   </span>
-                  {step.note && <p className="m-0 pl-[26px] font-serif text-[13px] leading-[19px] text-ink">{step.note}</p>}
+                  {step.note && <p className="m-0 pl-[26px] font-sans text-[13px] leading-[19px] text-ink">{step.note}</p>}
                 </li>
               ))}
             </ol>
             {notes.closing && (
               <section className="flex flex-col gap-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">Closing</span>
-                <p className="m-0 font-serif text-[13px] leading-[19px] text-ink">{notes.closing}</p>
+                <span className="font-sans text-[11px] uppercase tracking-[0.08em] text-muted">Closing</span>
+                <p className="m-0 font-sans text-[13px] leading-[19px] text-ink">{notes.closing}</p>
               </section>
             )}
           </div>
@@ -756,7 +789,7 @@ function ScriptTab({ nav }: { readonly nav: SourceNavigation }): JSX.Element {
             <Button size="sm" variant="secondary" onClick={copy} data-testid="ai-script-copy">
               {copied ? 'Copied' : 'Copy script'}
             </Button>
-            <span className="ml-auto font-mono text-[10px] text-muted">{notes.modelLabel}</span>
+            <span className="ml-auto font-sans text-[11px] text-muted">{notes.modelLabel}</span>
           </div>
         </>
       )}

@@ -266,7 +266,7 @@ function renderPaperBlockContent(
     <>
       {before}
       <mark
-        className="bg-amber-200/80 text-ink-strong rounded-[2px] px-0.5"
+        className="bg-amber-200/80 text-ink-strong rounded-[6px] px-0.5"
         data-testid="paper-text-anchor-highlight"
         data-anchor-start={overlapStart}
         data-anchor-end={overlapEnd}
@@ -665,12 +665,12 @@ export function SourceReader({
       }}
     >
       {dragging && (
-        <div className="absolute inset-0 z-20 m-3 flex items-center justify-center border-2 border-dashed border-topic bg-panel/90 rounded-[4px] pointer-events-none">
-          <span className="font-serif text-[16px] text-ink-strong">Drop a PDF to read it</span>
+        <div className="absolute inset-0 z-20 m-3 flex items-center justify-center border-2 border-dashed border-topic bg-panel/90 rounded-[6px] pointer-events-none">
+          <span className="font-sans text-[16px] text-ink-strong">Drop a PDF to read it</span>
         </div>
       )}
       <div className="flex items-center gap-2 px-3 h-11 border-b border-rule shrink-0">
-        <span className="flex-1 font-mono text-[11px] font-medium tracking-[0.04em] uppercase text-ink">
+        <span className="flex-1 font-sans text-[11px] font-medium tracking-[0.04em] uppercase text-ink">
           {isPaperTextMode ? 'Paper text' : 'Reader'}
           {isPaperTextMode && paperText && (
             <span className="ml-2 text-muted font-normal" data-testid="paper-text-version">
@@ -692,7 +692,7 @@ export function SourceReader({
             onChange={(e) => setAddress(e.target.value)}
             placeholder="Address of an article, page or PDF"
             aria-label="Page address"
-            className="flex-1 min-w-0 h-8 px-2.5 bg-panel text-ink border border-rule-strong rounded-[2px] font-mono text-[11.5px] outline-none placeholder:text-faint focus:border-topic"
+            className="flex-1 min-w-0 h-8 px-2.5 bg-panel text-ink border border-rule-strong rounded-[6px] font-sans text-[11.5px] outline-none placeholder:text-faint focus:border-topic"
             data-testid="source-reader-url"
           />
           <Button size="sm" variant="cobalt" type="submit" disabled={loading || !address.trim()} data-testid="source-reader-go">
@@ -726,7 +726,7 @@ export function SourceReader({
 
       {isPaperTextMode && paperTextTarget?.pickPassage && (
         <div
-          className="px-4 py-2 border-b border-rule bg-topic/10 font-mono text-[10.5px] text-ink shrink-0"
+          className="px-4 py-2 border-b border-rule bg-topic/10 font-sans text-[11.5px] text-ink shrink-0"
           data-testid="paper-text-pick-banner"
         >
           Select a passage in the paper text to anchor the connector.
@@ -748,23 +748,23 @@ export function SourceReader({
         {isPaperTextMode ? (
           <>
             {paperLoading && (
-              <p className="m-0 font-mono text-[11px] text-muted" data-testid="paper-text-loading">
+              <p className="m-0 font-sans text-[11px] text-muted" data-testid="paper-text-loading">
                 Loading paper text…
               </p>
             )}
 
             {paperUnavailable && (
               <div
-                className="flex flex-col gap-3 px-3.5 py-3 bg-danger-soft text-danger rounded-[2px]"
+                className="flex flex-col gap-3 px-3.5 py-3 bg-danger-soft text-danger rounded-[6px]"
                 role="alert"
                 data-testid="paper-text-unavailable"
               >
-                <p className="m-0 font-serif text-[13.5px] leading-[20px]">
+                <p className="m-0 font-sans text-[13.5px] leading-[20px]">
                   This source passage is no longer available — the library entry or paper text version no longer exists.
                 </p>
                 {targetAnchor?.quote && (
                   <blockquote
-                    className="m-0 pl-3 border-l-2 border-danger/50 font-serif text-[14px] leading-[22px] italic text-ink-strong"
+                    className="m-0 pl-3 border-l-2 border-danger/50 font-sans text-[14px] leading-[22px] italic text-ink-strong"
                     data-testid="paper-text-unavailable-quote"
                   >
                     {targetAnchor.quote}
@@ -774,7 +774,7 @@ export function SourceReader({
             )}
 
             {paperError && !paperUnavailable && (
-              <div className="flex flex-col gap-2 mb-4 px-3 py-2 bg-danger-soft text-danger font-serif text-[13px] rounded-[2px]" role="alert" data-testid="paper-text-error">
+              <div className="flex flex-col gap-2 mb-4 px-3 py-2 bg-danger-soft text-danger font-sans text-[13px] rounded-[6px]" role="alert" data-testid="paper-text-error">
                 <p className="m-0">{paperError}</p>
                 {targetAnchor?.quote && !paperText && (
                   <blockquote
@@ -789,16 +789,16 @@ export function SourceReader({
 
             {paperText && (
               <article data-testid="paper-text-article" data-paper-version={paperText.version}>
-                <h2 className="m-0 font-serif text-[23px] leading-[1.25] font-medium text-ink-strong" data-testid="source-reader-title">
+                <h2 className="m-0 font-sans text-[23px] leading-[1.25] font-medium text-ink-strong" data-testid="source-reader-title">
                   {paperTitle}
                 </h2>
-                <p className="m-0 mt-1.5 font-mono text-[10px] text-muted" data-testid="paper-text-meta">
+                <p className="m-0 mt-1.5 font-sans text-[11px] text-muted" data-testid="paper-text-meta">
                   {`Version ${paperText.version} · ${paperText.pageCount} ${paperText.pageCount === 1 ? 'page' : 'pages'}`}
                 </p>
 
                 {anchorResolution && !anchorResolution.resolved && targetAnchor && (
                   <div
-                    className="mt-3 px-3 py-2 bg-danger-soft text-danger rounded-[2px] font-serif text-[12.5px]"
+                    className="mt-3 px-3 py-2 bg-danger-soft text-danger rounded-[6px] font-sans text-[12.5px]"
                     role="alert"
                     data-testid="paper-text-anchor-mismatch"
                   >
@@ -811,7 +811,7 @@ export function SourceReader({
 
                 <div
                   ref={textRef}
-                  className="mt-5 flex flex-col gap-4 font-serif text-[15px] leading-[25px] text-ink select-text"
+                  className="mt-5 flex flex-col gap-4 font-sans text-[15px] leading-[25px] text-ink select-text"
                   data-testid="paper-text-body"
                 >
                   {paperPages.map((pageGroup) => (
@@ -822,7 +822,7 @@ export function SourceReader({
                       className="flex flex-col gap-3.5"
                     >
                       <div
-                        className="flex items-center gap-2 mt-2 font-mono text-[9.5px] uppercase tracking-[0.08em] text-faint select-none"
+                        className="flex items-center gap-2 mt-2 font-sans text-[11px] uppercase tracking-[0.08em] text-faint select-none"
                         aria-label={`Page ${pageGroup.page}`}
                       >
                         <span className="h-px flex-1 bg-rule" />
@@ -839,7 +839,7 @@ export function SourceReader({
                         };
                         if (block.kind === 'heading') {
                           return (
-                            <h3 key={index} {...dataProps} className="m-0 mt-2 font-serif text-[17px] font-medium text-ink-strong">
+                            <h3 key={index} {...dataProps} className="m-0 mt-2 font-sans text-[17px] font-medium text-ink-strong">
                               {content}
                             </h3>
                           );
@@ -870,14 +870,14 @@ export function SourceReader({
         ) : (
           <>
             {error && (
-              <p className="m-0 mb-4 px-3 py-2 bg-danger-soft text-danger font-serif text-[13px] rounded-[2px]" role="alert" data-testid="source-reader-error">
+              <p className="m-0 mb-4 px-3 py-2 bg-danger-soft text-danger font-sans text-[13px] rounded-[6px]" role="alert" data-testid="source-reader-error">
                 {error}
               </p>
             )}
 
             {pasting && (
               <div className="flex flex-col gap-2 mb-5" data-testid="source-reader-paste">
-                <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-3">
+                <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-3">
                   Copy the article from your browser and paste it here. The address above becomes the source&apos;s link;
                   you can add the author and date on the card.
                 </p>
@@ -887,7 +887,7 @@ export function SourceReader({
                   rows={8}
                   placeholder="Paste the text of the page"
                   aria-label="Pasted text"
-                  className="w-full px-2.5 py-2 bg-panel text-ink border border-rule-strong rounded-[2px] font-serif text-[14px] leading-[21px] outline-none focus:border-topic resize-y"
+                  className="w-full px-2.5 py-2 bg-panel text-ink border border-rule-strong rounded-[6px] font-sans text-[14px] leading-[21px] outline-none focus:border-topic resize-y"
                   data-testid="source-reader-paste-text"
                 />
                 <div className="flex gap-2">
@@ -916,7 +916,7 @@ export function SourceReader({
               <button
                 type="button"
                 onClick={() => setPasting(true)}
-                className={`font-mono text-[10px] text-topic hover:underline cursor-pointer ${error ? 'mb-4 block' : 'hidden'}`}
+                className={`font-sans text-[11px] text-topic hover:underline cursor-pointer ${error ? 'mb-4 block' : 'hidden'}`}
                 data-testid="source-reader-paste-open"
               >
                 Paste the text instead
@@ -925,15 +925,15 @@ export function SourceReader({
 
             {!page && !loading && !error && !pasting && (
               <div className="pt-6 text-center">
-                <h3 className="m-0 mb-1.5 font-serif text-[18px] font-normal text-ink-strong">Read a source here</h3>
-                <p className="m-0 mx-auto max-w-[320px] font-serif text-[13px] leading-[20px] text-ink-3">
+                <h3 className="m-0 mb-1.5 font-sans text-[18px] font-normal text-ink-strong">Read a source here</h3>
+                <p className="m-0 mx-auto max-w-[320px] font-sans text-[13px] leading-[20px] text-ink-3">
                   Open a web page or a PDF, select a passage, and turn it into a Finding or a Question. The card keeps the
                   quote and the page as its source, ready to cite.
                 </p>
                 <button
                   type="button"
                   onClick={() => setPasting(true)}
-                  className="mt-3 font-mono text-[10px] text-topic hover:underline cursor-pointer"
+                  className="mt-3 font-sans text-[11px] text-topic hover:underline cursor-pointer"
                   data-testid="source-reader-paste-start"
                 >
                   Or paste text from a page
@@ -943,30 +943,30 @@ export function SourceReader({
 
             {page && (
               <article className={loading ? 'opacity-50' : ''} data-testid="source-reader-page">
-                <h2 className="m-0 font-serif text-[23px] leading-[1.25] font-medium text-ink-strong" data-testid="source-reader-title">
+                <h2 className="m-0 font-sans text-[23px] leading-[1.25] font-medium text-ink-strong" data-testid="source-reader-title">
                   {page.title}
                 </h2>
-                {meta && <p className="m-0 mt-1.5 font-mono text-[10px] text-muted">{meta}</p>}
+                {meta && <p className="m-0 mt-1.5 font-sans text-[11px] text-muted">{meta}</p>}
                 {page.url && (
                   <a
                     href={page.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block mt-1 font-mono text-[10px] text-topic hover:underline"
+                    className="inline-block mt-1 font-sans text-[11px] text-topic hover:underline"
                   >
                     Open the original ↗
                   </a>
                 )}
-                <div ref={textRef} className="mt-5 flex flex-col gap-3.5 font-serif text-[15px] leading-[25px] text-ink select-text" data-testid="source-reader-text">
+                <div ref={textRef} className="mt-5 flex flex-col gap-3.5 font-sans text-[15px] leading-[25px] text-ink select-text" data-testid="source-reader-text">
                   {page.blocks.map((b, i) =>
                     b.kind === 'page' ? (
-                      <div key={i} className="flex items-center gap-2 mt-2 font-mono text-[9.5px] uppercase tracking-[0.08em] text-faint select-none" aria-hidden="true">
+                      <div key={i} className="flex items-center gap-2 mt-2 font-sans text-[11px] uppercase tracking-[0.08em] text-faint select-none" aria-hidden="true">
                         <span className="h-px flex-1 bg-rule" />
                         {b.text}
                         <span className="h-px flex-1 bg-rule" />
                       </div>
                     ) : b.kind === 'heading' ? (
-                      <h3 key={i} className="m-0 mt-2 font-serif text-[17px] font-medium text-ink-strong">
+                      <h3 key={i} className="m-0 mt-2 font-sans text-[17px] font-medium text-ink-strong">
                         {b.text}
                       </h3>
                     ) : b.kind === 'quote' ? (
@@ -987,18 +987,18 @@ export function SourceReader({
 
         {selected && !isPaperTextMode && (
           <div
-            className="absolute z-10 -translate-x-1/2 flex items-center gap-1 p-1 whitespace-nowrap select-none bg-inverse rounded-[3px] shadow-[0_8px_20px_-8px_rgb(var(--shadow)/0.5)]"
+            className="absolute z-10 -translate-x-1/2 flex items-center gap-1 p-1 whitespace-nowrap select-none bg-inverse rounded-[6px] shadow-[0_8px_20px_-8px_rgb(var(--shadow)/0.5)]"
             style={{ top: Math.max(selected.top, 4), left: selected.left }}
             onMouseDown={(e) => e.preventDefault()}
             data-testid="source-reader-actions"
           >
-            <span className="px-1.5 font-mono text-[9.5px] text-on-inverse/70">Extract as</span>
+            <span className="px-1.5 font-sans text-[11px] text-on-inverse/70">Extract as</span>
             {(['finding', 'question'] as const).map((type) => (
               <button
                 key={type}
                 type="button"
                 onClick={() => extract(type)}
-                className="h-6 px-2 rounded-[2px] font-mono text-[10.5px] text-on-inverse hover:bg-on-inverse/15 cursor-pointer inline-flex items-center gap-1.5"
+                className="h-6 px-2 rounded-[6px] font-sans text-[11.5px] text-on-inverse hover:bg-on-inverse/15 cursor-pointer inline-flex items-center gap-1.5"
                 data-testid={`source-reader-extract-${type}`}
               >
                 <span className="w-1.5 h-1.5 rounded-full" style={{ background: `rgb(var(--${type}))` }} aria-hidden="true" />
@@ -1015,25 +1015,25 @@ export function SourceReader({
             onMouseDown={(e) => e.preventDefault()}
             data-testid="source-reader-actions"
           >
-            <div className="flex items-center gap-1 p-1 whitespace-nowrap bg-inverse rounded-[3px] shadow-[0_8px_20px_-8px_rgb(var(--shadow)/0.5)]">
+            <div className="flex items-center gap-1 p-1 whitespace-nowrap bg-inverse rounded-[6px] shadow-[0_8px_20px_-8px_rgb(var(--shadow)/0.5)]">
               {onSelectPassage && (
                 <button
                   type="button"
                   onClick={confirmSelectPassage}
                   disabled={extractingItem}
-                  className="h-6 px-2 rounded-[2px] font-mono text-[10.5px] bg-topic text-on-inverse hover:opacity-90 cursor-pointer inline-flex items-center gap-1.5"
+                  className="h-6 px-2 rounded-[6px] font-sans text-[11.5px] bg-topic text-on-inverse hover:opacity-90 cursor-pointer inline-flex items-center gap-1.5"
                   data-testid="paper-text-select-passage"
                 >
                   Use passage
                 </button>
               )}
-              <span className="px-1.5 font-mono text-[9.5px] text-on-inverse/70">Extract as</span>
+              <span className="px-1.5 font-sans text-[11px] text-on-inverse/70">Extract as</span>
               {hasAcceptedInclusion && (
                 <button
                   type="button"
                   onClick={() => void extractPaperFinding()}
                   disabled={extractingItem}
-                  className="h-6 px-2 rounded-[2px] font-mono text-[10.5px] text-on-inverse hover:bg-on-inverse/15 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="h-6 px-2 rounded-[6px] font-sans text-[11.5px] text-on-inverse hover:bg-on-inverse/15 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
                   data-testid="source-reader-extract-finding"
                 >
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'rgb(var(--finding))' }} aria-hidden="true" />
@@ -1046,7 +1046,7 @@ export function SourceReader({
                 disabled={extractingItem}
                 aria-expanded={dimensionMenuOpen}
                 aria-haspopup="menu"
-                className="h-6 px-2 rounded-[2px] font-mono text-[10.5px] text-on-inverse hover:bg-on-inverse/15 cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                className="h-6 px-2 rounded-[6px] font-sans text-[11.5px] text-on-inverse hover:bg-on-inverse/15 cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
                 data-testid="paper-text-extract-dimension-trigger"
               >
                 Dimension ▾
@@ -1055,7 +1055,7 @@ export function SourceReader({
             {dimensionMenuOpen && (
               <div
                 role="menu"
-                className="mt-1 py-1 bg-panel border border-rule-strong rounded-[3px] shadow-[0_8px_20px_-8px_rgb(var(--shadow)/0.35)] max-h-[220px] overflow-y-auto min-w-[190px]"
+                className="mt-1 py-1 bg-panel border border-rule-strong rounded-[6px] shadow-[0_8px_20px_-8px_rgb(var(--shadow)/0.35)] max-h-[220px] overflow-y-auto min-w-[190px]"
                 data-testid="paper-text-dimension-menu"
               >
                 {ANCHORED_DIMENSION_IDS.map((dimId) => (
@@ -1065,7 +1065,7 @@ export function SourceReader({
                     role="menuitem"
                     disabled={extractingItem}
                     onClick={() => void extractToDimension(dimId)}
-                    className="w-full text-left px-2.5 py-1.5 font-mono text-[10.5px] text-ink hover:bg-canvas cursor-pointer block disabled:opacity-50"
+                    className="w-full text-left px-2.5 py-1.5 font-sans text-[11.5px] text-ink hover:bg-canvas cursor-pointer block disabled:opacity-50"
                     data-testid={`paper-text-extract-dim-${dimId}`}
                   >
                     {DIMENSION_LABELS[dimId]}
@@ -1078,7 +1078,7 @@ export function SourceReader({
       </div>
 
       {!isPaperTextMode && page && (
-        <div className="px-4 py-2.5 border-t border-rule font-mono text-[10px] text-muted shrink-0" role="status" data-testid="source-reader-status">
+        <div className="px-4 py-2.5 border-t border-rule font-sans text-[11px] text-muted shrink-0" role="status" data-testid="source-reader-status">
           {extracted === 0
             ? 'Select a passage to put it on the canvas.'
             : `${extracted} ${extracted === 1 ? 'card' : 'cards'} added from this page, each citing it.`}
@@ -1086,7 +1086,7 @@ export function SourceReader({
       )}
 
       {isPaperTextMode && paperText && (
-        <div className="px-4 py-2.5 border-t border-rule font-mono text-[10px] text-muted shrink-0" role="status" data-testid="source-reader-status">
+        <div className="px-4 py-2.5 border-t border-rule font-sans text-[11px] text-muted shrink-0" role="status" data-testid="source-reader-status">
           {statusMessage ??
             (extracted === 0
               ? 'Select a passage to extract to a dimension.'

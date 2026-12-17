@@ -18,6 +18,7 @@ import type { CitationMode, ExportFormat } from '../editor/export';
 import { FormattingDrawer } from '../editor/FormattingDrawer';
 import type { FormattingProfile, FormattingRules } from '../editor/formattingProfile';
 import { applyRegionDiffPreview } from '../editor/reverseSync';
+import { showError, showLoading, showSuccess } from './Toasts';
 import type { RegionDiffPreview } from '../editor/reverseSync';
 import { SectionDiffModal } from '../editor/SectionSyncPanel';
 import type { DocumentStructure } from '../editor/structure';
@@ -25,7 +26,6 @@ import { DOCUMENT_TEMPLATES } from '../editor/templates';
 import type { DocumentSummary } from '../lib/documents-api';
 import { fetchFormattingProfiles } from '../lib/formatting-api';
 import type { SaveStatus } from '../lib/save-queue';
-import { emitSaveError } from '../persistence';
 
 import type { UseDocuments } from './useDocuments';
 
@@ -129,15 +129,32 @@ function ExportMenu({
     const doc = docs.current();
     if (!doc) return;
     setBusy(true);
+    showLoading('Exporting document…', { key: 'doc-export' });
     try {
       const { exportDocument, NothingToExport } = await import('../editor/export');
       try {
         await exportDocument(format, doc, citations, formattingRules ?? null);
+        showSuccess('Document exported.', { key: 'doc-export' });
       } catch (err) {
-        emitSaveError({ message: err instanceof NothingToExport ? err.message : 'Export failed. Try again.' });
+        const message = err instanceof NothingToExport ? err.message : 'Export failed. Try again.';
+        showError(message, {
+          key: 'doc-export',
+          ...(err instanceof NothingToExport
+            ? {}
+            : {
+                retry: () => {
+                  void run(format);
+                },
+              }),
+        });
       }
     } catch {
-      emitSaveError({ message: 'Export failed. Try again.' });
+      showError('Export failed. Try again.', {
+        key: 'doc-export',
+        retry: () => {
+          void run(format);
+        },
+      });
     } finally {
       setBusy(false);
     }
@@ -151,7 +168,7 @@ function ExportMenu({
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
+        className={`h-7 px-2 rounded-[6px] font-sans text-[11px] transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
           open ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
         }`}
         title="Download this document with its citations as footnotes"
@@ -162,12 +179,12 @@ function ExportMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1 z-30 w-[280px] bg-panel border border-rule rounded-[2px] shadow-[0_10px_30px_-12px_rgb(var(--shadow)/0.35)] py-1"
+          className="absolute right-0 top-full mt-1 z-30 w-[280px] bg-panel border border-rule rounded-[6px] shadow-[0_10px_30px_-12px_rgb(var(--shadow)/0.35)] py-1"
           data-testid="doc-export-menu"
         >
           <div className="px-3 pt-1.5 pb-2 border-b border-rule">
-            <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-faint mb-1.5">Citations</span>
-            <div className="grid grid-cols-3 gap-0.5 p-0.5 bg-sunken rounded-[2px]" role="radiogroup" aria-label="Citation style">
+            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-faint mb-1.5">Citations</span>
+            <div className="grid grid-cols-3 gap-0.5 p-0.5 bg-sunken rounded-[6px]" role="radiogroup" aria-label="Citation style">
               {CITATION_MODES.map((m) => (
                 <button
                   key={m.mode}
@@ -176,7 +193,7 @@ function ExportMenu({
                   aria-checked={citations === m.mode}
                   onClick={() => pickCitations(m.mode)}
                   title={m.title}
-                  className={`h-6 rounded-[2px] font-mono text-[9.5px] cursor-pointer whitespace-nowrap ${
+                  className={`h-6 rounded-[6px] font-sans text-[11px] cursor-pointer whitespace-nowrap ${
                     citations === m.mode ? 'bg-panel text-ink-strong shadow-[0_0_0_1px_rgb(var(--rule-strong))]' : 'text-muted hover:text-ink-strong'
                   }`}
                   data-testid={`btn-citations-${m.mode}`}
@@ -195,8 +212,8 @@ function ExportMenu({
               className="w-full text-left px-3 py-2 flex flex-col gap-0.5 hover:bg-sunken cursor-pointer"
               data-testid={`btn-export-${o.format}`}
             >
-              <span className="font-serif text-[14px] text-ink-strong">{o.label}</span>
-              <span className="font-mono text-[9.5px] text-muted">{o.hint}</span>
+              <span className="font-sans text-[14px] text-ink-strong">{o.label}</span>
+              <span className="font-sans text-[11px] text-muted">{o.hint}</span>
             </button>
           ))}
         </div>
@@ -321,7 +338,7 @@ export function DocumentPane({
             <button
               type="button"
               onClick={docs.close}
-              className="w-7 h-7 inline-flex items-center justify-center rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer shrink-0"
+              className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer shrink-0"
               title="All documents"
               aria-label="All documents"
               data-testid="btn-doc-back"
@@ -347,14 +364,14 @@ export function DocumentPane({
               maxLength={200}
               placeholder="Untitled document"
               aria-label="Document title"
-              className="flex-1 min-w-0 bg-transparent border-0 outline-none font-serif text-[17px] font-medium text-ink-strong placeholder:text-faint px-1 focus:bg-sunken rounded-[2px]"
+              className="flex-1 min-w-0 bg-transparent border-0 outline-none font-sans text-[17px] font-medium text-ink-strong placeholder:text-faint px-1 focus:bg-sunken rounded-[6px]"
               data-testid="doc-title-input"
             />
-            <span className="font-mono text-[10px] text-muted whitespace-nowrap shrink-0" data-testid="doc-word-count">
+            <span className="font-sans text-[11px] text-muted whitespace-nowrap shrink-0" data-testid="doc-word-count">
               {docs.wordCount} {docs.wordCount === 1 ? 'word' : 'words'}
             </span>
             <span
-              className="flex items-center gap-1.5 font-mono text-[10px] text-muted whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 font-sans text-[11px] text-muted whitespace-nowrap shrink-0"
               role="status"
               data-testid="doc-save-status"
               data-status={docs.saveStatus}
@@ -376,7 +393,7 @@ export function DocumentPane({
                 setShowFormatting(false);
               }}
               aria-pressed={showChapters}
-              className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+              className={`h-7 px-2 rounded-[6px] font-sans text-[11px] transition-colors cursor-pointer shrink-0 ${
                 showChapters ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
               }`}
               title="Generate or update chapters from your research graph"
@@ -393,7 +410,7 @@ export function DocumentPane({
                 setShowChapters(false);
               }}
               aria-pressed={showFormatting}
-              className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+              className={`h-7 px-2 rounded-[6px] font-sans text-[11px] transition-colors cursor-pointer shrink-0 ${
                 showFormatting ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
               }`}
               title="Institutional formatting profile and compliance checks"
@@ -406,7 +423,7 @@ export function DocumentPane({
               type="button"
               onClick={toggleOutline}
               aria-pressed={showOutline}
-              className={`h-7 px-2 rounded-[2px] font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+              className={`h-7 px-2 rounded-[6px] font-sans text-[11px] transition-colors cursor-pointer shrink-0 ${
                 showOutline ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
               }`}
               title="Show or hide the outline"
@@ -424,13 +441,13 @@ export function DocumentPane({
             )}
           </>
         ) : (
-          <span className="flex-1 font-mono text-[11px] font-medium tracking-[0.04em] uppercase text-ink">Documents</span>
+          <span className="flex-1 font-sans text-[11px] font-medium tracking-[0.04em] uppercase text-ink">Documents</span>
         )}
         {onClosePane && (
           <button
             type="button"
             onClick={onClosePane}
-            className="w-7 h-7 inline-flex items-center justify-center rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer shrink-0"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken transition-colors cursor-pointer shrink-0"
             title="Back to the canvas"
             aria-label="Back to the canvas"
             data-testid="btn-doc-close-pane"
@@ -448,13 +465,13 @@ export function DocumentPane({
           role="alert"
           data-testid="doc-conflict"
         >
-          <span className="font-serif text-[14px] text-ink flex-1 min-w-[200px]">
+          <span className="font-sans text-[14px] text-ink flex-1 min-w-[200px]">
             This document was changed in another tab or window. Which version do you want to keep?
           </span>
           <button
             type="button"
             onClick={() => docs.resolveConflict('stored')}
-            className="h-7 px-3 rounded-[2px] border border-rule-strong bg-panel font-mono text-[10px] text-ink hover:border-ink cursor-pointer"
+            className="h-7 px-3 rounded-[6px] border border-rule-strong bg-panel font-sans text-[11px] text-ink hover:border-ink cursor-pointer"
             data-testid="btn-conflict-load"
           >
             Load the other version
@@ -462,7 +479,7 @@ export function DocumentPane({
           <button
             type="button"
             onClick={() => docs.resolveConflict('mine')}
-            className="h-7 px-3 rounded-[2px] bg-accent text-on-accent font-mono text-[10px] hover:bg-accent-strong cursor-pointer"
+            className="h-7 px-3 rounded-[6px] bg-accent text-on-accent font-sans text-[11px] hover:bg-accent-strong cursor-pointer"
             data-testid="btn-conflict-keep"
           >
             Keep mine
@@ -499,7 +516,7 @@ export function DocumentPane({
 
       <div className="flex-1 min-h-0">
         {active ? (
-          <Suspense fallback={<div className="p-8 font-mono text-[11px] text-muted">Opening the editor…</div>}>
+          <Suspense fallback={<div className="p-8 font-sans text-[11px] text-muted">Opening the editor…</div>}>
             <DocumentEditor
               key={`${active.id}:${active.version}`}
               documentId={active.id}
@@ -513,7 +530,7 @@ export function DocumentPane({
             />
           </Suspense>
         ) : readOnly ? (
-          <p className="p-8 font-serif text-[14px] text-muted">
+          <p className="p-8 font-sans text-[14px] text-muted">
             Choose a document from the sidebar to read it.
           </p>
         ) : (
@@ -575,8 +592,8 @@ function StartPage({
     <div className="h-full overflow-y-auto" data-testid="doc-start">
       <div className="max-w-[680px] mx-auto px-6 py-10 flex flex-col gap-8">
         <div>
-          <h2 className="m-0 font-serif text-[28px] font-normal text-ink-strong">Write up your research</h2>
-          <p className="m-0 mt-2 font-serif text-[15px] leading-[23px] text-ink-read">
+          <h2 className="m-0 font-sans text-[28px] font-normal text-ink-strong">Write up your research</h2>
+          <p className="m-0 mt-2 font-sans text-[15px] leading-[23px] text-ink-read">
             Documents live next to your canvas. Type @ to cite an idea, drag a card in to embed it, and select
             text to turn it into a new idea.
           </p>
@@ -586,11 +603,11 @@ function StartPage({
           <button
             type="button"
             onClick={onDraftFromSelected}
-            className="text-left p-4 rounded-[2px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
+            className="text-left p-4 rounded-[6px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
             data-testid="btn-start-draft-from-selected"
           >
-            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">Draft from the canvas</span>
-            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">Draft from the canvas</span>
+            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
               Outline a document from “{selectedIdeaTitle || 'Untitled idea'}” and the ideas below it
             </span>
           </button>
@@ -600,13 +617,13 @@ function StartPage({
           <button
             type="button"
             onClick={onDraftFromSelection}
-            className="text-left p-4 rounded-[2px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
+            className="text-left p-4 rounded-[6px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
             data-testid="btn-start-draft-from-selection"
           >
-            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
               Draft from {selectedCount} selected objects
             </span>
-            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
               One section per card, grouped by type, linked to the canvas so edits there flag these sections
             </span>
           </button>
@@ -617,13 +634,13 @@ function StartPage({
             type="button"
             onClick={onDraftWithAiFromSelection}
             disabled={isDraftingWithAi}
-            className="text-left p-4 rounded-[2px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            className="text-left p-4 rounded-[6px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
             data-testid="btn-start-draft-selection-with-ai"
           >
-            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
               {isDraftingWithAi ? 'Drafting…' : `✦ Draft with AI (${selectedCount} selected)`}
             </span>
-            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
               Have AI write a first draft across your {selectedCount} selected objects, citing each object
             </span>
           </button>
@@ -634,20 +651,20 @@ function StartPage({
             type="button"
             onClick={onDraftWithAiFromSelected}
             disabled={isDraftingWithAi}
-            className="text-left p-4 rounded-[2px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            className="text-left p-4 rounded-[6px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
             data-testid="btn-start-draft-with-ai"
           >
-            <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
               {isDraftingWithAi ? 'Drafting…' : '✦ Draft with AI'}
             </span>
-            <span className="block mt-1 font-serif text-[17px] text-ink-strong">
+            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
               Have AI write a first draft from “{selectedIdeaTitle || 'Untitled idea'}”, citing each idea
             </span>
           </button>
         )}
 
         <div className="flex flex-col gap-3">
-          <span className="font-mono text-[10px] font-medium tracking-[0.08em] uppercase text-ink-3">Start from</span>
+          <span className="font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-ink-3">Start from</span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {DOCUMENT_TEMPLATES.map((t) => (
               <button
@@ -657,18 +674,18 @@ function StartPage({
                   const built = t.build();
                   onCreate(t.id === 'blank' ? null : t.name, built.content, built.structure);
                 }}
-                className="text-left p-3 rounded-[2px] border border-rule-2 bg-panel hover:border-ink transition-colors cursor-pointer"
+                className="text-left p-3 rounded-[6px] border border-rule-2 bg-panel hover:border-ink transition-colors cursor-pointer"
                 data-testid={`doc-template-${t.id}`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="block font-serif text-[16px] text-ink-strong">{t.name}</span>
+                  <span className="block font-sans text-[16px] text-ink-strong">{t.name}</span>
                   {t.academic && (
-                    <span className="font-mono text-[9px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[2px] bg-sunken text-accent shrink-0">
+                    <span className="font-sans text-[11px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[6px] bg-sunken text-accent shrink-0">
                       Structured
                     </span>
                   )}
                 </div>
-                <span className="block mt-0.5 font-serif text-[13px] leading-[18px] text-ink-3">{t.description}</span>
+                <span className="block mt-0.5 font-sans text-[13px] leading-[18px] text-ink-3">{t.description}</span>
               </button>
             ))}
           </div>
@@ -676,7 +693,7 @@ function StartPage({
 
         {documents.length > 0 && (
           <div className="flex flex-col gap-2">
-            <span className="font-mono text-[10px] font-medium tracking-[0.08em] uppercase text-ink-3">
+            <span className="font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-ink-3">
               In this project
             </span>
             <ul className="m-0 p-0 list-none flex flex-col border-t border-rule">
@@ -689,10 +706,10 @@ function StartPage({
                     className="w-full text-left flex items-baseline gap-3 py-2.5 px-1 hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait"
                     data-testid={`doc-start-open-${d.id}`}
                   >
-                    <span className="flex-1 min-w-0 truncate font-serif text-[16px] text-ink-strong">
+                    <span className="flex-1 min-w-0 truncate font-sans text-[16px] text-ink-strong">
                       {d.title || 'Untitled document'}
                     </span>
-                    <span className="font-mono text-[10px] text-muted shrink-0">
+                    <span className="font-sans text-[11px] text-muted shrink-0">
                       {d.wordCount} words · {formatUpdated(d.updatedAt)}
                     </span>
                   </button>

@@ -197,7 +197,7 @@ export function InvitePage(): JSX.Element {
           and documents; a supervisor can also leave feedback on research objects.
         </p>
         {error && (
-          <p className="m-0 text-xs text-danger font-mono" role="alert">
+          <p className="m-0 text-xs text-danger font-sans" role="alert">
             {error}
           </p>
         )}

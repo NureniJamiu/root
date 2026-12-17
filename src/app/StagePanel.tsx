@@ -41,7 +41,7 @@ export interface StagePanelProps {
   readonly onOpenInterpretation?: () => void;
 }
 
-const MONO = 'font-mono text-[10px] uppercase tracking-[0.08em]';
+const MONO = 'font-sans text-[11px] uppercase tracking-[0.08em]';
 
 export function StagePanel({
   focus,
@@ -72,7 +72,7 @@ export function StagePanel({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`absolute top-3 left-3 z-10 h-7 px-2.5 bg-panel border border-rule rounded-[2px] text-ink-3 hover:text-ink-strong cursor-pointer ${MONO}`}
+        className={`absolute top-3 left-3 z-10 h-7 px-2.5 bg-panel border border-rule rounded-[6px] text-ink-3 hover:text-ink-strong cursor-pointer ${MONO}`}
         data-testid="stage-panel-open"
       >
         Stages{focus ? ` · ${SHORT[focus]}` : ''}
@@ -82,7 +82,7 @@ export function StagePanel({
 
   return (
     <aside
-      className="absolute top-3 left-3 z-10 w-[232px] max-h-[calc(100%-96px)] overflow-y-auto bg-panel border border-rule rounded-[3px] flex flex-col"
+      className="absolute top-3 left-3 z-10 w-[232px] max-h-[calc(100%-96px)] overflow-y-auto bg-panel border border-rule rounded-[6px] flex flex-col"
       style={{ boxShadow: '0 4px 16px rgb(var(--shadow) / 0.08)' }}
       aria-label="Research stages"
       data-testid="stage-panel"
@@ -109,22 +109,22 @@ export function StagePanel({
                 onClick={() => onFocus(s.stage)}
                 aria-pressed={selected}
                 title={STAGES[s.stage].label}
-                className={`w-full flex items-center gap-2 px-1.5 h-7 rounded-[2px] border-0 cursor-pointer text-left ${
+                className={`w-full flex items-center gap-2 px-1.5 h-7 rounded-[6px] border-0 cursor-pointer text-left ${
                   selected ? 'bg-sunken-2 text-ink-strong' : 'bg-transparent text-ink-read hover:bg-sunken'
                 }`}
                 data-testid={`stage-${s.stage}`}
                 data-state={s.state}
               >
-                <span className="font-mono text-[10px] text-ink-3 w-3 text-right">{STAGES[s.stage].order}</span>
+                <span className="font-sans text-[11px] text-ink-3 w-3 text-right">{STAGES[s.stage].order}</span>
                 <span
                   aria-hidden="true"
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     s.state === 'in-progress' ? 'bg-topic' : 'border border-rule-strong'
                   }`}
                 />
-                <span className="flex-1 font-serif text-[13px]">{SHORT[s.stage]}</span>
+                <span className="flex-1 font-sans text-[13px]">{SHORT[s.stage]}</span>
                 {s.issues.length > 0 && (
-                  <span className="font-mono text-[10px] text-danger" data-testid={`stage-${s.stage}-issues`}>
+                  <span className="font-sans text-[11px] text-danger" data-testid={`stage-${s.stage}-issues`}>
                     {s.issues.length}
                   </span>
                 )}
@@ -186,14 +186,14 @@ export function StagePanel({
           )}
         </div>
         {steps.length === 0 ? (
-          <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink-3" data-testid="next-steps-empty">
+          <p className="m-0 font-sans text-[12.5px] leading-[18px] text-ink-3" data-testid="next-steps-empty">
             {focus ? 'Nothing to do in this stage for now.' : 'No checks need attention.'}
           </p>
         ) : (
           <ul className="m-0 p-0 list-none flex flex-col gap-2">
             {steps.map((step) => (
               <li key={step.id} className="flex flex-col gap-1" data-testid={`next-step-${step.id}`}>
-                <span className="font-serif text-[12.5px] leading-[18px] text-ink">{step.text}</span>
+                <span className="font-sans text-[12.5px] leading-[18px] text-ink">{step.text}</span>
                 {step.action && (
                   <button
                     type="button"

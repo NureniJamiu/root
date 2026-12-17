@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react';
 
 import { aiApi, AiRequestError } from '../ai/api';
+import { showError, showLoading, showSuccess } from '../app/Toasts';
 import { aiConfigActions, useAiEnabled, useAiFeature } from '../ai';
 import { useCanvasStore } from '../data';
 import {
@@ -107,7 +108,9 @@ export function ChapterGeneratorDrawer({
 
   const handleGenerateAi = async (slot: ChapterSlot): Promise<void> => {
     if (!projectId || busySlot) return;
+    const key = `chapter-generate-${slot}`;
     setBusySlot(slot);
+    showLoading(`Drafting ${CHAPTER_SLOT_META[slot].label}…`, { key });
     try {
       const res = await aiApi.draftChapter({
         projectId,
@@ -124,10 +127,17 @@ export function ChapterGeneratorDrawer({
         aiModel: res.model.label,
       });
       onApplyChapter(payload);
+      showSuccess(`${CHAPTER_SLOT_META[slot].label} drafted.`, { key });
     } catch (err) {
-      emitSaveError({
-        message: err instanceof AiRequestError ? err.message : 'Chapter generation failed. Try again.',
-      });
+      showError(
+        err instanceof AiRequestError ? err.message : 'Chapter generation failed. Try again.',
+        {
+          key,
+          retry: () => {
+            void handleGenerateAi(slot);
+          },
+        },
+      );
     } finally {
       setBusySlot(null);
     }
@@ -141,17 +151,17 @@ export function ChapterGeneratorDrawer({
     >
       <div className="flex items-center justify-between gap-3 pb-2 border-b border-rule">
         <div>
-          <span className="block font-mono text-[9.5px] uppercase tracking-[0.08em] text-accent">
+          <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
             Chapters from Research Graph
           </span>
-          <h3 className="m-0 font-serif text-[17px] font-medium text-ink-strong">
+          <h3 className="m-0 font-sans text-[17px] font-medium text-ink-strong">
             Render verified project stages into document chapters
           </h3>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="h-7 px-2 rounded-[2px] font-mono text-[10px] text-muted hover:text-ink-strong hover:bg-sunken cursor-pointer"
+          className="h-7 px-2 rounded-[6px] font-sans text-[11px] text-muted hover:text-ink-strong hover:bg-sunken cursor-pointer"
           data-testid="btn-close-chapter-drawer"
         >
           Close
@@ -159,12 +169,12 @@ export function ChapterGeneratorDrawer({
       </div>
 
       <div className="mt-2.5 mb-3 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-1.5 font-mono text-[10px] text-muted">
+        <label className="flex items-center gap-1.5 font-sans text-[11px] text-muted">
           <span>Lit. Review Type:</span>
           <select
             value={reviewStyle}
             onChange={(e) => setReviewStyle(e.target.value as ReviewStyle)}
-            className="h-6 px-1.5 rounded-[2px] border border-rule bg-paper font-mono text-[10px] text-ink"
+            className="h-6 px-1.5 rounded-[6px] border border-rule bg-paper font-sans text-[11px] text-ink"
             data-testid="select-chapter-review-style"
           >
             <option value="narrative">Narrative</option>
@@ -179,7 +189,7 @@ export function ChapterGeneratorDrawer({
           onChange={(e) => setGuidance(e.target.value)}
           placeholder="Optional chapter focus or tone guidance…"
           maxLength={400}
-          className="flex-1 min-w-[200px] h-6 px-2 rounded-[2px] border border-rule bg-paper font-serif text-[13px] text-ink"
+          className="flex-1 min-w-[200px] h-6 px-2 rounded-[6px] border border-rule bg-paper font-sans text-[13px] text-ink"
           data-testid="input-chapter-guidance"
         />
       </div>
@@ -196,21 +206,21 @@ export function ChapterGeneratorDrawer({
           return (
             <li
               key={slot}
-              className="p-2.5 rounded-[2px] border border-rule bg-paper flex flex-col gap-1.5"
+              className="p-2.5 rounded-[6px] border border-rule bg-paper flex flex-col gap-1.5"
               data-testid={`chapter-slot-card-${slot}`}
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-serif text-[15px] font-medium text-ink-strong">{meta.label}</span>
-                <span className="font-mono text-[9.5px] text-muted">
+                <span className="font-sans text-[15px] font-medium text-ink-strong">{meta.label}</span>
+                <span className="font-sans text-[11px] text-muted">
                   {nodeCount} canvas {nodeCount === 1 ? 'object' : 'objects'}
                   {libCount > 0 ? ` · ${libCount} library ${libCount === 1 ? 'source' : 'sources'}` : ''}
                 </span>
               </div>
-              <p className="m-0 font-serif text-[13px] text-ink-3">{meta.description}</p>
+              <p className="m-0 font-sans text-[13px] text-ink-3">{meta.description}</p>
 
               {ctx.systematicScreeningMissing && (
                 <div
-                  className="px-2 py-1 rounded-[2px] bg-warning-soft text-warning font-serif text-[12.5px]"
+                  className="px-2 py-1 rounded-[6px] bg-warning-soft text-warning font-sans text-[12.5px]"
                   data-testid="chapter-systematic-warning"
                 >
                   Systematic review selected, but no screening-decision records exist yet. No PRISMA diagram or screening counts will be fabricated.
@@ -218,7 +228,7 @@ export function ChapterGeneratorDrawer({
               )}
 
               {ctx.activeWarnings.length > 0 && (
-                <div className="px-2 py-1 rounded-[2px] bg-sunken text-ink-read font-mono text-[9.5px]">
+                <div className="px-2 py-1 rounded-[6px] bg-sunken text-ink-read font-sans text-[11px]">
                   {ctx.activeWarnings.length} active structural {ctx.activeWarnings.length === 1 ? 'gap' : 'gaps'}:{' '}
                   {ctx.activeWarnings[0]}
                 </div>
@@ -229,7 +239,7 @@ export function ChapterGeneratorDrawer({
                   type="button"
                   disabled={!canGenerate || busySlot !== null}
                   onClick={() => handleDeterministic(slot)}
-                  className="h-7 px-2.5 rounded-[2px] border border-rule-strong bg-panel font-mono text-[9.5px] text-ink hover:border-ink disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="h-7 px-2.5 rounded-[6px] border border-rule-strong bg-panel font-sans text-[11px] text-ink hover:border-ink disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   data-testid={`btn-outline-chapter-${slot}`}
                 >
                   Outline from graph
@@ -239,14 +249,14 @@ export function ChapterGeneratorDrawer({
                     type="button"
                     disabled={!canGenerate || busySlot !== null}
                     onClick={() => void handleGenerateAi(slot)}
-                    className="h-7 px-2.5 rounded-[2px] bg-accent text-on-accent font-mono text-[9.5px] hover:bg-accent-strong disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    className="h-7 px-2.5 rounded-[6px] bg-accent text-on-accent font-sans text-[11px] hover:bg-accent-strong disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     data-testid={`btn-generate-chapter-ai-${slot}`}
                   >
                     {isBusy ? 'Generating…' : '✦ Generate with AI'}
                   </button>
                 )}
                 {!canGenerate && ctx.emptyReason && (
-                  <span className="font-serif text-[12px] italic text-faint">{ctx.emptyReason}</span>
+                  <span className="font-sans text-[12px] italic text-faint">{ctx.emptyReason}</span>
                 )}
               </div>
             </li>

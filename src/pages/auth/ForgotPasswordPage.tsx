@@ -49,13 +49,13 @@ export function ForgotPasswordPage(): JSX.Element {
           <p className="text-sm text-ink-2 font-sans">
             If <strong>{email}</strong> has a Root account, a reset link is on its way. It works for one hour.
           </p>
-          <p className="text-xs text-muted font-sans">Nothing arrived? Check your spam folder, or try again.</p>
+          <p className="text-[12.5px] text-muted font-sans">Nothing arrived? Check your spam folder, or try again.</p>
           <Button
             type="button"
             variant="primary"
             size="md"
             onClick={() => navigate('/auth/login')}
-            className="w-full text-xs uppercase tracking-wider"
+            className="w-full"
           >
             Return to Sign In
           </Button>
@@ -63,7 +63,7 @@ export function ForgotPasswordPage(): JSX.Element {
       ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div>
-            <label htmlFor="forgot-email" className="block text-xs font-mono uppercase text-muted mb-1.5">
+            <label htmlFor="forgot-email" className="block text-[12px] font-sans font-medium text-muted mb-1.5">
               Email Address
             </label>
             <input
@@ -74,12 +74,12 @@ export function ForgotPasswordPage(): JSX.Element {
               placeholder="you@example.com"
               required
               autoComplete="email"
-              className="w-full text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-sm focus:border-ink-strong outline-none font-sans"
+              className="w-full text-sm bg-panel text-ink placeholder:text-faint border border-rule-2 px-3 py-2 rounded-[6px] focus:border-ink-strong outline-none font-sans"
             />
           </div>
 
           {error && (
-            <p className="text-xs text-danger font-mono" role="alert">
+            <p className="text-[12px] text-danger font-sans" role="alert">
               {error}
             </p>
           )}
@@ -89,7 +89,7 @@ export function ForgotPasswordPage(): JSX.Element {
             variant="primary"
             size="md"
             loading={isSending}
-            className="mt-2 w-full text-xs uppercase tracking-wider"
+            className="mt-2 w-full"
           >
             Send Reset Link
           </Button>
@@ -98,7 +98,7 @@ export function ForgotPasswordPage(): JSX.Element {
             <button
               type="button"
               onClick={() => navigate('/auth/login')}
-              className="text-xs font-mono text-topic hover:underline"
+              className="text-[12.5px] font-sans font-medium text-topic hover:underline cursor-pointer"
             >
               Remembered your password? Sign in
             </button>

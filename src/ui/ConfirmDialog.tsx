@@ -118,13 +118,13 @@ export function ConfirmDialog({
               <span className="font-sans text-[12px] font-medium text-muted">
                 {eyebrow ?? (tone === 'danger' ? 'Delete' : 'Confirm')}
               </span>
-              <h2 id={titleId} className="font-serif text-[20px] leading-[26px] font-normal text-ink-strong m-0">
+              <h2 id={titleId} className="font-sans text-[20px] leading-[26px] font-normal text-ink-strong m-0">
                 {title}
               </h2>
               {description !== undefined && (
                 <div
                   id={descriptionId}
-                  className="font-serif text-[14px] leading-[21px] text-ink-read"
+                  className="font-sans text-[14px] leading-[21px] text-ink-read"
                 >
                   {description}
                 </div>

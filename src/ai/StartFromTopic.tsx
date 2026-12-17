@@ -22,15 +22,15 @@ export function StartFromTopic({ onMapTopic }: StartFromTopicProps): JSX.Element
           const clean = topic.trim();
           if (clean) onMapTopic(clean);
         }}
-        className="pointer-events-auto w-[440px] max-w-full bg-panel border border-rule-2 rounded-[3px] p-5 flex flex-col gap-3"
+        className="pointer-events-auto w-[440px] max-w-full bg-panel border border-rule-2 rounded-[6px] p-5 flex flex-col gap-3"
         style={{ boxShadow: '0 8px 24px rgb(var(--shadow) / 0.10)' }}
         data-testid="ai-start-from-topic"
       >
         <div className="flex items-center gap-2 text-accent">
           <SparkleIcon className="w-4 h-4" />
-          <span className="font-mono text-[10px] uppercase tracking-[0.08em]">Start from a topic</span>
+          <span className="font-sans text-[11px] uppercase tracking-[0.08em]">Start from a topic</span>
         </div>
-        <p className="m-0 font-serif text-[14px] leading-[21px] text-ink-read">
+        <p className="m-0 font-sans text-[14px] leading-[21px] text-ink-read">
           Name what you are researching and AI will suggest a first map of ideas. Keep the ones you want, or
           double-click the canvas to start by hand.
         </p>
@@ -40,7 +40,7 @@ export function StartFromTopic({ onMapTopic }: StartFromTopicProps): JSX.Element
             onChange={(e) => setTopic(e.target.value)}
             maxLength={500}
             placeholder="e.g. Why do some cities have better public transport?"
-            className="flex-1 min-w-0 h-9 px-2.5 rounded-[2px] border border-rule bg-paper text-[13px] text-ink-strong focus:outline-none focus:border-accent"
+            className="flex-1 min-w-0 h-9 px-2.5 rounded-[6px] border border-rule bg-paper text-[13px] text-ink-strong focus:outline-none focus:border-accent"
             aria-label="Research topic"
             data-testid="ai-start-input"
           />

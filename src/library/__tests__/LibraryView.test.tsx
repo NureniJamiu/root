@@ -13,6 +13,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastSurface, clearToasts } from '../../app/Toasts';
 import * as libraryApi from '../api';
 import type { IngestionJob, LibraryEntrySummary, ProjectInclusion } from '../api';
 import {
@@ -80,15 +81,26 @@ function makeInclusion(
   };
 }
 
+function renderWithToasts(ui: JSX.Element): ReturnType<typeof render> {
+  return render(
+    <>
+      {ui}
+      <ToastSurface />
+    </>,
+  );
+}
+
 describe('LibraryView', () => {
   beforeEach(() => {
     libraryActions.reset();
+    clearToasts();
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.useRealTimers();
     libraryActions.reset();
+    clearToasts();
   });
 
   it('renders Origin, Content_State, Source_Quality, inclusions with separate Source_Relevance, and plain-text AI reason', async () => {
@@ -136,7 +148,7 @@ describe('LibraryView', () => {
     });
 
     await act(async () => {
-      render(
+      renderWithToasts(
         <LibraryView
           projects={[
             { id: 'p1', title: 'Climate Review' },
@@ -202,7 +214,7 @@ describe('LibraryView', () => {
     const retrySpy = vi.spyOn(libraryApi, 'retryJob').mockResolvedValue(retriedJob);
 
     await act(async () => {
-      render(<LibraryView />);
+      renderWithToasts(<LibraryView />);
     });
 
     expect(screen.getByTestId('library-entry-job-status-e-fail')).toHaveTextContent('Job: Failed');
@@ -264,7 +276,7 @@ describe('LibraryView', () => {
     });
 
     await act(async () => {
-      render(<LibraryView />);
+      renderWithToasts(<LibraryView />);
     });
 
     // Initial state: metadata-only with active running job
@@ -274,7 +286,9 @@ describe('LibraryView', () => {
     expect(screen.getByTestId('library-entry-job-stage-e-poll')).toHaveTextContent(
       'Stage: Processing',
     );
-    expect(screen.getByTestId('library-polling-indicator')).toBeInTheDocument();
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'processing');
+    expect(screen.getByTestId('toast')).toHaveTextContent(/Ingesting.*e-poll/i);
+    expect(screen.getByTestId('toast-spinner')).toBeInTheDocument();
 
     // Focus the entry title button before the poll tick
     const titleBtn = screen.getByTestId('library-entry-select-e-poll');
@@ -289,7 +303,8 @@ describe('LibraryView', () => {
     expect(listEntriesSpy).toHaveBeenCalledTimes(2);
     expect(listJobsSpy).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('library-entry-content-state-e-poll')).toHaveTextContent('Full text');
-    expect(screen.queryByTestId('library-polling-indicator')).not.toBeInTheDocument();
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'success');
+    expect(screen.queryByTestId('toast-spinner')).not.toBeInTheDocument();
     // Keyboard focus remained on the exact same DOM node
     expect(document.activeElement).toBe(titleBtn);
 

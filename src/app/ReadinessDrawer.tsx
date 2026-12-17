@@ -17,6 +17,7 @@
 import { useMemo, useState } from 'react';
 
 import { useAiFeature } from '../ai/aiConfig';
+import { showError, showLoading, showSuccess } from './Toasts';
 import {
   STAGES,
   buildReadinessReport,
@@ -253,6 +254,28 @@ export function ReadinessDrawer({
     [aiReviewState.items, nodeById],
   );
 
+  const runAiReview = async (): Promise<void> => {
+    showLoading('Running the AI semantic check…', { key: 'ai-review' });
+    const issues = await observationsActions.runAiReview(projectId);
+    if (issues !== null) {
+      const message =
+        issues.length === 0
+          ? 'AI check finished with no issues found.'
+          : `AI check found ${issues.length} ${issues.length === 1 ? 'item' : 'items'} to review.`;
+      showSuccess(message, { key: 'ai-review' });
+      return;
+    }
+    const error = getProjectAiReview(useObservationsStore.getState(), projectId).error;
+    if (error) {
+      showError(error, {
+        key: 'ai-review',
+        retry: () => {
+          void runAiReview();
+        },
+      });
+    }
+  };
+
   const report = useMemo(
     () =>
       buildReadinessReport({
@@ -293,10 +316,10 @@ export function ReadinessDrawer({
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 h-11 border-b border-rule shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <h2 className="font-serif text-[15px] font-medium text-ink-strong m-0 truncate">
+          <h2 className="font-sans text-[15px] font-medium text-ink-strong m-0 truncate">
             Readiness Assessment
           </h2>
-          <span className="font-mono text-[9.5px] uppercase tracking-wider text-muted">
+          <span className="font-sans text-[11px] uppercase tracking-wider text-muted">
             No score · Evidence-anchored
           </span>
         </div>
@@ -351,15 +374,15 @@ export function ReadinessDrawer({
                 type="button"
                 onClick={() => toggleSeverity(sev)}
                 aria-pressed={active}
-                className={`text-left border rounded-[2px] p-2.5 cursor-pointer transition-colors ${
+                className={`text-left border rounded-[6px] p-2.5 cursor-pointer transition-colors ${
                   active
                     ? 'border-ink-strong bg-sunken-2'
                     : 'border-rule bg-canvas hover:border-rule-strong'
                 }`}
                 data-testid={testId}
               >
-                <span className="block font-mono text-[18px] leading-tight text-ink-strong">{count}</span>
-                <span className="block font-mono text-[9.5px] uppercase tracking-wide text-muted mt-0.5">
+                <span className="block font-sans text-[18px] leading-tight text-ink-strong">{count}</span>
+                <span className="block font-sans text-[11px] uppercase tracking-wide text-muted mt-0.5">
                   {label}
                 </span>
               </button>
@@ -370,7 +393,7 @@ export function ReadinessDrawer({
         {/* 8-stage rollup grid */}
         <section aria-label="Stage breakdown" data-testid="readiness-stages">
           <div className="flex items-center justify-between mb-1.5">
-            <h3 className="font-mono text-[10px] uppercase tracking-wider text-muted m-0">
+            <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
               8-Stage Coverage
             </h3>
             {stageFilter !== 'all' && (
@@ -379,7 +402,7 @@ export function ReadinessDrawer({
                   <button
                     type="button"
                     onClick={() => onFocusStage(stageFilter)}
-                    className="font-mono text-[10px] text-topic hover:underline bg-transparent border-0 p-0 cursor-pointer"
+                    className="font-sans text-[11px] text-topic hover:underline bg-transparent border-0 p-0 cursor-pointer"
                     data-testid="readiness-focus-stage-canvas"
                   >
                     Focus on canvas
@@ -388,7 +411,7 @@ export function ReadinessDrawer({
                 <button
                   type="button"
                   onClick={() => setStageFilter('all')}
-                  className="font-mono text-[10px] text-muted hover:text-ink-strong bg-transparent border-0 p-0 cursor-pointer"
+                  className="font-sans text-[11px] text-muted hover:text-ink-strong bg-transparent border-0 p-0 cursor-pointer"
                   data-testid="readiness-clear-stage-filter"
                 >
                   All stages
@@ -406,18 +429,18 @@ export function ReadinessDrawer({
                   type="button"
                   onClick={() => toggleStage(s.stage)}
                   aria-pressed={selected}
-                  className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-[2px] border text-left cursor-pointer ${
+                  className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-[6px] border text-left cursor-pointer ${
                     selected
                       ? 'border-ink-strong bg-sunken-2'
                       : 'border-rule bg-canvas hover:border-rule-strong'
                   }`}
                   data-testid={`readiness-stage-${s.stage}`}
                 >
-                  <span className="min-w-0 truncate font-serif text-[12.5px] text-ink-strong">
-                    <span className="font-mono text-[10px] text-muted mr-1">{STAGES[s.stage].order}.</span>
+                  <span className="min-w-0 truncate font-sans text-[12.5px] text-ink-strong">
+                    <span className="font-sans text-[11px] text-muted mr-1">{STAGES[s.stage].order}.</span>
                     {SHORT_STAGE[s.stage]}
                   </span>
-                  <span className="font-mono text-[10px] text-muted shrink-0">
+                  <span className="font-sans text-[11px] text-muted shrink-0">
                     {s.cards}c{total > 0 ? ` · ${total}` : ''}
                   </span>
                 </button>
@@ -428,23 +451,23 @@ export function ReadinessDrawer({
 
         {/* Provenance & Integrity Ledger */}
         <section
-          className="border border-rule rounded-[2px] bg-canvas p-2.5 flex flex-col gap-1"
+          className="border border-rule rounded-[6px] bg-canvas p-2.5 flex flex-col gap-1"
           aria-label="Provenance and integrity ledger"
           data-testid="readiness-provenance"
         >
-          <h3 className="font-mono text-[10px] uppercase tracking-wider text-muted m-0">
+          <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
             Provenance &amp; Integrity
           </h3>
-          <p className="m-0 font-mono text-[10.5px] text-ink-read leading-relaxed">
+          <p className="m-0 font-sans text-[11.5px] text-ink-read leading-relaxed">
             Cards: {report.provenance.totalNodes} ({report.provenance.byOrigin.researcher} researcher ·{' '}
             {report.provenance.byOrigin.ai} AI · {report.provenance.aiEdited} AI-edited ·{' '}
             {report.provenance.byOrigin.extracted} extracted)
           </p>
-          <p className="m-0 font-mono text-[10.5px] text-ink-read leading-relaxed">
+          <p className="m-0 font-sans text-[11.5px] text-ink-read leading-relaxed">
             Library: {report.provenance.acceptedSources} accepted ({report.provenance.metadataOnlySources}{' '}
             metadata-only · {report.provenance.incompleteCitations} incomplete citations)
           </p>
-          <p className="m-0 font-mono text-[10.5px] text-ink-read leading-relaxed">
+          <p className="m-0 font-sans text-[11.5px] text-ink-read leading-relaxed">
             Literature links: {report.provenance.consistentLinks} consistent · {report.provenance.conflictLinks}{' '}
             conflicts · {report.provenance.contradictionLinks} contradictions
           </p>
@@ -452,16 +475,16 @@ export function ReadinessDrawer({
 
         {/* On-demand AI semantic & judgment audit */}
         <section
-          className="border border-rule rounded-[2px] bg-canvas p-2.5 flex flex-col gap-2"
+          className="border border-rule rounded-[6px] bg-canvas p-2.5 flex flex-col gap-2"
           aria-label="AI semantic and judgment check"
           data-testid="readiness-ai-section"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="font-mono text-[10px] uppercase tracking-wider text-muted m-0">
+              <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
                 AI Semantic &amp; Judgment Check
               </h3>
-              <p className="m-0 font-serif text-[12px] text-ink-3">
+              <p className="m-0 font-sans text-[12px] text-ink-3">
                 Checks claim-to-passage fit and flags questions needing human judgment.
               </p>
             </div>
@@ -470,7 +493,7 @@ export function ReadinessDrawer({
                 size="sm"
                 variant="cobalt"
                 loading={aiReviewState.loading}
-                onClick={() => void observationsActions.runAiReview(projectId)}
+                onClick={() => void runAiReview()}
                 data-testid="readiness-ai-run"
               >
                 {aiReviewState.loading ? 'Checking…' : aiReviewState.checkedAt ? 'Re-run check' : 'Run semantic check'}
@@ -478,17 +501,12 @@ export function ReadinessDrawer({
             )}
           </div>
           {!aiReviewAllowed && (
-            <p className="m-0 font-serif text-[12.5px] text-ink-read" data-testid="readiness-ai-pro-note">
+            <p className="m-0 font-sans text-[12.5px] text-ink-read" data-testid="readiness-ai-pro-note">
               Deterministic structural checks run automatically on Free. Semantic &amp; judgment audit requires Pro.
             </p>
           )}
-          {aiReviewState.error && (
-            <p className="m-0 font-serif text-[12.5px] text-danger" role="alert" data-testid="readiness-ai-error">
-              {aiReviewState.error}
-            </p>
-          )}
           {aiReviewState.checkedAt && !aiReviewState.loading && (
-            <span className="font-mono text-[10px] text-muted" data-testid="readiness-ai-meta">
+            <span className="font-sans text-[11px] text-muted" data-testid="readiness-ai-meta">
               Last checked with {aiReviewState.modelLabel || 'AI'}
             </span>
           )}
@@ -497,11 +515,11 @@ export function ReadinessDrawer({
         {/* Object-anchored issues */}
         <section aria-label="Assessment items" data-testid="readiness-issues">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <h3 className="font-mono text-[10px] uppercase tracking-wider text-muted m-0">
+            <h3 className="font-sans text-[11px] uppercase tracking-wider text-muted m-0">
               Object-Anchored Issues ({visibleItems.length})
             </h3>
             {report.counts.dismissed > 0 && (
-              <label className="flex items-center gap-1.5 font-mono text-[10px] text-muted cursor-pointer">
+              <label className="flex items-center gap-1.5 font-sans text-[11px] text-muted cursor-pointer">
                 <input
                   type="checkbox"
                   checked={showDismissed}
@@ -514,7 +532,7 @@ export function ReadinessDrawer({
           </div>
 
           {visibleItems.length === 0 ? (
-            <p className="m-0 font-serif text-[13px] text-muted py-2" data-testid="readiness-issues-empty">
+            <p className="m-0 font-sans text-[13px] text-muted py-2" data-testid="readiness-issues-empty">
               No assessment items match the current filters.
             </p>
           ) : (
@@ -522,7 +540,7 @@ export function ReadinessDrawer({
               {visibleItems.map((item) => (
                 <li
                   key={item.key}
-                  className={`border rounded-[2px] p-2.5 flex flex-col gap-1.5 ${
+                  className={`border rounded-[6px] p-2.5 flex flex-col gap-1.5 ${
                     item.dismissed ? 'border-rule bg-sunken opacity-75' : 'border-rule bg-canvas'
                   }`}
                   data-testid={`readiness-item-${item.key}`}
@@ -531,14 +549,14 @@ export function ReadinessDrawer({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1">
                       <span
-                        className={`font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] border ${SEVERITY_BADGE_STYLE[item.severity]}`}
+                        className={`font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] border ${SEVERITY_BADGE_STYLE[item.severity]}`}
                       >
                         {SEVERITY_LABEL[item.severity]}
                       </span>
-                      <span className="font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] bg-sunken-2 text-muted">
+                      <span className="font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] bg-sunken-2 text-muted">
                         {item.origin === 'deterministic' ? item.ruleId ?? item.kind : `AI · ${item.aiKind ?? 'review'}`}
                       </span>
-                      <span className="font-mono text-[9.5px] uppercase tracking-wide px-1.5 py-0.5 rounded-[2px] border border-rule text-muted">
+                      <span className="font-sans text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded-[6px] border border-rule text-muted">
                         {SHORT_STAGE[item.stage]}
                       </span>
                     </div>
@@ -546,7 +564,7 @@ export function ReadinessDrawer({
                       <button
                         type="button"
                         onClick={() => void observationsActions.dismiss(projectId, item.key, item.fingerprint)}
-                        className="font-mono text-[10px] text-muted hover:text-ink-strong px-1.5 py-0.5 rounded-[2px] hover:bg-sunken-2 cursor-pointer shrink-0 bg-transparent border-0"
+                        className="font-sans text-[11px] text-muted hover:text-ink-strong px-1.5 py-0.5 rounded-[6px] hover:bg-sunken-2 cursor-pointer shrink-0 bg-transparent border-0"
                         data-testid={`readiness-dismiss-${item.key}`}
                       >
                         Dismiss
@@ -554,16 +572,16 @@ export function ReadinessDrawer({
                     )}
                   </div>
 
-                  <p className="m-0 font-serif text-[13px] font-medium text-ink-strong leading-snug">
+                  <p className="m-0 font-sans text-[13px] font-medium text-ink-strong leading-snug">
                     {item.title}
                   </p>
                   {item.description !== item.title && (
-                    <p className="m-0 font-serif text-[12.5px] text-ink-read leading-relaxed">
+                    <p className="m-0 font-sans text-[12.5px] text-ink-read leading-relaxed">
                       {item.description}
                     </p>
                   )}
                   {item.suggestion && (
-                    <p className="m-0 font-serif text-[12px] text-ink-3 leading-relaxed">
+                    <p className="m-0 font-sans text-[12px] text-ink-3 leading-relaxed">
                       {item.suggestion}
                     </p>
                   )}
@@ -575,12 +593,12 @@ export function ReadinessDrawer({
                           key={`${a.anchor.libraryEntryId}:${a.anchor.page}:${a.anchor.start}:${idx}`}
                           type="button"
                           onClick={() => onOpenAnchor?.(a.anchor)}
-                          className="text-left border-l-2 border-rule-strong pl-2 py-0.5 hover:bg-sunken rounded-r-[2px] cursor-pointer bg-transparent border-t-0 border-r-0 border-b-0"
+                          className="text-left border-l-2 border-rule-strong pl-2 py-0.5 hover:bg-sunken rounded-r-[6px] cursor-pointer bg-transparent border-t-0 border-r-0 border-b-0"
                         >
-                          <span className="block font-mono text-[10px] text-muted">
+                          <span className="block font-sans text-[11px] text-muted">
                             {a.label} · p. {a.anchor.page}
                           </span>
-                          <span className="block font-serif text-[12px] italic text-ink-read">
+                          <span className="block font-sans text-[12px] italic text-ink-read">
                             “{a.anchor.quote}”
                           </span>
                         </button>
@@ -601,7 +619,7 @@ export function ReadinessDrawer({
                           key={nodeId}
                           type="button"
                           onClick={() => onFocusNode(nodeId)}
-                          className="font-mono text-[10.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
+                          className="font-sans text-[11.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
                           data-testid={`readiness-focus-node-${nodeId}`}
                         >
                           {nodeTitleById.get(nodeId) ?? 'View card'}
@@ -613,7 +631,7 @@ export function ReadinessDrawer({
                             key={edgeId}
                             type="button"
                             onClick={() => onSelectEdge(edgeId)}
-                            className="font-mono text-[10.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
+                            className="font-sans text-[11.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
                           >
                             Inspect connector
                           </button>
@@ -623,7 +641,7 @@ export function ReadinessDrawer({
                           key={entryId}
                           type="button"
                           onClick={() => onOpenEntry?.(entryId)}
-                          className="font-mono text-[10.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
+                          className="font-sans text-[11.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
                         >
                           {entryTitleById.get(entryId) ?? 'Open in Library'}
                         </button>
@@ -634,7 +652,7 @@ export function ReadinessDrawer({
                             key={`${d.documentId}:${d.blockId ?? idx}`}
                             type="button"
                             onClick={() => onOpenDocument(d.documentId, d.blockId)}
-                            className="font-mono text-[10.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
+                            className="font-sans text-[11.5px] text-accent hover:underline cursor-pointer bg-transparent border-0 p-0"
                           >
                             Open document passage
                           </button>
@@ -643,7 +661,7 @@ export function ReadinessDrawer({
                         <button
                           type="button"
                           onClick={() => onOpenInterpretation(item.nodeIds[0])}
-                          className="font-mono text-[10.5px] text-topic hover:underline cursor-pointer bg-transparent border-0 p-0"
+                          className="font-sans text-[11.5px] text-topic hover:underline cursor-pointer bg-transparent border-0 p-0"
                           data-testid={`readiness-open-interpret-${item.key}`}
                         >
                           Compare with literature →
@@ -653,7 +671,7 @@ export function ReadinessDrawer({
                         <button
                           type="button"
                           onClick={onOpenMethodology}
-                          className="font-mono text-[10.5px] text-methodology hover:underline cursor-pointer bg-transparent border-0 p-0"
+                          className="font-sans text-[11.5px] text-methodology hover:underline cursor-pointer bg-transparent border-0 p-0"
                         >
                           Open methodology →
                         </button>

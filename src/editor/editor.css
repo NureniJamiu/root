@@ -1,7 +1,7 @@
 /*
  * Research document editor. Built on the design tokens (theme/tokens.css), so
- * light and dark follow the app: Garamond for reading, JetBrains Mono for
- * controls and labels, hairline rules, 2px corners.
+ * light and dark follow the app: Garamond for the writing surface, Plus Jakarta
+ * Sans for controls and labels, hairline rules, softened corners.
  */
 
 .doc-editor {
@@ -14,7 +14,7 @@
 
 .doc-loading {
   padding: 32px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   color: rgb(var(--muted));
 }
@@ -40,10 +40,10 @@
   height: 28px;
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 2px;
+  border-radius: 6px;
   background: transparent;
   color: rgb(var(--ink-2));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
@@ -88,10 +88,10 @@
   height: 28px;
   padding: 0 6px;
   border: 1px solid rgb(var(--rule-2));
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--panel));
   color: rgb(var(--ink));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
 }
 .doc-tool-anchor {
@@ -103,7 +103,7 @@
   z-index: 30;
   background: rgb(var(--panel));
   border: 1px solid rgb(var(--rule-strong));
-  border-radius: 2px;
+  border-radius: 6px;
   box-shadow: 0 8px 24px rgb(var(--shadow) / 0.12);
   padding: 6px;
 }
@@ -118,10 +118,10 @@
   height: 28px;
   padding: 0 8px;
   border: 1px solid rgb(var(--rule-2));
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--paper));
   color: rgb(var(--ink));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
 }
 .doc-link-form input[aria-invalid='true'] {
@@ -131,10 +131,10 @@
   height: 28px;
   padding: 0 8px;
   border: 1px solid rgb(var(--rule-2));
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--panel));
   color: rgb(var(--ink));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   cursor: pointer;
 }
@@ -169,7 +169,7 @@
   background: rgb(var(--panel-2));
 }
 .doc-outline-heading {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -177,7 +177,7 @@
   margin-bottom: 10px;
 }
 .doc-outline-empty {
-  font-family: 'EB Garamond', Georgia, serif;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   color: rgb(var(--faint));
   margin: 0;
@@ -193,11 +193,11 @@
   text-align: left;
   padding: 3px 4px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 6px;
   background: transparent;
   color: rgb(var(--ink-read));
-  font-family: 'EB Garamond', Georgia, serif;
-  font-size: 14px;
+  font-family: var(--font-family-sans);
+  font-size: 13px;
   line-height: 18px;
   cursor: pointer;
   overflow: hidden;
@@ -276,20 +276,20 @@
   background: rgb(160 130 20 / 0.55);
 }
 .doc-prose code {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 0.8em;
   background: rgb(var(--sunken));
   border: 1px solid rgb(var(--rule));
-  border-radius: 2px;
+  border-radius: 6px;
   padding: 1px 4px;
 }
 .doc-prose pre {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   line-height: 1.55;
   background: rgb(var(--sunken));
   border: 1px solid rgb(var(--rule));
-  border-radius: 2px;
+  border-radius: 6px;
   padding: 12px 14px;
   overflow-x: auto;
 }
@@ -357,7 +357,7 @@
   max-width: 100%;
   height: auto;
   border: 1px solid rgb(var(--rule));
-  border-radius: 2px;
+  border-radius: 6px;
 }
 .doc-prose img.ProseMirror-selectednode {
   outline: 2px solid rgb(var(--accent));
@@ -413,7 +413,7 @@
   align-items: baseline;
   gap: 4px;
   padding: 0 5px;
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--idea) / 0.09);
   border-bottom: 1px solid rgb(var(--idea) / 0.6);
   color: rgb(var(--ink-strong));
@@ -467,7 +467,7 @@
   padding: 10px 12px;
   background: rgb(var(--panel));
   border: 1px solid rgb(var(--rule-strong));
-  border-radius: 2px;
+  border-radius: 6px;
   box-shadow: 0 10px 28px rgb(var(--shadow) / 0.14);
   font-size: 14px;
   line-height: 1.45;
@@ -476,7 +476,7 @@
   cursor: default;
 }
 .idea-preview-type {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -496,7 +496,7 @@
   border: 0;
 }
 .idea-preview-hint {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   color: rgb(var(--faint));
 }
@@ -508,7 +508,7 @@
   margin: 1em 0;
   background: rgb(var(--panel));
   border: 1px solid rgb(var(--rule-2));
-  border-radius: 2px;
+  border-radius: 6px;
   overflow: hidden;
   user-select: none;
 }
@@ -535,7 +535,7 @@
   gap: 8px;
 }
 .idea-card-type {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -556,10 +556,10 @@
   height: 22px;
   padding: 0 6px;
   border: 1px solid rgb(var(--rule-2));
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--panel));
   color: rgb(var(--ink-2));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   cursor: pointer;
 }
@@ -597,7 +597,7 @@
   font-size: 16px;
 }
 .idea-card-missing-note {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   color: rgb(var(--muted));
   align-self: center;
@@ -613,14 +613,14 @@
   flex-direction: column;
   background: rgb(var(--panel));
   border: 1px solid rgb(var(--rule-strong));
-  border-radius: 2px;
+  border-radius: 6px;
   box-shadow: 0 12px 32px rgb(var(--shadow) / 0.16);
   overflow: hidden;
 }
 .doc-menu-heading,
 .doc-menu-footer {
   padding: 6px 10px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   letter-spacing: 0.06em;
   color: rgb(var(--muted));
@@ -637,8 +637,8 @@
   padding: 4px;
 }
 .doc-menu-empty {
-  padding: 8px 6px;
-  font-family: 'EB Garamond', Georgia, serif;
+  padding: 8px 8px;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: rgb(var(--faint));
 }
@@ -649,7 +649,7 @@
   width: 100%;
   padding: 5px 6px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 6px;
   background: transparent;
   color: rgb(var(--ink));
   text-align: left;
@@ -668,7 +668,7 @@
   width: 22px;
   flex-shrink: 0;
   text-align: center;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   color: rgb(var(--ink-2));
 }
@@ -678,11 +678,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: 'EB Garamond', Georgia, serif;
-  font-size: 15px;
+  font-family: var(--font-family-sans);
+  font-size: 13.5px;
 }
 .doc-menu-hint {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   color: rgb(var(--faint));
 }
@@ -694,7 +694,7 @@
   padding: 3px;
   background: rgb(var(--panel));
   border: 1px solid rgb(var(--rule-strong));
-  border-radius: 2px;
+  border-radius: 6px;
   box-shadow: 0 8px 24px rgb(var(--shadow) / 0.14);
   z-index: 50;
 }
@@ -702,10 +702,10 @@
   height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--accent));
   color: rgb(var(--on-accent));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
@@ -720,10 +720,10 @@
   height: 28px;
   padding: 0 8px;
   border: 1px solid rgb(var(--rule-2));
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--panel));
   color: rgb(var(--accent));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
@@ -737,7 +737,7 @@
   margin: 0 auto 16px;
   width: min(720px, calc(100% - 32px));
   border: 1px solid rgb(var(--accent));
-  border-radius: 3px;
+  border-radius: 8px;
   background: rgb(var(--panel));
   box-shadow: 0 8px 24px rgb(var(--shadow) / 0.12);
   display: flex;
@@ -751,7 +751,7 @@
   justify-content: space-between;
   padding: 8px 12px;
   border-bottom: 1px solid rgb(var(--rule));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   color: rgb(var(--accent));
 }
@@ -790,10 +790,10 @@
   height: 28px;
   padding: 0 10px;
   border: 1px solid rgb(var(--rule-2));
-  border-radius: 2px;
+  border-radius: 6px;
   background: rgb(var(--panel));
   color: rgb(var(--ink));
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   cursor: pointer;
 }
@@ -804,7 +804,7 @@
 }
 .doc-ai-panel-note {
   margin-left: auto;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   color: rgb(var(--muted));
 }

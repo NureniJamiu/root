@@ -16,6 +16,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastSurface, clearToasts } from '../../app/Toasts';
 import * as libraryApi from '../api';
 import { LibraryRequestError } from '../api';
 import type {
@@ -67,14 +68,25 @@ function makeSummary(
   };
 }
 
+function renderWithToasts(ui: JSX.Element): ReturnType<typeof render> {
+  return render(
+    <>
+      {ui}
+      <ToastSurface />
+    </>,
+  );
+}
+
 describe('LibraryEntryPoints', () => {
   beforeEach(() => {
     libraryActions.reset();
+    clearToasts();
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     libraryActions.reset();
+    clearToasts();
   });
 
   it('uploads a PDF, refreshes the store, shows Library_Limit / PDF gate errors, and handles duplicate notice with Open', async () => {
@@ -106,7 +118,7 @@ describe('LibraryEntryPoints', () => {
         },
       });
 
-    render(
+    renderWithToasts(
       <LibraryEntryPoints
         activeProjectId="proj-1"
         selectedEntryIds={[]}
@@ -129,18 +141,19 @@ describe('LibraryEntryPoints', () => {
     await act(async () => {
       fireEvent.change(fileInput, { target: { files: [pdfFile] } });
     });
-    expect(screen.getByTestId('entry-points-error')).toHaveTextContent('50');
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+    expect(screen.getByTestId('toast')).toHaveTextContent('50');
 
     // 3) Duplicate notice shows existing title and Open button opens it
     await act(async () => {
       fireEvent.change(fileInput, { target: { files: [pdfFile] } });
     });
-    expect(screen.getByTestId('entry-points-duplicate-notice')).toHaveTextContent(
-      'This work is already in your library.',
-    );
-    expect(screen.getByTestId('duplicate-notice-title')).toHaveTextContent('Existing Paper');
+    const duplicateToast = screen.getByTestId('toast');
+    expect(duplicateToast).toHaveAttribute('data-kind', 'info');
+    expect(duplicateToast).toHaveTextContent('This work is already in your library.');
+    expect(duplicateToast).toHaveTextContent('Existing Paper');
 
-    fireEvent.click(screen.getByTestId('btn-open-duplicate'));
+    fireEvent.click(screen.getByTestId('toast-action'));
     expect(onOpenEntry).toHaveBeenCalledWith('e-existing');
   });
 
@@ -181,7 +194,7 @@ describe('LibraryEntryPoints', () => {
         },
       });
 
-    render(
+    renderWithToasts(
       <LibraryEntryPoints
         activeProjectId="proj-2"
         selectedEntryIds={[]}
@@ -207,7 +220,8 @@ describe('LibraryEntryPoints', () => {
     await act(async () => {
       fireEvent.submit(screen.getByTestId('form-add-doi'));
     });
-    expect(screen.getByTestId('entry-points-error')).toHaveTextContent(
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+    expect(screen.getByTestId('toast')).toHaveTextContent(
       'The scholarly registry is unavailable. Please try again.',
     );
 
@@ -219,7 +233,7 @@ describe('LibraryEntryPoints', () => {
       fireEvent.submit(screen.getByTestId('form-add-url'));
     });
     expect(urlSpy).toHaveBeenCalledWith('ftp://example.org/paper.pdf', { projectId: 'proj-2' });
-    expect(screen.getByTestId('entry-points-error')).toHaveTextContent(
+    expect(screen.getByTestId('toast')).toHaveTextContent(
       'Only http and https URLs are accepted.',
     );
 
@@ -230,8 +244,8 @@ describe('LibraryEntryPoints', () => {
     await act(async () => {
       fireEvent.submit(screen.getByTestId('form-add-url'));
     });
-    expect(screen.getByTestId('duplicate-notice-title')).toHaveTextContent('Already Saved URL Paper');
-    fireEvent.click(screen.getByTestId('btn-open-duplicate'));
+    expect(screen.getByTestId('toast')).toHaveTextContent('Already Saved URL Paper');
+    fireEvent.click(screen.getByTestId('toast-action'));
     expect(onOpenEntry).toHaveBeenCalledWith('e-url-dup');
   });
 
@@ -281,7 +295,7 @@ describe('LibraryEntryPoints', () => {
       job: null,
     });
 
-    render(
+    renderWithToasts(
       <LibraryEntryPoints
         activeProjectId="proj-3"
         selectedEntryIds={[]}
@@ -340,7 +354,8 @@ describe('LibraryEntryPoints', () => {
     await act(async () => {
       fireEvent.submit(screen.getByTestId('form-library-search'));
     });
-    expect(screen.getByTestId('entry-points-error')).toHaveTextContent(
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+    expect(screen.getByTestId('toast')).toHaveTextContent(
       'The scholarly registry is unavailable. You can try again.',
     );
   });
@@ -376,7 +391,7 @@ describe('LibraryEntryPoints', () => {
         ),
       );
 
-    render(
+    renderWithToasts(
       <LibraryEntryPoints
         activeProjectId="proj-4"
         selectedEntryIds={[]}
@@ -425,9 +440,11 @@ describe('LibraryEntryPoints', () => {
     await act(async () => {
       fireEvent.change(importInput, { target: { files: [badFile] } });
     });
-    expect(await screen.findByTestId('entry-points-error')).toHaveTextContent(
-      'Only .bib (BibTeX) and .ris (RIS) files can be imported, up to 5 MB and 2,000 entries.',
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId('toast')).toHaveTextContent(
+        'Only .bib (BibTeX) and .ris (RIS) files can be imported, up to 5 MB and 2,000 entries.',
+      );
+    });
   });
 
   it('refuses export when 0 or >2,000 entries are selected and exports in LibraryView list order when valid', async () => {
@@ -454,7 +471,7 @@ describe('LibraryEntryPoints', () => {
 
     try {
       await act(async () => {
-        render(<LibraryView />);
+        renderWithToasts(<LibraryView />);
       });
 
       // 1) Export with 0 selected refuses without calling API
@@ -462,7 +479,8 @@ describe('LibraryEntryPoints', () => {
         fireEvent.click(screen.getByTestId('btn-export-bib'));
       });
       expect(exportSpy).not.toHaveBeenCalled();
-      expect(screen.getByTestId('entry-points-error')).toHaveTextContent(REFERENCE_EXPORT_RANGE_ERROR);
+      expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'warning');
+      expect(screen.getByTestId('toast')).toHaveTextContent(REFERENCE_EXPORT_RANGE_ERROR);
 
       // 2) Select e3 then e2 (reverse order of clicks) — export must preserve LibraryView list order [e1, e2, e3]
       fireEvent.click(screen.getByTestId('checkbox-export-entry-e3'));
@@ -488,7 +506,7 @@ describe('LibraryEntryPoints', () => {
     const tooMany = Array.from({ length: 2001 }, (_, i) => `e-${i}`);
     const exportSpy = vi.spyOn(libraryApi, 'exportReferences');
 
-    render(
+    renderWithToasts(
       <LibraryEntryPoints
         selectedEntryIds={tooMany}
         onOpenEntry={vi.fn()}
@@ -501,7 +519,8 @@ describe('LibraryEntryPoints', () => {
     });
 
     expect(exportSpy).not.toHaveBeenCalled();
-    expect(screen.getByTestId('entry-points-error')).toHaveTextContent(REFERENCE_EXPORT_RANGE_ERROR);
+    expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'warning');
+    expect(screen.getByTestId('toast')).toHaveTextContent(REFERENCE_EXPORT_RANGE_ERROR);
   });
 
   it('preserves entryPointsSlot override in LibraryView when provided', async () => {

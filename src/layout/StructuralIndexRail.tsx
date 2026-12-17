@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { PlusIcon } from '../nodes';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RootLogo } from './Logo';
-import { PanelLeftIcon } from './panelIcons';
+import { CompassIcon, DocumentIcon, PanelLeftIcon, SignOutIcon, TrashIcon } from './panelIcons';
 
 export type ProjectRole = 'owner' | 'supervisor' | 'viewer';
 
@@ -120,7 +121,7 @@ export function StructuralIndexRail({
         onClick={() => onSelectProject?.(project.id)}
         // Rows sit flat on the rail: no box, just a soft tint for the
         // open project and on hover, so the list reads as part of the nav.
-        className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-[4px] text-left transition-colors cursor-pointer ${
+        className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-[6px] text-left transition-colors cursor-pointer ${
           isActive ? 'bg-sunken-2 text-ink-strong' : 'text-ink-3 hover:bg-subtle hover:text-ink-strong'
         }`}
         data-testid={`project-item-${project.id}`}
@@ -134,12 +135,12 @@ export function StructuralIndexRail({
           aria-current={isActive ? 'page' : undefined}
           className="flex flex-col min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
         >
-          <span className={`font-serif text-[14px] leading-[20px] truncate ${isActive ? 'font-medium' : ''}`}>{title}</span>
+          <span className={`font-sans text-[14px] leading-[20px] truncate ${isActive ? 'font-medium' : ''}`}>{title}</span>
         </button>
 
         {!isOwner && (
           <span
-            className="shrink-0 font-mono text-[9px] uppercase tracking-[0.06em] text-muted"
+            className="shrink-0 font-sans text-[11px] font-medium capitalize text-muted"
             data-testid={`project-role-${project.id}`}
           >
             {project.role}
@@ -153,15 +154,12 @@ export function StructuralIndexRail({
               e.stopPropagation();
               onSetStartingPoint(project.id);
             }}
-            className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-ink-strong hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+            className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-ink-strong hover:bg-sunken-2 rounded-[6px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
             title="Set where you are with this research"
             aria-label={`Set the starting point of ${title}`}
             data-testid={`btn-starting-point-${project.id}`}
           >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="m15.5 8.5-2 5-5 2 2-5z" />
-            </svg>
+            <CompassIcon className="w-3.5 h-3.5" />
           </button>
         )}
         {isOwner && onDeleteProject && (
@@ -171,16 +169,12 @@ export function StructuralIndexRail({
               e.stopPropagation();
               setPendingProjectDelete(project);
             }}
-            className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+            className="shrink-0 w-6 h-6 inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[6px] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
             title={`Move ${title} to the trash`}
             aria-label={`Move ${title} to the trash`}
             data-testid={`btn-delete-project-${project.id}`}
           >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M3 6h18" />
-              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-            </svg>
+            <TrashIcon className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
@@ -199,7 +193,7 @@ export function StructuralIndexRail({
           type="button"
           onClick={onNavigateHome}
           disabled={!onNavigateHome}
-          className="flex items-center rounded-[2px] hover:opacity-80 transition-opacity cursor-pointer disabled:cursor-default"
+          className="flex items-center rounded-[6px] hover:opacity-80 transition-opacity cursor-pointer disabled:cursor-default"
           title={onNavigateHome ? 'Back to home' : undefined}
         >
           <RootLogo className="h-8 w-auto" />
@@ -209,7 +203,7 @@ export function StructuralIndexRail({
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 inline-flex items-center justify-center rounded-[2px] text-muted hover:text-ink-strong hover:bg-sunken-2 transition-colors cursor-pointer"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-muted hover:text-ink-strong hover:bg-sunken-2 transition-colors cursor-pointer"
             title="Collapse sidebar"
             aria-label="Collapse sidebar"
             data-testid="btn-close-projects"
@@ -220,24 +214,19 @@ export function StructuralIndexRail({
       </div>
 
       {/* Section heading + primary action */}
-      <div className="px-3 pt-4 pb-3 flex flex-col gap-3 shrink-0">
+      <div className="px-3 pt-4 pb-3 flex flex-col gap-2.5 shrink-0">
         <div className="flex items-center justify-between">
-          <span className="font-mono text-[10px] font-medium tracking-[0.08em] uppercase text-ink-3">
+          <span className="font-sans text-[12px] font-medium text-ink-3">
             Projects
           </span>
-          <span className="font-mono text-[10px] text-muted">{projectList.length}</span>
+          <span className="font-sans text-[11.5px] text-muted">{projectList.length}</span>
         </div>
         <Button
           size="sm"
           variant="cobalt"
           onClick={onNewProject}
-          className="w-full h-10 bg-accent text-[11px] uppercase"
-          icon={
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          }
+          className="w-full h-9 bg-accent text-[12.5px]"
+          icon={<PlusIcon className="w-3.5 h-3.5" />}
           data-testid="btn-new-project"
         >
           New Project
@@ -245,13 +234,13 @@ export function StructuralIndexRail({
       </div>
 
       {/* Project list */}
-      <nav className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 flex flex-col gap-px" aria-label="Projects">
+      <nav className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 flex flex-col gap-0.5" aria-label="Projects">
         {ownedProjects.length > 0 &&
           ownedProjects.map((project, idx) => renderProjectRow(project, idx))}
 
         {sharedProjects.length > 0 && (
           <>
-            <span className="px-3 pt-3 pb-1 font-mono text-[9.5px] font-medium tracking-[0.08em] uppercase text-muted">
+            <span className="px-3 pt-3 pb-1 font-sans text-[11.5px] font-medium text-muted">
               Shared with you
             </span>
             {sharedProjects.map((project, idx) => renderProjectRow(project, idx))}
@@ -269,10 +258,10 @@ export function StructuralIndexRail({
             className="w-full px-3 py-2 flex items-center justify-between bg-transparent border-0 cursor-pointer hover:bg-subtle transition-colors"
             data-testid="btn-toggle-trash"
           >
-            <span className="font-mono text-[10px] font-medium tracking-[0.08em] uppercase text-muted">
+            <span className="font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-muted">
               Trash · {trashedProjects.length}
             </span>
-            <span className="font-mono text-[10px] text-muted">{isTrashOpen ? '−' : '+'}</span>
+            <span className="font-sans text-[11px] text-muted">{isTrashOpen ? '−' : '+'}</span>
           </button>
           {isTrashOpen && (
             <ul className="m-0 px-2 pb-3 list-none flex flex-col gap-1 max-h-[32vh] overflow-y-auto">
@@ -282,17 +271,17 @@ export function StructuralIndexRail({
                   ? 'soon'
                   : purgeDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
                 return (
-                  <li key={project.id} className="px-2 py-1.5 rounded-[4px] bg-sunken/60" data-testid={`trash-item-${project.id}`}>
-                    <span className="block font-serif text-[13px] leading-[18px] text-ink-3 truncate" title={project.title}>
+                  <li key={project.id} className="px-2 py-1.5 rounded-[6px] bg-sunken/60" data-testid={`trash-item-${project.id}`}>
+                    <span className="block font-sans text-[13px] leading-[18px] text-ink-3 truncate" title={project.title}>
                       {project.title || 'Untitled project'}
                     </span>
-                    <span className="block font-mono text-[9px] text-muted">Deletes {purgeLabel}</span>
+                    <span className="block font-sans text-[11px] text-muted">Deletes {purgeLabel}</span>
                     <span className="mt-1 flex items-center gap-3">
                       {onRestoreProject && (
                         <button
                           type="button"
                           onClick={() => onRestoreProject(project.id)}
-                          className="font-mono text-[9.5px] text-topic hover:underline cursor-pointer"
+                          className="font-sans text-[11px] text-topic hover:underline cursor-pointer"
                           data-testid={`btn-restore-project-${project.id}`}
                         >
                           Restore
@@ -302,7 +291,7 @@ export function StructuralIndexRail({
                         <button
                           type="button"
                           onClick={() => setPendingPurgeProject(project)}
-                          className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
+                          className="font-sans text-[11px] text-danger hover:underline cursor-pointer"
                           data-testid={`btn-purge-project-${project.id}`}
                         >
                           Delete forever
@@ -325,14 +314,14 @@ export function StructuralIndexRail({
           data-testid="rail-documents"
         >
           <div className="px-3 pt-3 pb-2 flex items-center justify-between shrink-0">
-            <span className="font-mono text-[10px] font-medium tracking-[0.08em] uppercase text-ink-3">
+            <span className="font-sans text-[12px] font-medium text-ink-3">
               Documents
             </span>
             {onNewDocument && (
               <button
                 type="button"
                 onClick={onNewDocument}
-                className="h-6 px-2 inline-flex items-center gap-1 rounded-[2px] font-mono text-[10px] text-accent hover:bg-sunken-2 transition-colors cursor-pointer"
+                className="h-6 px-2 inline-flex items-center gap-1 rounded-[6px] font-sans text-[11.5px] font-medium text-accent hover:bg-sunken-2 transition-colors cursor-pointer"
                 title="New document in this project"
                 data-testid="btn-new-document"
               >
@@ -340,9 +329,9 @@ export function StructuralIndexRail({
               </button>
             )}
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 flex flex-col gap-px">
+          <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 flex flex-col gap-0.5">
             {documents.length === 0 ? (
-              <p className="px-3 py-1 m-0 font-serif text-[13px] leading-[18px] text-muted">
+              <p className="px-3 py-1 m-0 font-sans text-[13px] leading-[18px] text-muted">
                 Write up your research next to the canvas. Cite ideas with @.
               </p>
             ) : (
@@ -353,25 +342,22 @@ export function StructuralIndexRail({
                   <div
                     key={doc.id}
                     onClick={() => onOpenDocument(doc.id)}
-                    className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-[4px] cursor-pointer transition-colors ${
+                    className={`group relative flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-[6px] cursor-pointer transition-colors ${
                       isActive ? 'bg-sunken-2 text-ink-strong' : 'text-ink-3 hover:bg-subtle hover:text-ink-strong'
                     }`}
                     data-testid={`document-item-${doc.id}`}
                   >
-                    <svg className="w-3.5 h-3.5 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <path d="M14 2v6h6" />
-                    </svg>
+                    <DocumentIcon className="w-3.5 h-3.5 shrink-0 text-muted" />
                     <button
                       type="button"
                       aria-current={isActive ? 'page' : undefined}
                       className="flex-1 min-w-0 text-left bg-transparent border-0 p-0 cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
                     >
-                      <span className={`block font-serif text-[14px] leading-[19px] truncate ${isActive ? 'font-medium' : ''}`}>
+                      <span className={`block font-sans text-[14px] leading-[19px] truncate ${isActive ? 'font-medium' : ''}`}>
                         {title}
                       </span>
                     </button>
-                    <span className="font-mono text-[9.5px] text-muted shrink-0 group-hover:hidden">
+                    <span className="font-sans text-[11px] text-muted shrink-0 group-hover:hidden">
                       {doc.wordCount} w
                     </span>
                     {onDeleteDocument && (
@@ -381,16 +367,12 @@ export function StructuralIndexRail({
                           e.stopPropagation();
                           setPendingDocumentDelete(doc);
                         }}
-                        className="shrink-0 w-6 h-6 hidden group-hover:inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[2px] transition-colors cursor-pointer"
+                        className="shrink-0 w-6 h-6 hidden group-hover:inline-flex items-center justify-center text-muted hover:text-danger hover:bg-sunken-2 rounded-[6px] transition-colors cursor-pointer"
                         title={`Delete ${title}`}
                         aria-label={`Delete ${title}`}
                         data-testid={`btn-delete-document-${doc.id}`}
                       >
-                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M3 6h18" />
-                          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                        </svg>
+                        <TrashIcon className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
@@ -408,14 +390,10 @@ export function StructuralIndexRail({
             <button
               type="button"
               onClick={onSignOut}
-              className="h-8 px-2 flex items-center gap-2 rounded-[2px] font-mono text-[11px] text-danger bg-danger-soft hover:bg-danger-soft transition-colors cursor-pointer"
+              className="h-8 px-2.5 flex items-center gap-2 rounded-[6px] font-sans text-[12px] font-medium text-danger bg-danger-soft hover:bg-danger-soft/80 transition-colors cursor-pointer"
               data-testid="btn-sign-out"
             >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
+              <SignOutIcon className="w-3.5 h-3.5" />
               Sign out
             </button>
           )}
@@ -423,16 +401,16 @@ export function StructuralIndexRail({
           {user && (
             <div className="flex items-center gap-2.5 px-2 py-2 border-t border-sunken-2" data-testid="rail-user-profile">
               <div
-                className="w-8 h-8 rounded-full bg-accent text-on-accent flex items-center justify-center shrink-0 font-mono text-[11px] font-medium"
+                className="w-8 h-8 rounded-full bg-accent text-on-accent flex items-center justify-center shrink-0 font-sans text-[11.5px] font-semibold"
                 aria-hidden="true"
               >
                 {initialsFor(user)}
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="font-serif text-[13px] font-medium leading-[16px] text-ink-strong truncate">
+                <span className="font-sans text-[13.5px] font-medium leading-[17px] text-ink-strong truncate">
                   {user.name?.trim() || 'Your account'}
                 </span>
-                <span className="font-mono text-[9.5px] text-muted truncate" title={user.email}>
+                <span className="font-sans text-[11px] text-muted truncate" title={user.email}>
                   {user.email}
                 </span>
               </div>

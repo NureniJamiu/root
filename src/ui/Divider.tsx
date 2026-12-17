@@ -24,7 +24,7 @@ export function Divider({ label, className = '', style, ...rest }: DividerProps)
       <div className="absolute inset-0 flex items-center">
         <div className="w-full border-t border-rule" />
       </div>
-      <div className="relative px-3 bg-panel font-mono text-[9px] uppercase tracking-[0.08em] text-muted select-none">
+      <div className="relative px-3 bg-panel font-sans text-[11.5px] font-medium text-muted select-none">
         {label}
       </div>
     </div>

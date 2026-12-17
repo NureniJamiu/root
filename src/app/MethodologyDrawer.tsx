@@ -18,6 +18,7 @@ import { useCallback, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { aiApi } from '../ai/api';
+import { showError, showLoading, showSuccess } from './Toasts';
 import { toPromptCanvas } from '../ai/promptCanvas';
 import {
   canvasActions,
@@ -88,7 +89,7 @@ const DATA_KINDS: ReadonlyArray<{ readonly id: MethodologyDataKind; readonly lab
   { id: 'both', label: 'Both quantitative & qualitative' },
 ];
 
-const MONO = 'font-mono text-[10px] uppercase tracking-[0.08em]';
+const MONO = 'font-sans text-[11px] uppercase tracking-[0.08em]';
 
 function humanize(id: string): string {
   const words = id.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
@@ -130,7 +131,6 @@ export function MethodologyDrawer({
   const [dataKind, setDataKind] = useState<MethodologyDataKind>('numbers');
   const [constraints, setConstraints] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<ProposalSession | null>(null);
 
   const [explainingKey, setExplainingKey] = useState<string | null>(null);
@@ -152,48 +152,64 @@ export function MethodologyDrawer({
     variables: canvas.nodes.filter((n) => n.type === 'variable').length,
   };
 
-  const handleSubmit = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
-      setLoading(true);
-      setError(null);
-      try {
-        const currentCanvas = useCanvasStore.getState().canvas;
-        const res = await aiApi.methodology({
-          intake: {
-            goal,
-            dataKind,
-            ...(constraints.trim() ? { constraints: constraints.trim() } : {}),
-          },
-          canvas: toPromptCanvas(currentCanvas),
-        });
-        const candidates: Record<string, CandidateDraftState> = {};
-        const order: string[] = [];
-        for (const n of res.nodes) {
-          candidates[n.key] = {
-            node: n,
-            status: 'pending',
-            edited: false,
-            editingOpen: false,
-          };
-          order.push(n.key);
-        }
-        setSession({
-          summary: res.summary,
-          modelLabel: res.model?.label || 'AI Assistant',
-          selfChecked: res.selfChecked,
-          candidates,
-          order,
-          edges: res.edges,
-        });
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not propose a methodology right now.');
-      } finally {
-        setLoading(false);
+  async function runProposal(): Promise<void> {
+    setLoading(true);
+    showLoading('Proposing a methodology…', { key: 'methodology-propose' });
+    try {
+      const currentCanvas = useCanvasStore.getState().canvas;
+      const res = await aiApi.methodology({
+        intake: {
+          goal,
+          dataKind,
+          ...(constraints.trim() ? { constraints: constraints.trim() } : {}),
+        },
+        canvas: toPromptCanvas(currentCanvas),
+      });
+      const candidates: Record<string, CandidateDraftState> = {};
+      const order: string[] = [];
+      for (const n of res.nodes) {
+        candidates[n.key] = {
+          node: n,
+          status: 'pending',
+          edited: false,
+          editingOpen: false,
+        };
+        order.push(n.key);
       }
-    },
-    [constraints, dataKind, goal],
-  );
+      setSession({
+        summary: res.summary,
+        modelLabel: res.model?.label || 'AI Assistant',
+        selfChecked: res.selfChecked,
+        candidates,
+        order,
+        edges: res.edges,
+      });
+      const count = res.nodes.length;
+      showSuccess(
+        count === 0
+          ? 'Methodology proposal ready.'
+          : `Proposed ${count} methodology ${count === 1 ? 'card' : 'cards'} to review.`,
+        { key: 'methodology-propose' },
+      );
+    } catch (err) {
+      showError(
+        err instanceof Error ? err.message : 'Could not propose a methodology right now.',
+        {
+          key: 'methodology-propose',
+          retry: () => {
+            void runProposal();
+          },
+        },
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const handleSubmit = (e: FormEvent): void => {
+    e.preventDefault();
+    void runProposal();
+  };
 
   const updateCandidate = useCallback(
     (key: string, updater: (prev: CandidateDraftState) => CandidateDraftState) => {
@@ -249,6 +265,7 @@ export function MethodologyDrawer({
     if (!subjectId) return;
     const issueKey = `${issue.ruleId}:${subjectId}`;
     setExplainingKey(issueKey);
+    showLoading('Explaining this check…', { key: `methodology-explain-${issueKey}` });
     try {
       const currentCanvas = useCanvasStore.getState().canvas;
       const res = await aiApi.explainMethodology({
@@ -261,14 +278,12 @@ export function MethodologyDrawer({
         ...prev,
         [issueKey]: { explanation: res.explanation, alternatives: res.alternatives },
       }));
+      showSuccess('Explanation ready.', { key: `methodology-explain-${issueKey}` });
     } catch (err) {
-      setExplanations((prev) => ({
-        ...prev,
-        [issueKey]: {
-          explanation: err instanceof Error ? err.message : 'Could not fetch explanation.',
-          alternatives: [],
-        },
-      }));
+      showError(
+        err instanceof Error ? err.message : 'Could not fetch explanation.',
+        { key: `methodology-explain-${issueKey}` },
+      );
     } finally {
       setExplainingKey(null);
     }
@@ -294,7 +309,7 @@ export function MethodologyDrawer({
       <div className="flex items-center justify-between px-4 py-3 border-b border-rule bg-panel-2">
         <div className="flex flex-col gap-0.5">
           <span className={`${MONO} text-methodology`}>Stage 5 · Methodology</span>
-          <h2 className="m-0 font-serif text-[18px] font-normal text-ink-strong">
+          <h2 className="m-0 font-sans text-[18px] font-normal text-ink-strong">
             Methodology &amp; Experimental Design
           </h2>
         </div>
@@ -302,7 +317,7 @@ export function MethodologyDrawer({
           type="button"
           onClick={onClose}
           aria-label="Close methodology drawer"
-          className="w-7 h-7 inline-flex items-center justify-center rounded-[2px] border-0 bg-transparent text-muted hover:text-ink-strong hover:bg-sunken cursor-pointer"
+          className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] border-0 bg-transparent text-muted hover:text-ink-strong hover:bg-sunken cursor-pointer"
           data-testid="methodology-drawer-close"
         >
           ✕
@@ -324,11 +339,11 @@ export function MethodologyDrawer({
                 return (
                   <li
                     key={issueKey}
-                    className="p-2.5 rounded-[2px] border border-danger/40 bg-danger-soft/50 flex flex-col gap-1.5"
+                    className="p-2.5 rounded-[6px] border border-danger/40 bg-danger-soft/50 flex flex-col gap-1.5"
                     data-testid={`methodology-issue-${iss.ruleId}`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-medium uppercase text-danger">
+                      <span className="font-sans text-[11px] font-medium uppercase text-danger">
                         {iss.label}
                       </span>
                       {subjectId && (
@@ -341,7 +356,7 @@ export function MethodologyDrawer({
                         </button>
                       )}
                     </div>
-                    <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink">
+                    <p className="m-0 font-sans text-[12.5px] leading-[18px] text-ink">
                       {iss.hint}
                     </p>
                     {aiAvailable && subjectId && (
@@ -357,10 +372,10 @@ export function MethodologyDrawer({
                         </button>
                         {explained && (
                           <div
-                            className="p-2 rounded-[2px] border border-rule bg-panel flex flex-col gap-2"
+                            className="p-2 rounded-[6px] border border-rule bg-panel flex flex-col gap-2"
                             data-testid={`methodology-explanation-${iss.ruleId}`}
                           >
-                            <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink">
+                            <p className="m-0 font-sans text-[12.5px] leading-[18px] text-ink">
                               {explained.explanation}
                             </p>
                             {explained.alternatives.map((alt, aIdx) => (
@@ -369,10 +384,10 @@ export function MethodologyDrawer({
                                 className="pt-1.5 border-t border-rule flex items-start justify-between gap-2"
                               >
                                 <div className="flex flex-col gap-0.5">
-                                  <span className="font-mono text-[10.5px] font-medium text-ink-strong">
+                                  <span className="font-sans text-[11.5px] font-medium text-ink-strong">
                                     {alt.label}
                                   </span>
-                                  <span className="font-serif text-[12px] leading-[17px] text-ink-read">
+                                  <span className="font-sans text-[12px] leading-[17px] text-ink-read">
                                     {alt.reason}
                                   </span>
                                 </div>
@@ -409,19 +424,19 @@ export function MethodologyDrawer({
         <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <span className={`${MONO} text-ink-3`}>Methodology diagnostic</span>
-            <span className="font-mono text-[10px] text-muted">
+            <span className="font-sans text-[11px] text-muted">
               {framingCounts.objectives} obj · {framingCounts.questions} RQ · {framingCounts.variables} var
             </span>
           </div>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3" data-testid="methodology-intake-form">
             <div className="flex flex-col gap-1">
-              <span className="font-serif text-[13px] text-ink-strong">1. What is your primary inquiry goal?</span>
+              <span className="font-sans text-[13px] text-ink-strong">1. What is your primary inquiry goal?</span>
               <div className="flex flex-col gap-1">
                 {GOALS.map((g) => (
                   <label
                     key={g.id}
-                    className={`flex items-start gap-2 p-2 rounded-[2px] border cursor-pointer ${
+                    className={`flex items-start gap-2 p-2 rounded-[6px] border cursor-pointer ${
                       goal === g.id ? 'border-methodology bg-sunken/60' : 'border-rule bg-panel hover:border-rule-strong'
                     }`}
                     data-testid={`methodology-goal-${g.id}`}
@@ -435,8 +450,8 @@ export function MethodologyDrawer({
                       className="mt-1"
                     />
                     <span className="flex flex-col">
-                      <span className="font-serif text-[13px] font-medium text-ink-strong">{g.label}</span>
-                      <span className="font-serif text-[11.5px] text-ink-3">{g.hint}</span>
+                      <span className="font-sans text-[13px] font-medium text-ink-strong">{g.label}</span>
+                      <span className="font-sans text-[11.5px] text-ink-3">{g.hint}</span>
                     </span>
                   </label>
                 ))}
@@ -444,11 +459,11 @@ export function MethodologyDrawer({
             </div>
 
             <label className="flex flex-col gap-1">
-              <span className="font-serif text-[13px] text-ink-strong">2. What kind of data will you analyse?</span>
+              <span className="font-sans text-[13px] text-ink-strong">2. What kind of data will you analyse?</span>
               <select
                 value={dataKind}
                 onChange={(e) => setDataKind(e.target.value as MethodologyDataKind)}
-                className="h-8 px-2 bg-panel border border-rule-strong rounded-[2px] font-mono text-[11.5px] text-ink"
+                className="h-8 px-2 bg-panel border border-rule-strong rounded-[6px] font-sans text-[11.5px] text-ink"
                 data-testid="methodology-data-kind"
               >
                 {DATA_KINDS.map((d) => (
@@ -460,7 +475,7 @@ export function MethodologyDrawer({
             </label>
 
             <label className="flex flex-col gap-1">
-              <span className="font-serif text-[13px] text-ink-strong">
+              <span className="font-sans text-[13px] text-ink-strong">
                 3. Any practical constraints? <span className="text-ink-3">(optional)</span>
               </span>
               <input
@@ -469,16 +484,10 @@ export function MethodologyDrawer({
                 maxLength={500}
                 onChange={(e) => setConstraints(e.target.value)}
                 placeholder="e.g., No random assignment; 8-week semester; archival data…"
-                className="h-8 px-2.5 bg-panel border border-rule-strong rounded-[2px] font-serif text-[13px] text-ink"
+                className="h-8 px-2.5 bg-panel border border-rule-strong rounded-[6px] font-sans text-[13px] text-ink"
                 data-testid="methodology-constraints"
               />
             </label>
-
-            {error && (
-              <p className="m-0 font-mono text-[11px] text-danger" role="alert" data-testid="methodology-error">
-                {error}
-              </p>
-            )}
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <button
@@ -509,14 +518,14 @@ export function MethodologyDrawer({
               <span className={`${MONO} text-ink-3`}>Candidate methodology</span>
               {session.selfChecked && (
                 <span
-                  className="px-1.5 py-0.5 rounded-[2px] border border-finding/40 bg-sunken font-mono text-[9.5px] uppercase text-finding"
+                  className="px-1.5 py-0.5 rounded-[6px] border border-finding/40 bg-sunken font-sans text-[11px] uppercase text-finding"
                   data-testid="methodology-self-checked"
                 >
                   Consistency-checked
                 </span>
               )}
             </div>
-            <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+            <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
               {session.summary}
             </p>
 
@@ -531,7 +540,7 @@ export function MethodologyDrawer({
                 return (
                   <div
                     key={key}
-                    className={`p-3 rounded-[2px] border flex flex-col gap-2 ${
+                    className={`p-3 rounded-[6px] border flex flex-col gap-2 ${
                       status === 'accepted'
                         ? 'border-finding/40 bg-sunken/40'
                         : 'border-rule-strong bg-panel'
@@ -579,7 +588,7 @@ export function MethodologyDrawer({
                               node: { ...prev.node, title: e.target.value },
                             }))
                           }
-                          className="h-8 px-2 bg-panel border border-rule-strong rounded-[2px] font-serif text-[13.5px] text-ink"
+                          className="h-8 px-2 bg-panel border border-rule-strong rounded-[6px] font-sans text-[13.5px] text-ink"
                           data-testid={`methodology-edit-title-${key}`}
                         />
                         {descriptors.map((d) =>
@@ -598,7 +607,7 @@ export function MethodologyDrawer({
                                     },
                                   }))
                                 }
-                                className="h-7 px-1.5 bg-panel border border-rule-strong rounded-[2px] font-mono text-[11px]"
+                                className="h-7 px-1.5 bg-panel border border-rule-strong rounded-[6px] font-sans text-[11px]"
                                 data-testid={`methodology-edit-field-${key}-${d.key}`}
                               >
                                 <option value="">Not specified</option>
@@ -625,7 +634,7 @@ export function MethodologyDrawer({
                                     },
                                   }))
                                 }
-                                className="h-7 px-2 bg-panel border border-rule-strong rounded-[2px] font-mono text-[11px]"
+                                className="h-7 px-2 bg-panel border border-rule-strong rounded-[6px] font-sans text-[11px]"
                                 data-testid={`methodology-edit-field-${key}-${d.key}`}
                               />
                             </label>
@@ -634,7 +643,7 @@ export function MethodologyDrawer({
                       </div>
                     ) : (
                       <>
-                        <div className="font-serif text-[15px] font-medium text-ink-strong">
+                        <div className="font-sans text-[15px] font-medium text-ink-strong">
                           {node.title}
                         </div>
                         {Object.keys(node.fields).length > 0 && (
@@ -644,7 +653,7 @@ export function MethodologyDrawer({
                               .map(([k, v]) => (
                                 <span
                                   key={k}
-                                  className="px-1.5 py-[1px] rounded-[2px] border border-rule bg-sunken font-mono text-[9.5px] text-ink-2"
+                                  className="px-1.5 py-[1px] rounded-[6px] border border-rule bg-sunken font-sans text-[11px] text-ink-2"
                                 >
                                   {humanize(k)}: {Array.isArray(v) ? v.join(', ') : String(v)}
                                 </span>
@@ -655,20 +664,20 @@ export function MethodologyDrawer({
                     )}
 
                     {/* Justification & Ruled-out alternatives (§7b) */}
-                    <div className="p-2 rounded-[2px] bg-sunken/70 border border-rule flex flex-col gap-1">
-                      <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-ink-3">
+                    <div className="p-2 rounded-[6px] bg-sunken/70 border border-rule flex flex-col gap-1">
+                      <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-ink-3">
                         Justification
                       </span>
-                      <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink">
+                      <p className="m-0 font-sans text-[12.5px] leading-[18px] text-ink">
                         {node.rationale.justification}
                       </p>
                       {node.rationale.ruledOut.length > 0 && (
                         <div className="pt-1 mt-0.5 border-t border-rule flex flex-col gap-0.5">
-                          <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-ink-3">
+                          <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-ink-3">
                             Ruled out
                           </span>
                           {node.rationale.ruledOut.map((alt, idx) => (
-                            <span key={`${alt.option}-${idx}`} className="font-serif text-[12px] leading-[17px] text-ink-read">
+                            <span key={`${alt.option}-${idx}`} className="font-sans text-[12px] leading-[17px] text-ink-read">
                               <strong>{alt.option}:</strong> {alt.reason}
                             </span>
                           ))}
@@ -683,7 +692,7 @@ export function MethodologyDrawer({
                           return (
                             <span
                               key={`${e.from}-${e.to}-${idx}`}
-                              className="font-mono text-[9.5px] text-muted"
+                              className="font-sans text-[11px] text-muted"
                             >
                               {e.relationType} → {nodeTitleById(other)}
                             </span>
@@ -731,14 +740,14 @@ export function MethodologyDrawer({
               return (
                 <div
                   key={inst.id}
-                  className="p-2.5 rounded-[2px] border border-rule bg-panel-2 flex flex-col gap-2"
+                  className="p-2.5 rounded-[6px] border border-rule bg-panel-2 flex flex-col gap-2"
                   data-testid={`instrument-export-card-${inst.id}`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-serif text-[14px] font-medium text-ink-strong truncate">
+                    <span className="font-sans text-[14px] font-medium text-ink-strong truncate">
                       {inst.title || 'Untitled instrument'}
                     </span>
-                    <span className="font-mono text-[10px] text-muted shrink-0">
+                    <span className="font-sans text-[11px] text-muted shrink-0">
                       {itemCount} {itemCount === 1 ? 'item' : 'items'}
                     </span>
                   </div>

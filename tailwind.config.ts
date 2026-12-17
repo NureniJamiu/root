@@ -114,18 +114,19 @@ const config: Config = {
     },
     fontFamily: {
       serif: ['EB Garamond', 'Georgia', 'serif'],
-      sans: ['EB Garamond', 'Georgia', 'serif'],
+      sans: ['Plus Jakarta Sans', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
       mono: ['JetBrains Mono', 'monospace'],
     },
-    // Micro-radii (2px - 4px) per DESIGN.md
+    // Softened UI radii (6px–8px on controls and modals)
     borderRadius: {
       none: '0px',
-      xs: '2px',
-      sm: '2px',
-      DEFAULT: '2px',
-      md: '3px',
-      lg: '4px',
-      xl: '6px',
+      xs: '4px',
+      sm: '6px',
+      DEFAULT: '6px',
+      md: '6px',
+      lg: '8px',
+      xl: '10px',
+      '2xl': '12px',
       full: '9999px',
     },
     transitionDuration: {

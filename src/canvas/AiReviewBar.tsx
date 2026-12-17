@@ -1,12 +1,15 @@
 /**
- * The bar above the canvas while AI is working or has suggestions waiting:
- * "Thinking…", then "6 suggested ideas · Add 6 · Discard", or the error.
+ * The bar above the canvas while AI suggestions are waiting:
+ * "6 suggested ideas · Add 6 · Discard". Progress and failures are surfaced
+ * as toasts so they do not occupy the canvas.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+
+import { showError, showInfo, showLoading, showSuccess } from '../app/Toasts';
 
 import { aiProposalActions, useAiProposalStore } from '../data';
-import type { AiProposalKind, UUID } from '../data';
+import type { AiPending, AiProposalKind, UUID } from '../data';
 
 const PENDING_LABELS: Record<AiProposalKind, string> = {
   map: 'Mapping the topic…',
@@ -35,6 +38,42 @@ export function AiReviewBar({ onAccepted, onCancel }: AiReviewBarProps): JSX.Ele
     onAccepted?.(ids);
   };
 
+  const previousPending = useRef<AiPending | null>(null);
+
+  useEffect(() => {
+    const wasPending = previousPending.current;
+    previousPending.current = pending;
+    if (pending) {
+      showLoading(PENDING_LABELS[pending.kind], {
+        key: 'ai-proposal',
+        ...(onCancel
+          ? {
+              action: {
+                label: 'Stop',
+                onClick: onCancel,
+              },
+            }
+          : {}),
+      });
+      return;
+    }
+    if (!wasPending) return;
+    if (proposal) {
+      showSuccess(
+        `${total} suggested ${total === 1 ? 'idea' : 'ideas'} ready.`,
+        { key: 'ai-proposal' },
+      );
+    } else if (!error) {
+      showInfo('Idea generation stopped.', { key: 'ai-proposal' });
+    }
+  }, [pending, proposal, error, total, onCancel]);
+
+  useEffect(() => {
+    if (error) {
+      showError(error, { key: 'ai-proposal' });
+    }
+  }, [error]);
+
   // Enter adds, Escape discards, while suggestions are showing.
   useEffect(() => {
     if (!proposal && !pending) return;
@@ -52,26 +91,17 @@ export function AiReviewBar({ onAccepted, onCancel }: AiReviewBarProps): JSX.Ele
     return () => window.removeEventListener('keydown', onKey, true);
   }, [proposal, pending, onCancel]);
 
-  if (!proposal && !pending && !error) return null;
+  if (!proposal) return null;
 
   return (
     <div
-      className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-panel border border-rule rounded-[3px] pl-3 pr-1 py-1 text-[12px] text-ink-read max-w-[calc(100%-32px)]"
+      className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-panel border border-rule rounded-[6px] pl-3 pr-1 py-1 text-[12px] text-ink-read max-w-[calc(100%-32px)]"
       style={{ boxShadow: '0 6px 18px rgb(var(--shadow) / 0.12)' }}
       role="status"
       aria-live="polite"
       data-testid="ai-review-bar"
     >
-      {pending && (
-        <>
-          <span className="inline-block w-2 h-2 rounded-full bg-topic animate-pulse" aria-hidden="true" />
-          <span>{PENDING_LABELS[pending.kind]}</span>
-          <BarButton onClick={() => onCancel?.()} testId="ai-cancel">
-            Stop
-          </BarButton>
-        </>
-      )}
-      {!pending && proposal && (
+      {proposal && (
         <>
           <span className="truncate">
             <span className="text-ink-strong font-medium">
@@ -88,14 +118,6 @@ export function AiReviewBar({ onAccepted, onCancel }: AiReviewBarProps): JSX.Ele
           </BarButton>
           <BarButton onClick={() => aiProposalActions.clear()} testId="ai-discard">
             Discard
-          </BarButton>
-        </>
-      )}
-      {!pending && !proposal && error && (
-        <>
-          <span className="text-question">{error}</span>
-          <BarButton onClick={() => aiProposalActions.dismissError()} testId="ai-dismiss-error">
-            OK
           </BarButton>
         </>
       )}
@@ -121,7 +143,7 @@ function BarButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`h-7 px-3 rounded-[2px] border text-[11.5px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default ${
+      className={`h-7 px-3 rounded-[6px] border text-[11.5px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default ${
         primary
           ? 'bg-accent text-on-accent border-accent hover:bg-accent-strong'
           : 'bg-panel text-ink-read border-rule hover:text-ink-strong hover:border-ink-strong'

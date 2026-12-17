@@ -59,13 +59,13 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
         role="dialog"
         aria-modal="true"
         aria-labelledby="ai-settings-title"
-        className="root-modal-panel w-[560px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[4px]"
+        className="root-modal-panel w-[560px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[8px]"
         data-testid="ai-settings"
       >
         <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4">
           <div>
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">Settings</span>
-            <h2 id="ai-settings-title" className="m-0 font-serif text-[22px] font-normal text-ink-strong">
+            <span className="font-sans text-[12px] font-medium text-muted">Settings</span>
+            <h2 id="ai-settings-title" className="m-0 font-sans text-[22px] font-normal text-ink-strong">
               AI
             </h2>
           </div>
@@ -75,11 +75,11 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
         </div>
 
         {!config ? (
-          <p className="px-6 pb-6 m-0 font-serif text-[14px] text-ink-read">Loading…</p>
+          <p className="px-6 pb-6 m-0 font-sans text-[14px] text-ink-read">Loading…</p>
         ) : (
           <div className="px-6 pb-6 flex flex-col gap-6">
             {error && (
-              <p className="m-0 font-serif text-[13px] text-question" role="alert">
+              <p className="m-0 font-sans text-[13px] text-question" role="alert">
                 {error}
               </p>
             )}
@@ -91,9 +91,9 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
                 {FEATURES.map((f) => {
                   const on = config.features.includes(f);
                   return (
-                    <li key={f} className={`font-serif text-[13px] ${on ? 'text-ink' : 'text-faint'}`}>
+                    <li key={f} className={`font-sans text-[13px] ${on ? 'text-ink' : 'text-faint'}`}>
                       {on ? '✓' : '—'} {FEATURE_LABELS[f]}
-                      {!on && <span className="font-mono text-[9px] text-muted"> · Pro</span>}
+                      {!on && <span className="font-sans text-[11px] text-muted"> · Pro</span>}
                     </li>
                   );
                 })}
@@ -106,9 +106,9 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
                   {(config.acceptRates ?? [])
                     .filter((r) => r.offered > 0)
                     .map((r) => (
-                      <li key={r.feature} className="font-serif text-[13px] text-ink">
+                      <li key={r.feature} className="font-sans text-[13px] text-ink">
                         {FEATURE_LABELS[r.feature]}{' '}
-                        <span className="font-mono text-[10px] text-muted">
+                        <span className="font-sans text-[11.5px] text-muted">
                           {r.accepted} of {r.offered} · {Math.round((r.accepted / r.offered) * 100)}%
                         </span>
                       </li>
@@ -147,7 +147,7 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
             </Section>
 
             <Section title="Your API keys">
-              <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+              <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
                 Calls on your own key go straight to that provider and don&apos;t count against your monthly actions.
                 Keys are encrypted on the server and never shown again.
               </p>
@@ -164,14 +164,14 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
                   />
                 ))}
               </div>
-              <p className="m-0 font-serif text-[12px] leading-[18px] text-ink-3">
+              <p className="m-0 font-sans text-[12px] leading-[18px] text-ink-3">
                 Free tiers may use what you send to improve the provider&apos;s models. Keep sensitive research on a
                 paid key.
               </p>
             </Section>
 
             <Section title="What the AI sees">
-              <ul className="m-0 pl-4 flex flex-col gap-1.5 font-serif text-[13px] leading-[19px] text-ink-2">
+              <ul className="m-0 pl-4 flex flex-col gap-1.5 font-sans text-[13px] leading-[19px] text-ink-2">
                 <li>
                   <span className="text-ink">Sent:</span> the topic, card, selection or question a feature needs, plus
                   the nearby context or matching passages. Nothing is sent until you ask.
@@ -191,7 +191,7 @@ export function AiSettingsDialog({ onClose }: AiSettingsDialogProps): JSX.Elemen
                   onClose();
                   navigate('/privacy');
                 }}
-                className="mt-2 self-start font-serif text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
+                className="mt-2 self-start font-sans text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
                 data-testid="ai-privacy-link"
               >
                 Read the privacy page
@@ -233,20 +233,20 @@ function ConnectionTest(): JSX.Element {
         <Button size="sm" variant="secondary" disabled={testing} onClick={() => void test()} data-testid="ai-test-connection">
           {testing ? 'Testing…' : 'Test connection'}
         </Button>
-        <span className="font-serif text-[12px] text-ink-3">Sends a one-word prompt to each model. Not counted.</span>
+        <span className="font-sans text-[12px] text-ink-3">Sends a one-word prompt to each model. Not counted.</span>
       </div>
       {error && (
-        <p className="m-0 font-serif text-[13px] text-question" role="alert">
+        <p className="m-0 font-sans text-[13px] text-question" role="alert">
           {error}
         </p>
       )}
       {results && (
         <ul className="m-0 p-0 list-none flex flex-col gap-1" data-testid="ai-test-results">
           {results.map((r) => (
-            <li key={r.role} className="font-serif text-[13px] leading-[19px]">
+            <li key={r.role} className="font-sans text-[13px] leading-[19px]">
               <span className={r.ok ? 'text-ink' : 'text-question'}>{r.ok ? '✓' : '✕'}</span>{' '}
               <span className="text-ink-strong">{r.label ?? 'No model'}</span>
-              <span className="font-mono text-[10px] text-muted">
+              <span className="font-sans text-[11.5px] text-muted">
                 {' '}
                 · {r.role === 'smart' ? 'drafts' : 'suggestions'}
                 {r.ok ? ` · ${(r.ms / 1000).toFixed(1)}s` : ''}
@@ -263,7 +263,7 @@ function ConnectionTest(): JSX.Element {
 function Section({ title, children }: { readonly title: string; readonly children: React.ReactNode }): JSX.Element {
   return (
     <section className="flex flex-col gap-2.5">
-      <h3 className="m-0 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-ink-3">{title}</h3>
+      <h3 className="m-0 font-sans text-[12px] font-medium text-ink-3">{title}</h3>
       {children}
     </section>
   );
@@ -293,7 +293,7 @@ function ModelRow({
       aria-checked={checked}
       disabled={disabled && !checked}
       onClick={() => !checked && onSelect()}
-      className={`flex items-start gap-2.5 text-left px-3 py-2 rounded-[2px] border transition-colors ${
+      className={`flex items-start gap-2.5 text-left px-3 py-2.5 rounded-[6px] border transition-colors ${
         checked ? 'border-accent bg-sunken' : 'border-rule hover:border-ink'
       } disabled:opacity-50 disabled:hover:border-rule disabled:cursor-default cursor-pointer`}
       data-testid={testId}
@@ -304,10 +304,10 @@ function ModelRow({
       />
       <span className="flex-1 min-w-0">
         <span className="flex items-center gap-2">
-          <span className="font-serif text-[14px] text-ink-strong">{label}</span>
-          {badge && <span className="font-mono text-[9px] uppercase tracking-wider text-muted">{badge}</span>}
+          <span className="font-sans text-[14px] text-ink-strong">{label}</span>
+          {badge && <span className="font-sans text-[11px] font-medium text-muted">{badge}</span>}
         </span>
-        <span className="block font-serif text-[12.5px] text-ink-3">{description}</span>
+        <span className="block font-sans text-[12.5px] text-ink-3">{description}</span>
       </span>
     </button>
   );
@@ -332,16 +332,16 @@ function KeyRow({
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const link = KEY_LINKS[provider];
   return (
-    <div className="flex flex-col gap-1 px-3 py-2 rounded-[2px] border border-rule" data-testid={`ai-key-${provider}`}>
+    <div className="flex flex-col gap-1.5 px-3 py-2.5 rounded-[6px] border border-rule" data-testid={`ai-key-${provider}`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="font-serif text-[14px] text-ink-strong">{PROVIDER_LABELS[provider]}</span>
-        <a href={link.url} target="_blank" rel="noreferrer" className="font-mono text-[10px] text-accent hover:underline">
+        <span className="font-sans text-[14px] text-ink-strong">{PROVIDER_LABELS[provider]}</span>
+        <a href={link.url} target="_blank" rel="noreferrer" className="font-sans text-[11.5px] font-medium text-accent hover:underline">
           Get a key
         </a>
       </div>
       {last4 ? (
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[12px] text-ink-read">Your key ····{last4}</span>
+          <span className="font-sans text-[12px] text-ink-read">Your key ····{last4}</span>
           <Button
             size="sm"
             variant="ghost"
@@ -368,7 +368,7 @@ function KeyRow({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={appHasKey ? 'Optional: use your own key' : 'Paste an API key'}
-            className="flex-1 min-w-0 h-8 px-2 rounded-[2px] border border-rule bg-paper text-[12px] font-mono text-ink-strong focus:outline-none focus:border-accent"
+            className="flex-1 min-w-0 h-8 px-2.5 rounded-[6px] border border-rule bg-paper text-[12.5px] font-sans text-ink-strong placeholder:font-sans focus:outline-none focus:border-accent"
             aria-label={`${PROVIDER_LABELS[provider]} API key`}
           />
           <Button type="submit" size="sm" variant="secondary" disabled={busy || value.trim().length < 8}>
@@ -376,7 +376,7 @@ function KeyRow({
           </Button>
         </form>
       )}
-      <span className="font-serif text-[12px] text-ink-3">
+      <span className="font-sans text-[12px] text-ink-3">
         {appHasKey && !last4 ? 'Root already has a key for this provider. ' : ''}
         {link.hint}
       </span>

@@ -85,13 +85,13 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
         role="dialog"
         aria-modal="true"
         aria-labelledby="history-title"
-        className="root-modal-panel w-[640px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[4px]"
+        className="root-modal-panel w-[640px] max-w-full max-h-[calc(100vh-32px)] overflow-y-auto bg-panel text-ink border border-rule-2 rounded-[6px]"
         data-testid="history-drawer"
       >
         <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4">
           <div>
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">Project</span>
-            <h2 id="history-title" className="m-0 font-serif text-[22px] font-normal text-ink-strong">
+            <span className="font-sans text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Project</span>
+            <h2 id="history-title" className="m-0 font-sans text-[22px] font-normal text-ink-strong">
               History
             </h2>
           </div>
@@ -103,11 +103,11 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
         <div className="px-6 pb-6 flex flex-col gap-5">
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1">
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-muted">Who</span>
+              <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-muted">Who</span>
               <select
                 value={actorKind}
                 onChange={(event) => setActorKind(event.target.value as HistoryActor | '')}
-                className="h-8 rounded-sm border border-rule-2 bg-panel px-2 font-mono text-[11px] text-ink"
+                className="h-8 rounded-sm border border-rule-2 bg-panel px-2 font-sans text-[11px] text-ink"
                 data-testid="history-actor"
               >
                 <option value="">Anyone</option>
@@ -118,11 +118,11 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
               </select>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-muted">What</span>
+              <span className="font-sans text-[11px] uppercase tracking-[0.06em] text-muted">What</span>
               <select
                 value={action}
                 onChange={(event) => setAction(event.target.value)}
-                className="h-8 rounded-sm border border-rule-2 bg-panel px-2 font-mono text-[11px] text-ink"
+                className="h-8 rounded-sm border border-rule-2 bg-panel px-2 font-sans text-[11px] text-ink"
                 data-testid="history-action"
               >
                 <option value="">Everything</option>
@@ -136,17 +136,17 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
           </div>
 
           {error && (
-            <p className="m-0 font-serif text-[13px] text-question" role="alert">
+            <p className="m-0 font-sans text-[13px] text-question" role="alert">
               {error}
             </p>
           )}
 
           <section className="flex flex-col gap-2" aria-label="Events">
-            <h3 className="m-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">What changed</h3>
+            <h3 className="m-0 font-sans text-[11px] uppercase tracking-[0.08em] text-muted">What changed</h3>
             {!feed ? (
-              <p className="m-0 font-serif text-[13px] text-muted">Loading…</p>
+              <p className="m-0 font-sans text-[13px] text-muted">Loading…</p>
             ) : feed.events.length === 0 ? (
-              <p className="m-0 font-serif text-[13px] text-muted">Nothing recorded yet.</p>
+              <p className="m-0 font-sans text-[13px] text-muted">Nothing recorded yet.</p>
             ) : (
               <ol className="m-0 p-0 list-none flex flex-col gap-px">
                 {feed.events.map((event) => (
@@ -155,8 +155,8 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
                     className="flex items-baseline justify-between gap-3 py-1.5 border-b border-sunken"
                     data-testid={`history-event-${event.id}`}
                   >
-                    <span className="min-w-0 font-serif text-[13px] leading-[19px] text-ink-read">{event.summary}</span>
-                    <span className="shrink-0 font-mono text-[9px] text-muted text-right">
+                    <span className="min-w-0 font-sans text-[13px] leading-[19px] text-ink-read">{event.summary}</span>
+                    <span className="shrink-0 font-sans text-[11px] text-muted text-right">
                       {event.actorName ?? ACTOR_LABEL[event.actorKind]} · {formatWhen(event.at)}
                     </span>
                   </li>
@@ -166,9 +166,9 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
           </section>
 
           <section className="flex flex-col gap-2" aria-label="Saved versions">
-            <h3 className="m-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">Saved versions</h3>
+            <h3 className="m-0 font-sans text-[11px] uppercase tracking-[0.08em] text-muted">Saved versions</h3>
             {!feed || feed.snapshots.length === 0 ? (
-              <p className="m-0 font-serif text-[13px] text-muted">A version is saved with the next change.</p>
+              <p className="m-0 font-sans text-[13px] text-muted">A version is saved with the next change.</p>
             ) : (
               <ul className="m-0 p-0 list-none flex flex-col gap-1">
                 {feed.snapshots.map((snapshot) => (
@@ -178,10 +178,10 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
                     data-testid={`history-snapshot-${snapshot.version}`}
                   >
                     <span className="min-w-0">
-                      <span className="block font-serif text-[13px] text-ink-strong">
+                      <span className="block font-sans text-[13px] text-ink-strong">
                         Version {snapshot.version} · {snapshot.summary}
                       </span>
-                      <span className="block font-mono text-[9.5px] text-muted">
+                      <span className="block font-sans text-[11px] text-muted">
                         {snapshot.actorName ?? 'Owner'} · {formatWhen(snapshot.createdAt)}
                       </span>
                     </span>
@@ -190,7 +190,7 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
                         <button
                           type="button"
                           onClick={() => void restore(snapshot.version)}
-                          className="font-mono text-[9.5px] text-danger hover:underline cursor-pointer"
+                          className="font-sans text-[11px] text-danger hover:underline cursor-pointer"
                           data-testid={`history-confirm-restore-${snapshot.version}`}
                         >
                           Restore?
@@ -198,7 +198,7 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
                         <button
                           type="button"
                           onClick={() => setPendingRestore(null)}
-                          className="font-mono text-[9.5px] text-muted hover:underline cursor-pointer"
+                          className="font-sans text-[11px] text-muted hover:underline cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -207,7 +207,7 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
                       <button
                         type="button"
                         onClick={() => setPendingRestore(snapshot.version)}
-                        className="font-mono text-[9.5px] text-topic hover:underline shrink-0 cursor-pointer"
+                        className="font-sans text-[11px] text-topic hover:underline shrink-0 cursor-pointer"
                         data-testid={`history-restore-${snapshot.version}`}
                       >
                         Restore

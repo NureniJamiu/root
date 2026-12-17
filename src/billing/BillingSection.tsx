@@ -32,9 +32,9 @@ export function BillingSection(): JSX.Element | null {
   else line = 'Pro adds drafting, the gap check, research and premium models, with 1,000 AI actions a month.';
 
   return (
-    <div className="flex flex-col gap-2 px-3 py-2.5 rounded-[2px] border border-rule" data-testid="billing-section">
+    <div className="flex flex-col gap-2 px-3 py-2.5 rounded-[6px] border border-rule" data-testid="billing-section">
       <div className="flex items-center justify-between gap-3">
-        <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">{line}</p>
+        <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">{line}</p>
         <Button
           size="sm"
           variant={pro ? 'secondary' : 'primary'}
@@ -48,7 +48,7 @@ export function BillingSection(): JSX.Element | null {
       {!pro && status.hasBillingAccount && (
         <button
           type="button"
-          className="self-start font-mono text-[10px] text-accent hover:underline"
+          className="self-start font-sans text-[11px] text-accent hover:underline"
           onClick={() => void billingActions.manage()}
           disabled={busy}
         >
@@ -56,12 +56,12 @@ export function BillingSection(): JSX.Element | null {
         </button>
       )}
       {status.testMode && (
-        <span className="font-mono text-[9px] uppercase tracking-wider text-muted" data-testid="billing-test-mode">
+        <span className="font-sans text-[11px] uppercase tracking-wider text-muted" data-testid="billing-test-mode">
           Test mode · use card 4242 4242 4242 4242
         </span>
       )}
       {error && (
-        <p className="m-0 font-serif text-[13px] text-question" role="alert">
+        <p className="m-0 font-sans text-[13px] text-question" role="alert">
           {error}
         </p>
       )}

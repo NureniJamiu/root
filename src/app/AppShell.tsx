@@ -67,7 +67,11 @@ import { draftFromSelection } from '../editor/draftFromSelection';
 import { uploadAsset } from '../lib/documents-api';
 import {
   AppHeader,
+  MethodologyIcon,
   NodeInspectorRail,
+  ReaderIcon,
+  ReadinessIcon,
+  ShareIcon,
   StructuralIndexRail,
 } from '../layout';
 import type { ViewMode } from '../layout';
@@ -78,7 +82,6 @@ import {
 } from '../nodes';
 import type { DeleteMode, ToolbarCallbacks } from '../nodes';
 import {
-  emitSaveError,
   UI_PROJECTS_OPEN_KEY,
   UI_INSPECTOR_OPEN_KEY,
 } from '../persistence';
@@ -104,7 +107,7 @@ import { ShareDialog } from './ShareDialog';
 import { HistoryDrawer } from '../history';
 import { IntegrityDrawer } from '../integrity';
 import { ExportDialog } from './ExportDialog';
-import { ToastSurface, showNotice } from './Toasts';
+import { ToastSurface, showError, showInfo, showLoading, showSuccess, showWarning } from './Toasts';
 import { useDocuments } from './useDocuments';
 import { useProjects } from './useProjects';
 
@@ -428,7 +431,7 @@ export function AppShell(): JSX.Element {
         inclusionStatus: inclusion?.status ?? null,
       });
       if (!result.ok) {
-        showNotice(result.message);
+        showWarning(result.message);
         return;
       }
       setTimeout(() => canvasControlsRef.current?.focusNode(result.nodeId), 60);
@@ -456,7 +459,7 @@ export function AppShell(): JSX.Element {
         },
       );
       if (!result.ok) {
-        showNotice(result.message);
+        showWarning(result.message);
         return;
       }
       setTimeout(() => canvasControlsRef.current?.focusNode(result.nodeId), 60);
@@ -661,7 +664,7 @@ export function AppShell(): JSX.Element {
         if (!activeProjectId) return null;
         const result = await uploadAsset(activeProjectId, file);
         if (result.ok) return result.url;
-        emitSaveError({ message: `Image not added: ${result.message}` });
+        showError(`Image not added: ${result.message}`);
         return null;
       },
       rewrite: aiEnabled
@@ -714,7 +717,7 @@ export function AppShell(): JSX.Element {
     const back = takeBillingReturn();
     if (!back) return;
     if (back.kind === 'cancelled') {
-      showNotice('Checkout cancelled. You have not been charged.');
+      showInfo('Checkout cancelled. You have not been charged.');
       return;
     }
     void (async () => {
@@ -722,7 +725,7 @@ export function AppShell(): JSX.Element {
       if (!status) await billingActions.load(true);
       await aiConfigActions.load(true);
       if (back.kind === 'success') {
-        showNotice(status?.plan === 'pro' ? 'Welcome to Pro.' : 'Payment received. Pro turns on in a moment.');
+        showSuccess(status?.plan === 'pro' ? 'Welcome to Pro.' : 'Payment received. Pro turns on in a moment.');
         setAiSettingsOpen(true);
       }
     })();
@@ -754,11 +757,17 @@ export function AppShell(): JSX.Element {
     async (nodeId: UUID, all: boolean) => {
       if (describingImages) return;
       setDescribingImages(true);
+      showLoading('Describing images…', { key: 'describe-images' });
       try {
         const count = await aiActions.describeImages(nodeId, all);
-        showNotice(`Described ${count} ${count === 1 ? 'image' : 'images'}. Search and Ask can now find them.`);
+        showSuccess(
+          `Described ${count} ${count === 1 ? 'image' : 'images'}. Search and Ask can now find them.`,
+          { key: 'describe-images' },
+        );
       } catch (error) {
-        showNotice(error instanceof AiRequestError ? error.message : 'Describing the images failed.');
+        showError(error instanceof AiRequestError ? error.message : 'Describing the images failed.', {
+          key: 'describe-images',
+        });
       } finally {
         setDescribingImages(false);
       }
@@ -799,14 +808,20 @@ export function AppShell(): JSX.Element {
     async (nodeId: UUID) => {
       if (draftingWithAi) return;
       setDraftingWithAi(true);
+      showLoading('Drafting with AI…', { key: 'ai-draft' });
       try {
         const res = await aiActions.draft(nodeId);
         const doc = aiDraftToDocument(useCanvasStore.getState().canvas, nodeId, res.draft);
-        if (!doc) return;
+        if (!doc) {
+          showError('The AI draft could not be created.', { key: 'ai-draft' });
+          return;
+        }
         showDocuments();
-        await createDocument({ title: doc.title, content: doc.content, structure: doc.structure });
+        const id = await createDocument({ title: doc.title, content: doc.content, structure: doc.structure });
+        if (id) showSuccess('AI draft added to Documents.', { key: 'ai-draft' });
+        else showError('The AI draft could not be saved.', { key: 'ai-draft' });
       } catch (error) {
-        showNotice(error instanceof AiRequestError ? error.message : 'The AI draft failed.');
+        showError(error instanceof AiRequestError ? error.message : 'The AI draft failed.', { key: 'ai-draft' });
       } finally {
         setDraftingWithAi(false);
       }
@@ -819,14 +834,20 @@ export function AppShell(): JSX.Element {
     const ids = useCanvasStore.getState().multiSelectedIds;
     if (ids.length === 0) return;
     setDraftingWithAi(true);
+    showLoading('Drafting with AI…', { key: 'ai-draft' });
     try {
       const res = await aiActions.draftSelection(ids);
       const doc = aiSelectionDraftToDocument(useCanvasStore.getState().canvas, ids, res.draft);
-      if (!doc) return;
+      if (!doc) {
+        showError('The AI draft could not be created.', { key: 'ai-draft' });
+        return;
+      }
       showDocuments();
-      await createDocument({ title: doc.title, content: doc.content, structure: doc.structure });
+      const id = await createDocument({ title: doc.title, content: doc.content, structure: doc.structure });
+      if (id) showSuccess('AI draft added to Documents.', { key: 'ai-draft' });
+      else showError('The AI draft could not be saved.', { key: 'ai-draft' });
     } catch (error) {
-      showNotice(error instanceof AiRequestError ? error.message : 'The AI draft failed.');
+      showError(error instanceof AiRequestError ? error.message : 'The AI draft failed.', { key: 'ai-draft' });
     } finally {
       setDraftingWithAi(false);
     }
@@ -1091,7 +1112,7 @@ export function AppShell(): JSX.Element {
                   size="sm"
                   variant="ghost"
                   onClick={() => setIsIntegrityOpen(true)}
-                  className="text-[11px] px-2"
+                  className="text-[12px] px-2"
                   title="See where the work came from and what checks found"
                   data-testid="btn-integrity"
                 >
@@ -1125,14 +1146,7 @@ export function AppShell(): JSX.Element {
                     onClick={() => setIsShareOpen(true)}
                     className="text-[11px] px-2"
                     title="Invite a supervisor or viewer"
-                    icon={
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                        <circle cx="9" cy="7" r="4" />
-                        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                      </svg>
-                    }
+                    icon={<ShareIcon className="w-3.5 h-3.5" />}
                     data-testid="btn-share"
                   >
                     Share
@@ -1149,14 +1163,9 @@ export function AppShell(): JSX.Element {
                 onClick={() => (reader.open ? setReader((r) => ({ ...r, open: false })) : openReader())}
                 aria-pressed={reader.open}
                 disabled={!isReady}
-                className={`text-[11px] px-2 ${reader.open ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                className={`text-[12px] px-2 ${reader.open ? 'bg-sunken-2 text-ink-strong' : ''}`}
                 title="Read a web page and turn passages into cited cards"
-                icon={
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z" />
-                    <path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z" />
-                  </svg>
-                }
+                icon={<ReaderIcon className="w-3.5 h-3.5" />}
                 data-testid="btn-reader"
               >
                 Read
@@ -1179,14 +1188,15 @@ export function AppShell(): JSX.Element {
                 aria-expanded={isReadinessOpen}
                 aria-pressed={isReadinessOpen}
                 disabled={!isReady}
-                className={`text-[11px] px-2 ${isReadinessOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                className={`text-[12px] px-2 ${isReadinessOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
                 title="Open Research Readiness Assessment"
+                icon={<ReadinessIcon className="w-3.5 h-3.5" />}
                 data-testid="readiness-toggle"
               >
                 <span>Readiness</span>
                 {!isReadinessOpen && readinessErrorCount > 0 && (
                   <span
-                    className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger-fill text-white font-mono text-[10px] leading-none"
+                    className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger-fill text-white font-sans text-[11px] font-medium leading-none"
                     data-testid="readiness-error-count"
                     aria-label={`${readinessErrorCount} active ${readinessErrorCount === 1 ? 'error' : 'errors'}`}
                   >
@@ -1214,8 +1224,9 @@ export function AppShell(): JSX.Element {
                 }
                 aria-pressed={isMethodologyOpen}
                 disabled={!isReady}
-                className={`text-[11px] px-2 ${isMethodologyOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
+                className={`text-[12px] px-2 ${isMethodologyOpen ? 'bg-sunken-2 text-ink-strong' : ''}`}
                 title="Methodology diagnostic, consistency checks and instruments"
+                icon={<MethodologyIcon className="w-3.5 h-3.5" />}
                 data-testid="btn-methodology"
               >
                 Methodology
@@ -1249,8 +1260,8 @@ export function AppShell(): JSX.Element {
               role="status"
               data-testid="shared-role-banner"
             >
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted">Shared</span>
-              <span className="font-serif text-[13px]">
+              <span className="font-sans text-[11.5px] font-medium text-muted">Shared</span>
+              <span className="font-sans text-[13px]">
                 Reviewing as {activeRole} — this project is read-only.
               </span>
             </div>
@@ -1312,17 +1323,17 @@ export function AppShell(): JSX.Element {
                   className="absolute inset-0 flex items-center justify-center z-20 p-4"
                   data-testid="projects-load-failed"
                 >
-                  <div className="max-w-[420px] bg-panel border border-rule-strong rounded-[2px] p-6 text-center">
-                    <h2 className="font-serif text-[20px] font-normal text-ink-strong m-0 mb-2">
+                  <div className="max-w-[420px] bg-panel border border-rule-strong rounded-[6px] p-6 text-center">
+                    <h2 className="font-sans text-[20px] font-normal text-ink-strong m-0 mb-2">
                       Your projects couldn&apos;t be loaded
                     </h2>
-                    <p className="font-serif text-[13px] leading-[20px] text-ink-read m-0 mb-4">
+                    <p className="font-sans text-[13px] leading-[20px] text-ink-read m-0 mb-4">
                       Check your connection, then reload. Nothing you add here would be saved.
                     </p>
                     <button
                       type="button"
                       onClick={() => window.location.reload()}
-                      className="h-8 px-4 bg-accent hover:bg-accent-strong text-white font-mono text-[11px] rounded-[2px] cursor-pointer"
+                      className="h-8 px-4 bg-accent hover:bg-accent-strong text-white font-sans text-[11px] rounded-[6px] cursor-pointer"
                     >
                       Reload
                     </button>

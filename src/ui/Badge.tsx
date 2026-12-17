@@ -59,7 +59,7 @@ export function Badge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1 font-mono text-[9px] font-medium leading-[12px] tracking-[0.06em] uppercase rounded-[2px] select-none ${className}`}
+      className={`inline-flex items-center gap-1 font-sans text-[11px] font-medium leading-[14px] tracking-[0.01em] rounded-[6px] select-none ${className}`}
       style={{
         border: `1px solid ${conf.border}`,
         backgroundColor: conf.bg,

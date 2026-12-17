@@ -576,35 +576,35 @@ function Outline({
                     <button
                       type="button"
                       onClick={() => jumpToPos(match.pos)}
-                      className="text-left flex items-baseline justify-between gap-1.5 py-1 px-1.5 rounded-[2px] hover:bg-sunken transition-colors"
+                      className="text-left flex items-baseline justify-between gap-1.5 py-1 px-1.5 rounded-[6px] hover:bg-sunken transition-colors"
                       data-testid={`doc-section-jump-${sec.id}`}
                     >
-                      <span className="truncate font-serif text-[13px] text-ink-strong">{label}</span>
+                      <span className="truncate font-sans text-[13px] text-ink-strong">{label}</span>
                       <span className="flex items-center gap-1 shrink-0">
                         {sec.headingBlockId &&
                           (syncReport.issuesByHeading[sec.headingBlockId] ?? []).some(
                             (i) => i.kind === 'stale-upstream',
                           ) && (
                             <span
-                              className="font-mono text-[8.5px] uppercase px-1 rounded-[2px] bg-warning-soft text-warning"
+                              className="font-sans text-[11.5px] uppercase px-1 rounded-[6px] bg-warning-soft text-warning"
                               data-testid={`doc-section-stale-${sec.id}`}
                             >
                               Stale
                             </span>
                           )}
-                        <span className="font-mono text-[9.5px] text-muted">{words}w</span>
+                        <span className="font-sans text-[11px] text-muted">{words}w</span>
                       </span>
                     </button>
                   ) : (
-                    <div className="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded-[2px] bg-sunken">
-                      <span className="truncate font-serif text-[12.5px] text-muted line-through" title={label}>
+                    <div className="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded-[6px] bg-sunken">
+                      <span className="truncate font-sans text-[12.5px] text-muted line-through" title={label}>
                         {label}
                       </span>
                       {onInsertMissingSection && (
                         <button
                           type="button"
                           onClick={() => onInsertMissingSection(sec)}
-                          className="font-mono text-[9px] uppercase tracking-[0.05em] text-accent hover:underline shrink-0 cursor-pointer"
+                          className="font-sans text-[11px] uppercase tracking-[0.05em] text-accent hover:underline shrink-0 cursor-pointer"
                           data-testid={`btn-restore-section-${sec.id}`}
                         >
                           + Insert

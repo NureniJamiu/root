@@ -11,6 +11,7 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { useEffect, useRef, useState } from 'react';
 
+import { showError, showInfo, showLoading, showSuccess } from '../app/Toasts';
 import { useCanvasStore } from '../data';
 import type { RewriteAction } from '../lib/ai/contracts';
 import type { PublicationMetadataInput } from '../lib/citation';
@@ -99,9 +100,9 @@ export function AiRewritePanel({ editor, job, before, after, onClose }: AiRewrit
   const services = useDocumentEditorServices();
   const [text, setText] = useState('');
   const [status, setStatus] = useState<'writing' | 'done' | 'error'>('writing');
-  const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const decidedRef = useRef(false);
+  const settledRef = useRef(false);
 
   /** Tell the app once whether the suggestion was kept. */
   const decide = (kept: boolean): void => {
@@ -117,23 +118,36 @@ export function AiRewritePanel({ editor, job, before, after, onClose }: AiRewrit
   useEffect(() => {
     const controller = new AbortController();
     controllerRef.current = controller;
+    settledRef.current = false;
+    const key = `ai-rewrite-${job.action}`;
     if (!services.rewrite) {
+      settledRef.current = true;
       setStatus('error');
-      setError('AI is not set up.');
+      showError('AI is not set up.', { key });
       return undefined;
     }
+    showLoading('Rewriting the selection…', { key });
     services
       .rewrite({ action: job.action, text: job.original, before, after }, setText, controller.signal)
       .then((full) => {
+        if (controller.signal.aborted) return;
+        settledRef.current = true;
         setText(full);
         setStatus('done');
+        showSuccess('Rewrite ready.', { key });
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
+        settledRef.current = true;
         setStatus('error');
-        setError(err instanceof Error ? err.message : 'The AI request failed.');
+        showError(err instanceof Error ? err.message : 'The AI request failed.', { key });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (!settledRef.current) {
+        showInfo('Rewrite stopped.', { key });
+      }
+    };
     // One request per job: the context and services of the moment it started.
   }, [job]);
 
@@ -178,19 +192,15 @@ export function AiRewritePanel({ editor, job, before, after, onClose }: AiRewrit
           ✕
         </button>
       </div>
-      {status === 'error' ? (
-        <p className="doc-ai-panel-error" role="alert">
-          {error}
-        </p>
-      ) : (
-        <div className="doc-ai-panel-text" data-testid="doc-ai-text">
-          {text || '…'}
-        </div>
-      )}
+      <div className="doc-ai-panel-text" data-testid="doc-ai-text">
+        {status === 'error' ? 'No suggestion.' : text || '…'}
+      </div>
       <div className="doc-ai-panel-actions">
         {status === 'writing' ? (
           <button type="button" onClick={() => {
               controllerRef.current?.abort();
+              settledRef.current = true;
+              showInfo('Rewrite stopped.', { key: `ai-rewrite-${job.action}` });
               setStatus('done');
             }} data-testid="doc-ai-stop">
             Stop

@@ -62,7 +62,7 @@ export function AiMenu({ onMapTopic, onOpenSettings, onOpenPanel, disabled = fal
         variant="ghost"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`text-[11px] px-2 ${open ? 'bg-sunken-2 text-ink-strong' : ''}`}
+        className={`text-[12px] px-2 ${open ? 'bg-sunken-2 text-ink-strong' : ''}`}
         icon={<SparkleIcon className="w-3.5 h-3.5" />}
         data-testid="btn-ai-menu"
       >
@@ -70,18 +70,18 @@ export function AiMenu({ onMapTopic, onOpenSettings, onOpenPanel, disabled = fal
       </Button>
       {open && (
         <div
-          className="absolute right-0 top-[calc(100%+6px)] w-[320px] bg-panel border border-rule-strong rounded-[2px] p-3 z-50 flex flex-col gap-3"
+          className="absolute right-0 top-[calc(100%+6px)] w-[320px] bg-panel border border-rule-strong rounded-[8px] p-3.5 z-50 flex flex-col gap-3"
           role="dialog"
           aria-label="AI"
           data-testid="ai-menu"
         >
           {status !== 'ready' || !config ? (
-            <p className="m-0 font-serif text-[13px] text-ink-read">
+            <p className="m-0 font-sans text-[13px] text-ink-read">
               {status === 'error' ? 'AI settings could not be loaded. Try again shortly.' : 'Loading…'}
             </p>
           ) : !config.enabled ? (
             <>
-              <p className="m-0 font-serif text-[13px] leading-[19px] text-ink-read">
+              <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
                 AI isn&apos;t set up yet. Add a free Google Gemini key in AI settings to map topics, expand ideas and
                 draft documents.
               </p>
@@ -92,7 +92,7 @@ export function AiMenu({ onMapTopic, onOpenSettings, onOpenPanel, disabled = fal
           ) : (
             <>
               <form onSubmit={submit} className="flex flex-col gap-1.5">
-                <label htmlFor="ai-map-topic" className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
+                <label htmlFor="ai-map-topic" className="font-sans text-[12px] font-medium text-muted">
                   Map a topic
                 </label>
                 <div className="flex gap-1.5">
@@ -102,7 +102,7 @@ export function AiMenu({ onMapTopic, onOpenSettings, onOpenPanel, disabled = fal
                     onChange={(e) => setTopic(e.target.value)}
                     maxLength={500}
                     placeholder="e.g. How sleep affects memory"
-                    className="flex-1 min-w-0 h-8 px-2 rounded-[2px] border border-rule bg-paper text-[13px] text-ink-strong focus:outline-none focus:border-accent"
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-[6px] border border-rule bg-paper font-sans text-[13px] text-ink-strong focus:outline-none focus:border-accent"
                     autoFocus
                     data-testid="ai-map-input"
                   />
@@ -116,7 +116,7 @@ export function AiMenu({ onMapTopic, onOpenSettings, onOpenPanel, disabled = fal
                     Map it
                   </Button>
                 </div>
-                <span className="font-serif text-[12px] text-ink-3">
+                <span className="font-sans text-[12px] text-ink-3">
                   Suggests a starting tree of ideas. You choose which to keep.
                 </span>
               </form>
@@ -137,21 +137,21 @@ export function AiMenu({ onMapTopic, onOpenSettings, onOpenPanel, disabled = fal
                         setOpen(false);
                         onOpenPanel(tab);
                       }}
-                      className="flex flex-col items-start text-left px-2 py-1.5 rounded-[2px] border border-rule hover:border-ink cursor-pointer disabled:opacity-50 disabled:cursor-default"
+                      className="flex flex-col items-start text-left px-2.5 py-2 rounded-[6px] border border-rule hover:border-ink cursor-pointer disabled:opacity-50 disabled:cursor-default"
                       data-testid={`ai-open-${tab}`}
                     >
-                      <span className="font-serif text-[13px] text-ink-strong">{label}</span>
-                      <span className="font-serif text-[11.5px] text-ink-3">{hint}</span>
+                      <span className="font-sans text-[13px] text-ink-strong">{label}</span>
+                      <span className="font-sans text-[11.5px] text-ink-3">{hint}</span>
                     </button>
                   ))}
                 </div>
               )}
-              <p className="m-0 font-serif text-[12.5px] leading-[18px] text-ink-read">
+              <p className="m-0 font-sans text-[12.5px] leading-[18px] text-ink-read">
                 Hover an idea and press <SparkleIcon className="inline w-3 h-3 align-[-1px]" /> to suggest connected
                 ideas.
               </p>
               <Allowance />
-              {fastModel && <span className="font-mono text-[10px] text-muted">Using {fastModel.label}</span>}
+              {fastModel && <span className="font-sans text-[11.5px] text-muted">Using {fastModel.label}</span>}
               <Button
                 size="sm"
                 variant="secondary"
@@ -180,7 +180,7 @@ export function Allowance(): JSX.Element | null {
   const resets = new Date(resetsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   return (
     <div className="flex flex-col gap-1" data-testid="ai-allowance">
-      <div className="flex justify-between font-mono text-[10px] text-muted">
+      <div className="flex justify-between font-sans text-[11.5px] text-muted">
         <span>
           {used} of {limit} AI actions used · {config.planLabel} plan
         </span>
@@ -193,7 +193,7 @@ export function Allowance(): JSX.Element | null {
         />
       </div>
       {config.keys.length > 0 && (
-        <span className="font-serif text-[12px] text-ink-3">Calls on your own keys aren&apos;t counted.</span>
+        <span className="font-sans text-[12px] text-ink-3">Calls on your own keys aren&apos;t counted.</span>
       )}
     </div>
   );

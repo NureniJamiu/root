@@ -37,6 +37,7 @@ import type {
   IngestionStage,
   JobStatus,
 } from '../lib/library-store';
+import { showError, showInfo, showLoading, showProcessing, showSuccess } from '../app/Toasts';
 import { Button } from '../ui/Button';
 import * as libraryApi from './api';
 import type {
@@ -324,7 +325,6 @@ interface LibraryEntryRowProps {
   readonly onRetryJob: (entryId: string, jobId: string) => void;
   readonly attaching: boolean;
   readonly retrying: boolean;
-  readonly rowError: string | null;
 }
 
 function LibraryEntryRow({
@@ -339,7 +339,6 @@ function LibraryEntryRow({
   onRetryJob,
   attaching,
   retrying,
-  rowError,
 }: LibraryEntryRowProps): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const meta = useMemo(() => readMetadata(entry.metadata), [entry.metadata]);
@@ -382,33 +381,33 @@ function LibraryEntryRow({
               <button
                 type="button"
                 onClick={() => onSelect(entry.id)}
-                className="text-left font-serif text-[16px] leading-[22px] font-medium text-ink-strong hover:text-accent transition-colors cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
+                className="text-left font-sans text-[16px] leading-[22px] font-medium text-ink-strong hover:text-accent transition-colors cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-topic"
                 data-testid={`library-entry-select-${entry.id}`}
               >
                 {meta.title}
               </button>
 
               <span
-                className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] border border-rule-2 font-mono text-[9.5px] uppercase tracking-[0.06em] text-ink-3 bg-paper"
+                className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] border border-rule-2 font-sans text-[11px] uppercase tracking-[0.06em] text-ink-3 bg-paper"
                 data-testid={`library-entry-origin-${entry.id}`}
               >
                 Origin: {originLabel(entry.origin)}
               </span>
 
               <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${contentStateBadgeClass(entry.contentState)}`}
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.06em] ${contentStateBadgeClass(entry.contentState)}`}
                 data-testid={`library-entry-content-state-${entry.id}`}
               >
                 {contentStateLabel(entry.contentState)}
               </span>
             </div>
 
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-serif text-[13px] leading-[19px] text-ink-read">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-[13px] leading-[19px] text-ink-read">
               {meta.authors && (
                 <span data-testid={`library-entry-authors-${entry.id}`}>{meta.authors}</span>
               )}
               {meta.year && (
-                <span className="font-mono text-[11px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
+                <span className="font-sans text-[11px] text-ink-3" data-testid={`library-entry-year-${entry.id}`}>
                   ({meta.year})
                 </span>
               )}
@@ -422,7 +421,7 @@ function LibraryEntryRow({
         {/* Right: Source_Quality + metadata-only actions */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <span
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-rule-2 bg-paper font-mono text-[10px] tracking-[0.04em] text-ink-2"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] border border-rule-2 bg-paper font-sans text-[11px] tracking-[0.04em] text-ink-2"
             data-testid={`library-entry-quality-${entry.id}`}
           >
             <span className="uppercase text-muted">Quality:</span>
@@ -471,7 +470,7 @@ function LibraryEntryRow({
           data-testid={`library-entry-job-${entry.id}`}
         >
           <span
-            className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${jobStatusBadgeClass(effectiveJobStatus)}`}
+            className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.06em] ${jobStatusBadgeClass(effectiveJobStatus)}`}
             data-testid={`library-entry-job-status-${entry.id}`}
           >
             Job: {jobStatusLabel(effectiveJobStatus)}
@@ -479,7 +478,7 @@ function LibraryEntryRow({
 
           {effectiveJobStage !== null && (effectiveJobStatus === 'running' || effectiveJobStatus === 'queued') && (
             <span
-              className="font-mono text-[10.5px] text-ink-2"
+              className="font-sans text-[11.5px] text-ink-2"
               data-testid={`library-entry-job-stage-${entry.id}`}
             >
               Stage: {pipelineStageLabel(effectiveJobStage)}
@@ -488,7 +487,7 @@ function LibraryEntryRow({
 
           {job?.createdAt && (
             <span
-              className="font-mono text-[10.5px] text-muted"
+              className="font-sans text-[11.5px] text-muted"
               data-testid={`library-entry-job-created-${entry.id}`}
             >
               Started {formatLocalDateTimeToMinute(job.createdAt)}
@@ -497,21 +496,21 @@ function LibraryEntryRow({
 
           {effectiveJobStatus === 'failed' && (
             <div
-              className="w-full mt-1 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-danger/40 bg-danger-soft text-danger"
+              className="w-full mt-1 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[6px] border border-danger/40 bg-danger-soft text-danger"
               role="alert"
               data-testid={`library-entry-job-failure-${entry.id}`}
             >
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 {failedStage && (
                   <span
-                    className="font-mono text-[10px] uppercase tracking-[0.06em] font-medium"
+                    className="font-sans text-[11px] uppercase tracking-[0.06em] font-medium"
                     data-testid={`library-entry-failed-stage-${entry.id}`}
                   >
                     Failed in {pipelineStageLabel(failedStage)}:
                   </span>
                 )}
                 <span
-                  className="font-serif text-[13px] leading-[18px]"
+                  className="font-sans text-[13px] leading-[18px]"
                   data-testid={`library-entry-failure-reason-${entry.id}`}
                 >
                   {failureReason || 'Ingestion failed.'}
@@ -533,17 +532,6 @@ function LibraryEntryRow({
         </div>
       )}
 
-      {/* Per-row action error (e.g. attach PDF rejected or retry rejected) */}
-      {rowError && (
-        <div
-          className="mt-2 px-3 py-2 rounded-[2px] border border-danger/40 bg-danger-soft font-serif text-[13px] text-danger"
-          role="alert"
-          data-testid={`library-entry-error-${entry.id}`}
-        >
-          {rowError}
-        </div>
-      )}
-
       {/* Project inclusions: project name, status, origin, AI reason (plain text), and separate Source_Relevance */}
       {inclusions.length > 0 && (
         <ul
@@ -557,19 +545,19 @@ function LibraryEntryRow({
               className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[12px]"
               data-testid={`library-entry-inclusion-${entry.id}-${inclusion.projectId}`}
             >
-              <span className="font-serif text-[13px] font-medium text-ink-strong">
+              <span className="font-sans text-[13px] font-medium text-ink-strong">
                 {projectTitle}
               </span>
               <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-[2px] border font-mono text-[9.5px] uppercase tracking-[0.06em] ${inclusionStatusBadgeClass(inclusion.status)}`}
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] border font-sans text-[11px] uppercase tracking-[0.06em] ${inclusionStatusBadgeClass(inclusion.status)}`}
               >
                 {inclusionStatusLabel(inclusion.status)}
               </span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.04em] text-muted">
+              <span className="font-sans text-[11px] uppercase tracking-[0.04em] text-muted">
                 Origin: {originLabel(inclusion.origin)}
               </span>
               <span
-                className="font-mono text-[10px] tracking-[0.04em] text-ink-2"
+                className="font-sans text-[11px] tracking-[0.04em] text-ink-2"
                 data-testid={`library-entry-relevance-${entry.id}-${inclusion.projectId}`}
               >
                 <span className="uppercase text-muted">Relevance:</span>{' '}
@@ -577,7 +565,7 @@ function LibraryEntryRow({
               </span>
               {inclusion.origin === 'ai' && inclusion.reason && (
                 <p
-                  className="w-full m-0 font-serif text-[12.5px] leading-[18px] text-ink-read"
+                  className="w-full m-0 font-sans text-[12.5px] leading-[18px] text-ink-read"
                   data-testid={`library-entry-ai-reason-${entry.id}-${inclusion.projectId}`}
                 >
                   {inclusion.reason}
@@ -626,7 +614,6 @@ export function LibraryView({
 
   const [attachingIds, setAttachingIds] = useState<Readonly<Record<string, boolean>>>({});
   const [retryingIds, setRetryingIds] = useState<Readonly<Record<string, boolean>>>({});
-  const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
   const [exportSelectedIds, setExportSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const orderedExportIds = useMemo(
@@ -778,12 +765,9 @@ export function LibraryView({
 
   const handleAttachFile = useCallback(
     async (entryId: string, file: File) => {
+      const key = `library-attach-${entryId}`;
       setAttachingIds((prev) => ({ ...prev, [entryId]: true }));
-      setRowErrors((prev) => {
-        if (!prev[entryId]) return prev;
-        const { [entryId]: _cleared, ...rest } = prev;
-        return rest;
-      });
+      showLoading('Attaching PDF…', { key });
       try {
         if (onAttachPdf) {
           await onAttachPdf(entryId, file);
@@ -799,9 +783,15 @@ export function LibraryView({
           });
           if (res.job) libraryActions.setJobs([res.job]);
         }
+        showSuccess('PDF attached.', { key });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to attach PDF.';
-        setRowErrors((prev) => ({ ...prev, [entryId]: message }));
+        showError(message, {
+          key,
+          retry: () => {
+            void handleAttachFile(entryId, file);
+          },
+        });
       } finally {
         setAttachingIds((prev) => {
           const { [entryId]: _done, ...rest } = prev;
@@ -813,12 +803,9 @@ export function LibraryView({
   );
 
   const handleRetryJob = useCallback(async (entryId: string, jobId: string) => {
+    const key = `library-job-${jobId}`;
     setRetryingIds((prev) => ({ ...prev, [entryId]: true }));
-    setRowErrors((prev) => {
-      if (!prev[entryId]) return prev;
-      const { [entryId]: _cleared, ...rest } = prev;
-      return rest;
-    });
+    showLoading('Retrying ingestion…', { key });
     try {
       const retried = await libraryApi.retryJob(jobId);
       libraryActions.setJobs([retried]);
@@ -831,10 +818,23 @@ export function LibraryView({
           jobStage: retried.stage,
         });
       }
+      if (retried.status === 'succeeded') {
+        showSuccess('Ingestion finished.', { key });
+      } else if (retried.status === 'failed') {
+        showError(
+          `Could not ingest this source${retried.reason ? `: ${retried.reason}` : '.'}`,
+          { key },
+        );
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'This ingestion job is already in progress or finished.';
-      setRowErrors((prev) => ({ ...prev, [entryId]: message }));
+      showError(message, {
+        key,
+        retry: () => {
+          void handleRetryJob(entryId, jobId);
+        },
+      });
     } finally {
       setRetryingIds((prev) => {
         const { [entryId]: _done, ...rest } = prev;
@@ -842,6 +842,65 @@ export function LibraryView({
       });
     }
   }, []);
+
+  // Surface background ingestion progress and completion/failure as toasts
+  // instead of leaving a persistent polling badge in the header.
+  const jobStatusRef = useRef<Map<string, JobStatus>>(new Map());
+  useEffect(() => {
+    const prevStatuses = jobStatusRef.current;
+    const nextStatuses = new Map<string, JobStatus>();
+    for (const job of Object.values(jobsById)) {
+      nextStatuses.set(job.id, job.status);
+      const prev = prevStatuses.get(job.id);
+      const key = `library-job-${job.id}`;
+      const entry = entries.find((e) => e.id === job.entryId);
+      const metaTitle = entry?.metadata.title;
+      const title =
+        typeof metaTitle === 'string' && metaTitle.trim().length > 0
+          ? `“${metaTitle.trim()}”`
+          : 'this source';
+      const active = job.status === 'queued' || job.status === 'running';
+      if (active) {
+        if (prev === job.status) continue;
+        showProcessing(
+          job.status === 'queued' ? `Queued to ingest ${title}…` : `Ingesting ${title}…`,
+          { key },
+        );
+      } else if (prev === 'queued' || prev === 'running') {
+        if (job.status === 'succeeded') {
+          showSuccess(`Finished ingesting ${title}.`, { key });
+        } else if (job.status === 'failed') {
+          showError(
+            `Could not ingest ${title}${job.reason ? `: ${job.reason}` : '.'}`,
+            {
+              key,
+              retry: () => {
+                void handleRetryJob(job.entryId, job.id);
+              },
+            },
+          );
+        } else {
+          showInfo(`Ingestion stopped for ${title}.`, { key });
+        }
+      }
+    }
+    jobStatusRef.current = nextStatuses;
+  }, [jobsById, entries, handleRetryJob]);
+
+  // Initial/background load failures surface as an error toast with retry.
+  useEffect(() => {
+    if (!storeError) return;
+    showError(storeError, {
+      key: 'library-load',
+      retry: () => {
+        if (useLibraryStore.getState().loaded) {
+          void libraryActions.refreshEntries().catch(() => {});
+        } else {
+          void libraryActions.loadEntries().catch(() => {});
+        }
+      },
+    });
+  }, [storeError]);
 
   const selectedEntry = useMemo(
     () => (selectedId ? entries.find((e) => e.id === selectedId) ?? null : null),
@@ -857,24 +916,15 @@ export function LibraryView({
       {/* Top header ribbon */}
       <div className="px-5 py-3 bg-panel border-b border-rule flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-baseline gap-3 min-w-0">
-          <h1 className="m-0 font-serif text-[22px] leading-[28px] font-normal text-ink-strong tracking-tight">
+          <h1 className="m-0 font-sans text-[22px] leading-[28px] font-normal text-ink-strong tracking-tight">
             Evidence Library
           </h1>
           <span
-            className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted"
+            className="font-sans text-[11.5px] uppercase tracking-[0.06em] text-muted"
             data-testid="library-entry-count"
           >
             {entries.length} {entries.length === 1 ? 'source' : 'sources'}
           </span>
-          {hasActiveJobs && (
-            <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] border border-topic/40 bg-topic-soft/40 font-mono text-[9.5px] uppercase tracking-[0.06em] text-topic"
-              data-testid="library-polling-indicator"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-topic animate-pulse" aria-hidden="true" />
-              Ingesting in background
-            </span>
-          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -918,19 +968,9 @@ export function LibraryView({
       {/* Main body: list + optional detail pane (populated by Task 14.3) */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <div className="flex-1 min-w-0 h-full overflow-y-auto" data-testid="library-entry-list">
-          {storeError && !loaded && (
-            <div
-              className="m-5 px-4 py-3 rounded-[2px] border border-danger/40 bg-danger-soft text-danger font-serif text-[13px]"
-              role="alert"
-              data-testid="library-load-error"
-            >
-              {storeError}
-            </div>
-          )}
-
           {loading && !loaded && entries.length === 0 && (
             <div
-              className="px-5 py-8 font-mono text-[11px] uppercase tracking-[0.06em] text-muted"
+              className="px-5 py-8 font-sans text-[11px] uppercase tracking-[0.06em] text-muted"
               data-testid="library-loading"
             >
               Loading library…
@@ -939,10 +979,10 @@ export function LibraryView({
 
           {loaded && entries.length === 0 && !storeError && (
             <div className="px-5 py-10 max-w-[520px]" data-testid="library-empty">
-              <p className="m-0 font-serif text-[16px] leading-[24px] text-ink-strong">
+              <p className="m-0 font-sans text-[16px] leading-[24px] text-ink-strong">
                 Your evidence library is empty.
               </p>
-              <p className="mt-1 m-0 font-serif text-[13px] leading-[20px] text-ink-3">
+              <p className="mt-1 m-0 font-sans text-[13px] leading-[20px] text-ink-3">
                 Sources you add are stored once in your personal library and can be included across any of your projects.
               </p>
             </div>
@@ -962,7 +1002,6 @@ export function LibraryView({
               onRetryJob={(entryId, jobId) => void handleRetryJob(entryId, jobId)}
               attaching={Boolean(attachingIds[entry.id])}
               retrying={Boolean(retryingIds[entry.id])}
-              rowError={rowErrors[entry.id] ?? null}
             />
           ))}
         </div>

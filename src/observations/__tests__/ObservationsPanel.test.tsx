@@ -9,6 +9,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastSurface, clearToasts } from '../../app/Toasts';
 import { aiConfigActions, useAiConfigStore } from '../../ai/aiConfig';
 import {
   aiProposalActions,
@@ -161,6 +162,7 @@ function ObservationsHarness({
         onOpenAnchor={onOpenAnchor}
         observeTimeoutMs={observeTimeoutMs}
       />
+      <ToastSurface />
     </div>
   );
 }
@@ -177,12 +179,14 @@ describe('ObservationsPanel & deterministic observations', () => {
     libraryActions.reset();
     observationsActions.reset();
     aiProposalActions.clear();
+    clearToasts();
     useAiConfigStore.setState({ config: null, status: 'idle' });
     setPlanConfig('pro');
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    clearToasts();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -485,7 +489,11 @@ describe('ObservationsPanel & deterministic observations', () => {
     const proposeBtn = screen.getByRole('button', { name: 'Propose on canvas' });
     await user.click(proposeBtn);
 
-    expect(screen.getByTestId('ai-observe-notice')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getAllByTestId('toast').some((el) => el.getAttribute('data-kind') === 'warning'),
+      ).toBe(true);
+    });
     expect(screen.getByTestId('ai-observe-staged')).toBeInTheDocument();
 
     // Accepting adds the proposed theme card and valid connector to the canvas with `ai.observe` provenance.
@@ -556,7 +564,8 @@ describe('ObservationsPanel & deterministic observations', () => {
     // 2. Server failure -> shows error, keeps deterministic & previous AI observations
     await user.click(screen.getByTestId('ai-observe-run'));
     await waitFor(() => {
-      expect(screen.getByTestId('ai-observe-error')).toHaveTextContent(
+      expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'error');
+      expect(screen.getByTestId('toast')).toHaveTextContent(
         /AI observations could not be produced/i,
       );
     });
@@ -568,8 +577,9 @@ describe('ObservationsPanel & deterministic observations', () => {
     // 3. Timeout -> shows timeout error, keeps deterministic & previous AI observations
     await user.click(screen.getByTestId('ai-observe-run'));
     await waitFor(() => {
-      expect(screen.getByTestId('ai-observe-error')).toHaveTextContent(/60 seconds/i);
+      expect(screen.getByTestId('toast')).toHaveTextContent(/60 seconds/i);
     });
+    expect(screen.getByTestId('toast-retry')).toBeInTheDocument();
     expect(screen.getByText('Previous AI observation')).toBeInTheDocument();
     expect(
       screen.getByTestId('observation-item-rule:objective-without-evidence:n-obj:'),
