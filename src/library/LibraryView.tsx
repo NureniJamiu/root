@@ -36,6 +36,7 @@ import type { PassageAnchor } from '../data/anchor';
 import type { ContentState, IngestionStage, JobStatus } from '../lib/library-store';
 import { showError, showInfo, showLoading, showProcessing, showSuccess } from '../app/Toasts';
 import { Button } from '../ui/Button';
+import { LearnLink } from '../ui/LearnLink';
 import * as libraryApi from './api';
 import type {
   InclusionStatus,
@@ -919,13 +920,51 @@ export function LibraryView({
           )}
 
           {loaded && entries.length === 0 && !storeError && (
-            <div className="px-5 py-10 max-w-[520px]" data-testid="library-empty">
-              <p className="m-0 font-sans text-[16px] leading-[24px] text-ink-strong">
-                Your evidence library is empty.
-              </p>
-              <p className="mt-1 m-0 font-sans text-[13px] leading-[20px] text-ink-3">
-                Sources you add are stored once in your personal library and can be included across any of your projects.
-              </p>
+            <div className="px-5 py-10 max-w-[560px] flex flex-col gap-4" data-testid="library-empty">
+              <div className="flex flex-col gap-1">
+                <p className="m-0 font-sans text-[17px] leading-[25px] text-ink-strong">
+                  Your evidence library is empty.
+                </p>
+                <p className="m-0 font-sans text-[13px] leading-[20px] text-ink-3">
+                  Sources you add are stored once in your personal library and can be included across any of your
+                  projects.
+                </p>
+              </div>
+              <ol className="m-0 p-0 list-none flex flex-col gap-2.5" data-testid="library-empty-steps">
+                {[
+                  {
+                    title: 'Add a source',
+                    body:
+                      entryPointsSlot !== null
+                        ? 'Upload a PDF, paste a DOI or URL, or search the scholarly registry above.'
+                        : 'Upload a PDF, paste a DOI or URL, or search the scholarly registry.',
+                  },
+                  {
+                    title: 'Read and annotate',
+                    body: 'Open a source to highlight passages and review extracted findings.',
+                  },
+                  {
+                    title: 'Use it in your projects',
+                    body: 'Include accepted sources on a project canvas to support your ideas and writing.',
+                  },
+                ].map((step, i) => (
+                  <li key={step.title} className="flex gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="mt-[1px] w-5 h-5 rounded-full bg-subtle text-ink-3 font-sans text-[11px] flex items-center justify-center shrink-0"
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="flex flex-col gap-0.5">
+                      <span className="font-sans text-[13px] font-medium text-ink-strong">{step.title}</span>
+                      <span className="font-sans text-[12.5px] leading-[19px] text-ink-3">{step.body}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <LearnLink testId="library-empty-learn" className="self-start">
+                New to the Evidence Library? See how it works
+              </LearnLink>
             </div>
           )}
 

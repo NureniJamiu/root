@@ -53,6 +53,7 @@ import {
 import type { IntakeAnswer, NodeType, PassageAnchor, Position, Source, StageId, UUID } from '../data';
 import { IntakeDialog } from './IntakeDialog';
 import type { IntakeResult } from './IntakeDialog';
+import { EmptyCanvasHint } from './EmptyCanvasHint';
 import { InterpretationDrawer } from './InterpretationDrawer';
 import { MethodologyDrawer } from './MethodologyDrawer';
 import { ReadinessDrawer } from './ReadinessDrawer';
@@ -1282,8 +1283,8 @@ export function AppShell(): JSX.Element {
                 />
               )}
 
-              {isReady && isOwner && aiEnabled && canvas.nodes.length === 0 && !aiBusy && (
-                <StartFromTopic onMapTopic={handleMapTopic} />
+              {isReady && isOwner && canvas.nodes.length === 0 && !aiBusy && (
+                aiEnabled ? <StartFromTopic onMapTopic={handleMapTopic} /> : <EmptyCanvasHint />
               )}
 
               {/* The projects could not be loaded: nothing can be saved, so say so. */}

@@ -74,6 +74,6 @@
   - **AI & Models** (migrated from `AiSettingsDialog.tsx` — model selection, API keys, usage)
   - **Plan & Billing** (migrated from `BillingSection` inside `AiSettingsDialog.tsx`)
 
-### Step 8: Secondary Polish (Canvas Overlays & Empty States)
-- [ ] **Stage Panel (`src/app/StagePanel.tsx`):** Soften the floating canvas overlay so it feels lightweight rather than a technical HUD.
-- [ ] **Friendly Empty States:** Improve empty states for new projects, empty documents, and empty library with clear next-step guidance (and a natural hook for the future learning/tutorial subdomain).
+### Step 8: Secondary Polish (Canvas Overlays & Empty States) (Done)
+- [x] **Stage Panel (`src/app/StagePanel.tsx`):** Soften the floating canvas overlay so it feels lightweight rather than a technical HUD. (Done)
+- [x] **Friendly Empty States:** Improve empty states for new projects, empty documents, and empty library with clear next-step guidance (and a natural hook for the future learning/tutorial subdomain). (Done)

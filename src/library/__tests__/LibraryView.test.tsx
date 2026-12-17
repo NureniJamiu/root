@@ -231,6 +231,22 @@ describe('LibraryView', () => {
     expect(screen.getByTestId('toast')).toHaveAttribute('data-kind', 'processing');
   });
 
+  it('shows friendly next steps and a learning link when the library is empty', async () => {
+    vi.spyOn(libraryApi, 'listEntries').mockResolvedValue([]);
+    vi.spyOn(libraryApi, 'listJobs').mockResolvedValue([]);
+
+    await act(async () => {
+      renderWithToasts(<LibraryView entryPointsSlot={null} />);
+    });
+
+    const empty = screen.getByTestId('library-empty');
+    expect(empty).toHaveTextContent('Your evidence library is empty.');
+    expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Add a source');
+    expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Read and annotate');
+    expect(screen.getByTestId('library-empty-steps')).toHaveTextContent('Use it in your projects');
+    expect(screen.getByTestId('library-empty-learn')).toHaveAttribute('href', '/about');
+  });
+
   it('polls every ~3s only while a job is queued/running, updates rows in place preserving focus, and stops when finished', async () => {
     vi.useFakeTimers();
 

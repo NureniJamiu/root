@@ -18,6 +18,7 @@ import type { CitationMode, ExportFormat } from '../editor/export';
 import { FormattingDrawer } from '../editor/FormattingDrawer';
 import type { FormattingProfile, FormattingRules } from '../editor/formattingProfile';
 import { applyRegionDiffPreview } from '../editor/reverseSync';
+import { LearnLink } from '../ui/LearnLink';
 import { showError, showLoading, showSuccess } from './Toasts';
 import type { RegionDiffPreview } from '../editor/reverseSync';
 import { SectionDiffModal } from '../editor/SectionSyncPanel';
@@ -559,7 +560,7 @@ export function DocumentPane({
   );
 }
 
-function StartPage({
+export function StartPage({
   documents,
   isOpening,
   onOpen,
@@ -591,23 +592,32 @@ function StartPage({
   return (
     <div className="h-full overflow-y-auto" data-testid="doc-start">
       <div className="max-w-[680px] mx-auto px-6 py-10 flex flex-col gap-8">
-        <div>
+        <div className="flex flex-col gap-2">
           <h2 className="m-0 font-sans text-[28px] font-normal text-ink-strong">Write up your research</h2>
-          <p className="m-0 mt-2 font-sans text-[15px] leading-[23px] text-ink-read">
-            Documents live next to your canvas. Type @ to cite an idea, drag a card in to embed it, and select
-            text to turn it into a new idea.
+          <p className="m-0 font-sans text-[15px] leading-[23px] text-ink-read">
+            Documents live next to your canvas. Type @ to link an idea or source, drag a card in to embed it, and
+            select text to turn it into a new idea.
           </p>
+          {documents.length === 0 && selectedIdeaTitle === null && selectedCount <= 1 && (
+            <p className="m-0 font-sans text-[13px] leading-[20px] text-ink-3" data-testid="doc-start-empty-hint">
+              No documents yet. Pick a template below to create your first one, or select an idea on the canvas to
+              draft from it.
+            </p>
+          )}
+          <LearnLink testId="doc-start-learn" className="self-start">
+            New to writing in Root? See how it works
+          </LearnLink>
         </div>
 
         {selectedIdeaTitle !== null && (
           <button
             type="button"
             onClick={onDraftFromSelected}
-            className="text-left p-4 rounded-[6px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
+            className="text-left p-4 rounded-[8px] border border-accent/50 bg-panel hover:bg-subtle transition-colors cursor-pointer"
             data-testid="btn-start-draft-from-selected"
           >
-            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">Draft from the canvas</span>
-            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
+            <span className="block font-sans text-[12px] font-medium text-accent">Draft from the canvas</span>
+            <span className="block mt-1 font-sans text-[16px] text-ink-strong">
               Outline a document from “{selectedIdeaTitle || 'Untitled idea'}” and the ideas below it
             </span>
           </button>
@@ -617,13 +627,13 @@ function StartPage({
           <button
             type="button"
             onClick={onDraftFromSelection}
-            className="text-left p-4 rounded-[6px] border border-accent bg-panel hover:bg-sunken transition-colors cursor-pointer"
+            className="text-left p-4 rounded-[8px] border border-accent/50 bg-panel hover:bg-subtle transition-colors cursor-pointer"
             data-testid="btn-start-draft-from-selection"
           >
-            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
+            <span className="block font-sans text-[12px] font-medium text-accent">
               Draft from {selectedCount} selected objects
             </span>
-            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
+            <span className="block mt-1 font-sans text-[16px] text-ink-strong">
               One section per card, grouped by type, linked to the canvas so edits there flag these sections
             </span>
           </button>
@@ -634,13 +644,13 @@ function StartPage({
             type="button"
             onClick={onDraftWithAiFromSelection}
             disabled={isDraftingWithAi}
-            className="text-left p-4 rounded-[6px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            className="text-left p-4 rounded-[8px] border border-rule-2 bg-panel hover:border-accent hover:bg-subtle transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
             data-testid="btn-start-draft-selection-with-ai"
           >
-            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
+            <span className="block font-sans text-[12px] font-medium text-accent">
               {isDraftingWithAi ? 'Drafting…' : `✦ Draft with AI (${selectedCount} selected)`}
             </span>
-            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
+            <span className="block mt-1 font-sans text-[16px] text-ink-strong">
               Have AI write a first draft across your {selectedCount} selected objects, citing each object
             </span>
           </button>
@@ -651,20 +661,20 @@ function StartPage({
             type="button"
             onClick={onDraftWithAiFromSelected}
             disabled={isDraftingWithAi}
-            className="text-left p-4 rounded-[6px] border border-rule-2 bg-panel hover:border-accent hover:bg-sunken transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            className="text-left p-4 rounded-[8px] border border-rule-2 bg-panel hover:border-accent hover:bg-subtle transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
             data-testid="btn-start-draft-with-ai"
           >
-            <span className="block font-sans text-[11px] uppercase tracking-[0.08em] text-accent">
+            <span className="block font-sans text-[12px] font-medium text-accent">
               {isDraftingWithAi ? 'Drafting…' : '✦ Draft with AI'}
             </span>
-            <span className="block mt-1 font-sans text-[17px] text-ink-strong">
+            <span className="block mt-1 font-sans text-[16px] text-ink-strong">
               Have AI write a first draft from “{selectedIdeaTitle || 'Untitled idea'}”, citing each idea
             </span>
           </button>
         )}
 
         <div className="flex flex-col gap-3">
-          <span className="font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-ink-3">Start from</span>
+          <span className="font-sans text-[12px] font-medium text-muted">Choose a starting point</span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {DOCUMENT_TEMPLATES.map((t) => (
               <button
@@ -674,13 +684,13 @@ function StartPage({
                   const built = t.build();
                   onCreate(t.id === 'blank' ? null : t.name, built.content, built.structure);
                 }}
-                className="text-left p-3 rounded-[6px] border border-rule-2 bg-panel hover:border-ink transition-colors cursor-pointer"
+                className="text-left p-3 rounded-[8px] border border-rule bg-panel hover:border-rule-strong hover:bg-subtle transition-colors cursor-pointer"
                 data-testid={`doc-template-${t.id}`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="block font-sans text-[16px] text-ink-strong">{t.name}</span>
+                  <span className="block font-sans text-[15px] text-ink-strong">{t.name}</span>
                   {t.academic && (
-                    <span className="font-sans text-[11px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[6px] bg-sunken text-accent shrink-0">
+                    <span className="font-sans text-[11px] px-1.5 py-0.5 rounded-[6px] bg-subtle text-accent shrink-0">
                       Structured
                     </span>
                   )}
@@ -693,9 +703,7 @@ function StartPage({
 
         {documents.length > 0 && (
           <div className="flex flex-col gap-2">
-            <span className="font-sans text-[11px] font-medium tracking-[0.08em] uppercase text-ink-3">
-              In this project
-            </span>
+            <span className="font-sans text-[12px] font-medium text-muted">Continue writing</span>
             <ul className="m-0 p-0 list-none flex flex-col border-t border-rule">
               {documents.map((d) => (
                 <li key={d.id} className="border-b border-rule">

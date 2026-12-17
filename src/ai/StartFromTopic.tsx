@@ -7,6 +7,7 @@ import { useState } from 'react';
 
 import { SparkleIcon } from '../nodes';
 import { Button } from '../ui/Button';
+import { LearnLink } from '../ui/LearnLink';
 
 export interface StartFromTopicProps {
   readonly onMapTopic: (topic: string) => void;
@@ -22,18 +23,19 @@ export function StartFromTopic({ onMapTopic }: StartFromTopicProps): JSX.Element
           const clean = topic.trim();
           if (clean) onMapTopic(clean);
         }}
-        className="pointer-events-auto w-[440px] max-w-full bg-panel border border-rule-2 rounded-[6px] p-5 flex flex-col gap-3"
-        style={{ boxShadow: '0 8px 24px rgb(var(--shadow) / 0.10)' }}
+        className="pointer-events-auto w-[440px] max-w-full bg-panel/95 border border-rule rounded-[10px] p-5 flex flex-col gap-3"
         data-testid="ai-start-from-topic"
       >
-        <div className="flex items-center gap-2 text-accent">
-          <SparkleIcon className="w-4 h-4" />
-          <span className="font-sans text-[11px] uppercase tracking-[0.08em]">Start from a topic</span>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2 text-accent">
+            <SparkleIcon className="w-4 h-4" />
+            <span className="font-sans text-[12px] font-medium">Start from a topic</span>
+          </div>
+          <p className="m-0 font-sans text-[14px] leading-[21px] text-ink-read">
+            Name what you are researching and AI will suggest a first map of ideas. Keep the ones you want, or
+            double-click the canvas to start by hand.
+          </p>
         </div>
-        <p className="m-0 font-sans text-[14px] leading-[21px] text-ink-read">
-          Name what you are researching and AI will suggest a first map of ideas. Keep the ones you want, or
-          double-click the canvas to start by hand.
-        </p>
         <div className="flex gap-1.5">
           <input
             value={topic}
@@ -48,6 +50,7 @@ export function StartFromTopic({ onMapTopic }: StartFromTopicProps): JSX.Element
             Map it
           </Button>
         </div>
+        <LearnLink testId="ai-start-learn">New to Root? See how it works</LearnLink>
       </form>
     </div>
   );

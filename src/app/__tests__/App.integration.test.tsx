@@ -171,6 +171,10 @@ describe('App shell — integration', () => {
     expect(screen.queryByTestId('btn-create-root')).not.toBeInTheDocument();
     expect(screen.queryByTestId('btn-load-example')).not.toBeInTheDocument();
     expect(screen.queryByText(/What are you planning today/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('empty-canvas-hint')).toHaveTextContent(
+      'Double-click anywhere to add your first idea',
+    );
+    expect(screen.getByTestId('empty-canvas-learn')).toHaveAttribute('href', '/about');
     expect(useCanvasStore.getState().canvas.nodes).toHaveLength(0);
     expect(useCanvasStore.getState().editor.openNodeId).toBeNull();
   });
