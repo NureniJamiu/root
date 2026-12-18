@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 
 import { nodeFingerprint, stableFingerprintHash } from '../data/propagation';
-import { nodeTypeLabel } from '../data';
+import { nodeTypeLabel } from '../data/model/nodeTypes';
 import type { Canvas, Edge, Node, UUID } from '../data';
 import { blobKeys } from './blob-store';
 import type { BlobStore } from './blob-store';

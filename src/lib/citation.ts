@@ -8,7 +8,7 @@
  * link still gives a usable reference. Pure.
  */
 
-import { SOURCE_AUTHORS_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../data';
+import { SOURCE_AUTHORS_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../data/limits';
 import type { Source } from '../data';
 
 export type CitationStyle = 'apa' | 'harvard' | 'mla' | 'ieee' | 'chicago';

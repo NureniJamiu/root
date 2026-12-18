@@ -9,7 +9,7 @@
 
 import type { JSONContent } from '@tiptap/core';
 
-import { nodeTypeLabel } from '../../data';
+import { nodeTypeLabel } from '../../data/model/nodeTypes';
 import type { Node } from '../../data';
 import {
   CITATION_STYLES,
