@@ -107,7 +107,7 @@ import { ShareDialog } from './ShareDialog';
 import { HistoryDrawer } from '../history';
 import { IntegrityDrawer } from '../integrity';
 import { ExportDialog } from './ExportDialog';
-import { ToastSurface, showError, showInfo, showLoading, showSuccess, showWarning } from './Toasts';
+import { showError, showInfo, showLoading, showSuccess, showWarning } from './Toasts';
 import { useDocuments } from './useDocuments';
 import { useProjects } from './useProjects';
 
@@ -721,7 +721,9 @@ export function AppShell(): JSX.Element {
     const back = takeBillingReturn();
     if (!back) return;
     if (back.kind === 'cancelled') {
-      showInfo('Checkout cancelled. You have not been charged.');
+      // Let the first StrictMode mount/cleanup pass settle before raising the
+      // toast, so it is not dropped with the container that pass mounts.
+      window.setTimeout(() => showInfo('Checkout cancelled. You have not been charged.'), 0);
       return;
     }
     void (async () => {
@@ -1544,9 +1546,6 @@ export function AppShell(): JSX.Element {
             onClose={() => setIsExportOpen(false)}
           />
         )}
-
-        {/* Toast surface — subscribes to error buses and renders toasts. */}
-        <ToastSurface />
       </div>
     </ToolbarCallbacksProvider>
     </DocumentEditorContext.Provider>

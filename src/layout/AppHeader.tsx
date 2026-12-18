@@ -97,13 +97,19 @@ export function AppHeader({
       if (!menuRef.current?.contains(e.target as globalThis.Node)) setIsMenuOpen(false);
     }
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setIsMenuOpen(false);
+      if (e.key === 'Escape') {
+        // Consume the Escape so the canvas beneath does not also clear its
+        // selection (which would close the inspector the menu sat above).
+        e.preventDefault();
+        e.stopPropagation();
+        setIsMenuOpen(false);
+      }
     }
     window.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
     return () => {
       window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isMenuOpen]);
 

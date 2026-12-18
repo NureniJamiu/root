@@ -325,6 +325,9 @@ export const libraryActions = {
       useLibraryStore.setState({ loading: false });
       return entries;
     } catch (err) {
+      // An aborted request (e.g. React StrictMode's mount/cleanup cycle) is
+      // not a load failure; leave the state to the request that continues.
+      if (err instanceof libraryApi.LibraryRequestError && err.code === 'aborted') throw err;
       const message = err instanceof Error ? err.message : 'Failed to load library entries.';
       useLibraryStore.setState({ loading: false, error: message });
       throw err;
@@ -385,6 +388,7 @@ export const libraryActions = {
       });
       return { entries, inclusions };
     } catch (err) {
+      if (err instanceof libraryApi.LibraryRequestError && err.code === 'aborted') throw err;
       const message = err instanceof Error ? err.message : 'Failed to load project library.';
       useLibraryStore.setState({ loading: false, error: message });
       throw err;

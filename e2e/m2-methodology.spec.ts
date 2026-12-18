@@ -170,6 +170,7 @@ test('M2 methodology diagnostic, node-by-node acceptance, deterministic consiste
   await page.getByTestId('node-editor-title').fill('Handoff correlation test');
   await page.getByTestId('node-editor-field-family').selectOption('correlation-pearson');
   await page.getByTestId('node-editor-save').click();
+  await page.getByTestId('btn-fit').click();
 
   const analysisCard = cardTitled(page, 'Handoff correlation test');
   const analysisId = await idOf(analysisCard);
@@ -188,7 +189,8 @@ test('M2 methodology diagnostic, node-by-node acceptance, deterministic consiste
   expect(aiCallsDuringRules).toEqual([]);
 
   // Switch analysis to chi-square → deterministic warning clears immediately!
-  await analysisCard.dblclick();
+  await analysisCard.hover();
+  await analysisCard.getByTestId('btn-edit').click();
   await page.getByTestId('node-editor-field-family').selectOption('chi-square');
   await page.getByTestId('node-editor-save').click();
   await expect(analysisCard.getByTestId('node-evidence-badge')).toHaveCount(0);
@@ -199,6 +201,7 @@ test('M2 methodology diagnostic, node-by-node acceptance, deterministic consiste
   await page.getByTestId('node-editor-title').fill('Handoff Reliability Questionnaire');
   await page.getByTestId('node-editor-field-kind').selectOption('questionnaire');
   await page.getByTestId('node-editor-save').click();
+  await page.getByTestId('btn-fit').click();
 
   const instCard = cardTitled(page, 'Handoff Reliability Questionnaire');
   const instId = await idOf(instCard);
@@ -211,6 +214,7 @@ test('M2 methodology diagnostic, node-by-node acceptance, deterministic consiste
   await page.getByTestId('node-editor-field-responseFormat').selectOption('multiple-choice');
   await page.getByTestId('node-editor-field-options').fill('Morning shift\nNight shift');
   await page.getByTestId('node-editor-save').click();
+  await page.getByTestId('btn-fit').click();
 
   const itemCard = cardTitled(page, 'Which shift handoff checklist was completed?');
   const itemId = await idOf(itemCard);
@@ -228,6 +232,7 @@ test('M2 methodology diagnostic, node-by-node acceptance, deterministic consiste
     [instId, itemId, objId, varId] as const,
   );
 
+  await page.getByTestId('btn-fit').click();
   await expect(instCard.getByTestId('node-evidence-badge')).toHaveCount(0);
   await expect(itemCard.getByTestId('node-evidence-badge')).toHaveCount(0);
   await expect(objCard.getByTestId('node-evidence-badge')).toContainText('No research question'); // only M0 framing rule remains, no M2 coverage gap!
@@ -269,6 +274,7 @@ test('M2 methodology diagnostic, node-by-node acceptance, deterministic consiste
   await waitForSaved(page);
   await page.reload();
   await openDashboard(page);
+  await page.getByTestId('btn-fit').click();
 
   await expect(cardTitled(page, 'Edited cross-sectional survey design')).toHaveCount(1);
   await expect(cardTitled(page, 'Handoff Reliability Questionnaire')).toHaveCount(1);

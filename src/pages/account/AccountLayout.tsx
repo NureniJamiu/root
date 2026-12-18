@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 
-import { ToastSurface } from '../../app/Toasts';
 import { RootLogo } from '../../layout/Logo';
 import { useRouter } from '../../routing';
 import type { AppRoute } from '../../routing/routes';
@@ -63,8 +62,6 @@ export function AccountLayout({ title, lede, children }: AccountLayoutProps): JS
         </div>
         {children}
       </main>
-
-      <ToastSurface />
     </div>
   );
 }

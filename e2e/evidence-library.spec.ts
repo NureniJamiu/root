@@ -594,10 +594,7 @@ test('evidence library milestone 1 exit check', async ({ dashboard: page }) => {
   await expect(page.getByTestId('canvas-view')).toBeVisible();
 
   await page.getByTestId('btn-new-project').click();
-  const intakeDialog = page.getByTestId('intake');
-  if (await intakeDialog.isVisible({ timeout: 3_000 }).catch(() => false)) {
-    await page.getByTestId('intake-skip').click();
-  }
+  await page.getByTestId('intake-skip').click();
 
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('root-ui:active-project-id')))

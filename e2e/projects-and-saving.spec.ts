@@ -85,6 +85,8 @@ test('new projects get unused names, and a deleted project stays deleted', async
   await openDashboard(page);
   await page.getByTestId('project-switcher').click();
   await expect(page.getByTestId(`project-item-${victim.id}`)).toHaveCount(0);
+  // Close the switcher before reaching for the primary action beneath it.
+  await page.getByTestId('project-switcher').click();
 
   await page.getByTestId('btn-new-project').click();
   // A new project asks where the researcher is; skipping gives a blank canvas.
