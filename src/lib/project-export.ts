@@ -10,7 +10,7 @@
 
 import type { JSONContent } from '@tiptap/core';
 
-import { CANVAS_SCHEMA_VERSION } from '../data';
+import { CANVAS_SCHEMA_VERSION } from '../data/schema';
 import type { Canvas } from '../data';
 import { documentToMarkdown } from '../editor/export/markdown';
 import type { LibraryCitationEntry } from '../editor/export/notes';

@@ -8,7 +8,7 @@
  */
 
 import { nodeFingerprint, stableFingerprintHash } from '../data/propagation';
-import { nodeTypeLabel } from '../data';
+import { nodeTypeLabel } from '../data/model/nodeTypes';
 import type { AccessTarget } from './access';
 import type { CommentObjectSnapshot } from './comment-store';
 import type { DocumentStore } from './document-store';
