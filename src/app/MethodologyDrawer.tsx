@@ -255,9 +255,12 @@ export function MethodologyDrawer({
           editingOpen: false,
           placedNodeId: placed.nodeId,
         }));
+        // A methodology grid can land beside the visible canvas; bring the
+        // freshly accepted card into view so it is never accepted unseen.
+        onShowNode(placed.nodeId);
       }
     },
-    [session, updateCandidate],
+    [session, updateCandidate, onShowNode],
   );
 
   const handleExplain = useCallback(async (issue: Issue) => {
