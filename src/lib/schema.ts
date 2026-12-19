@@ -648,6 +648,8 @@ CREATE TABLE IF NOT EXISTS "qualitative_theme" (
   "objectiveNodeIds"        TEXT NOT NULL DEFAULT '[]',
   "researchQuestionNodeIds" TEXT NOT NULL DEFAULT '[]',
   "parentThemeId"           TEXT,
+  "contrastingPerspective"  TEXT NOT NULL DEFAULT '',
+  "negativeCaseCodeIds"     TEXT NOT NULL DEFAULT '[]',
   "origin"                  TEXT NOT NULL,          -- researcher | ai
   "createdAt"               TEXT NOT NULL,
   "updatedAt"               TEXT NOT NULL,
@@ -704,6 +706,8 @@ function migrateLocalSchema(db: Database.Database): void {
   addMissingColumn(db, 'ai_usage', 'projectId', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedAt', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedBy', 'TEXT');
+  addMissingColumn(db, 'qualitative_theme', 'contrastingPerspective', "TEXT NOT NULL DEFAULT ''");
+  addMissingColumn(db, 'qualitative_theme', 'negativeCaseCodeIds', "TEXT NOT NULL DEFAULT '[]'");
   db.exec('CREATE INDEX IF NOT EXISTS "idx_ai_usage_project" ON "ai_usage" ("projectId", "createdAt")');
 
   // Older files keyed dismissals by project alone; sharing needs one row per
