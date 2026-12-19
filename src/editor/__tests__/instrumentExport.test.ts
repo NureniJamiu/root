@@ -7,8 +7,11 @@ import {
   buildInstrumentModel,
   instrumentExportFileName,
   instrumentToDocx,
+  instrumentToInterviewGuide,
   instrumentToJson,
   instrumentToMarkdown,
+  instrumentToObservationProtocol,
+  instrumentToQuestionnaire,
 } from '../export/instrumentExport';
 
 describe('instrumentExport (§7c)', () => {
@@ -40,6 +43,9 @@ describe('instrumentExport (§7c)', () => {
         scalePoints: '5',
         options: ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'],
         required: true,
+        validationMin: 1,
+        validationMax: 5,
+        maxLength: 200,
       },
     });
     const itemId = c.nodes[c.nodes.length - 1]!.id;
@@ -61,6 +67,9 @@ describe('instrumentExport (§7c)', () => {
       responseFormat: 'likert',
       scalePoints: '5',
       required: true,
+      validationMin: 1,
+      validationMax: 5,
+      maxLength: 200,
       measuresVariables: [{ id: varId, title: 'Perceived Trust', measurementLevel: 'ordinal' }],
       addressesObjectives: [{ id: objId, title: 'Evaluate team cohesion' }],
     });
@@ -73,9 +82,38 @@ describe('instrumentExport (§7c)', () => {
     expect(md).toContain('Perceived Trust (ordinal)');
     expect(md).toContain('Evaluate team cohesion');
 
-    const json = JSON.parse(instrumentToJson(model!)) as { items: Array<{ id: string }> };
+    const json = JSON.parse(instrumentToJson(model!)) as {
+      items: Array<{ id: string; validationMin?: number; validationMax?: number; maxLength?: number }>;
+    };
     expect(json.items[0]!.id).toBe(itemId);
+    expect(json.items[0]).toMatchObject({ validationMin: 1, validationMax: 5, maxLength: 200 });
     expect(instrumentExportFileName('Team Trust: Q1/Q2?', 'markdown')).toBe('Team Trust Q1Q2.md');
+    expect(instrumentExportFileName('Team Trust', 'questionnaire')).toBe('Team Trust.md');
+    expect(instrumentExportFileName('Team Trust', 'interview-guide')).toBe('Team Trust.md');
+    expect(instrumentExportFileName('Team Trust', 'observation-protocol')).toBe('Team Trust.md');
+  });
+
+  test('renders questionnaire, interview guide and observation protocol renderers over the typed model', () => {
+    const { canvas, instId } = sampleInstrumentCanvas();
+    const model = buildInstrumentModel(canvas, instId, '2026-12-09T12:00:00.000Z')!;
+
+    const questionnaire = instrumentToQuestionnaire(model);
+    expect(questionnaire).toContain('# Team Trust Questionnaire — Questionnaire');
+    expect(questionnaire).toContain('### Q1. I can rely on teammates during asynchronous handoffs. *(Required)*');
+    expect(questionnaire).toContain('- [ ] 1 — Strongly disagree');
+    expect(questionnaire).toContain('_Validation: required; 1 to 5; max 200 characters._');
+
+    const guide = instrumentToInterviewGuide(model);
+    expect(guide).toContain('# Team Trust Questionnaire — Interview Guide');
+    expect(guide).toContain('## Evaluate team cohesion');
+    expect(guide).toContain('### Prompt 1. I can rely on teammates during asynchronous handoffs.');
+    expect(guide).toContain('_Traceability: Perceived Trust (ordinal)_');
+
+    const protocol = instrumentToObservationProtocol(model);
+    expect(protocol).toContain('# Team Trust Questionnaire — Observation Protocol');
+    expect(protocol).toContain('## Observation checklist');
+    expect(protocol).toContain('_Traceability: Perceived Trust (ordinal); Evaluate team cohesion_');
+    expect(protocol).toContain('## Traceability matrix');
   });
 
   test('renders a valid Word (.docx) archive containing items and traceability table', async () => {

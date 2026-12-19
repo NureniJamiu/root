@@ -209,6 +209,15 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
     }
     return init;
   });
+  const [numberTexts, setNumberTexts] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    if (node) {
+      for (const [k, v] of Object.entries(node.fields)) {
+        if (typeof v === 'number') init[k] = String(v);
+      }
+    }
+    return init;
+  });
   const [dropFlash, setDropFlash] = useState(false);
   const [pendingImageRemove, setPendingImageRemove] = useState<UUID | null>(null);
   const flashTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -675,6 +684,36 @@ function NodeEditorImpl({ nodeId, onClose }: NodeEditorProps): JSX.Element | nul
                         maxLength={field.maxLength ?? undefined}
                         placeholder="Not specified"
                         onChange={(e) => onPickField(field.key, e.target.value)}
+                        className={`${FIELD_INPUT} h-9 px-2.5 font-sans text-[12.5px]`}
+                        data-testid={`node-editor-field-${field.key}`}
+                      />
+                    </label>
+                  );
+                }
+                if (field.kind === 'number') {
+                  const raw = draft.fields?.[field.key];
+                  const val =
+                    numberTexts[field.key] ?? (typeof raw === 'number' ? String(raw) : '');
+                  return (
+                    <label key={field.key} className="flex flex-col gap-1.5">
+                      <span className={FIELD_LABEL}>{humanize(field.key)}</span>
+                      <input
+                        type="number"
+                        value={val}
+                        min={field.min ?? undefined}
+                        max={field.max ?? undefined}
+                        step={field.integer ? 1 : 'any'}
+                        placeholder="Not specified"
+                        onChange={(e) => {
+                          const text = e.target.value;
+                          setNumberTexts((prev) => ({ ...prev, [field.key]: text }));
+                          if (text.trim() === '') {
+                            onPickField(field.key, undefined);
+                            return;
+                          }
+                          const parsed = Number(text);
+                          if (Number.isFinite(parsed)) onPickField(field.key, parsed);
+                        }}
                         className={`${FIELD_INPUT} h-9 px-2.5 font-sans text-[12.5px]`}
                         data-testid={`node-editor-field-${field.key}`}
                       />

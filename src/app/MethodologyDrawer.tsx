@@ -538,7 +538,9 @@ export function MethodologyDrawer({
                 if (!entry || entry.status === 'dismissed') return null;
                 const { node, status, editingOpen } = entry;
                 const linkedEdges = session.edges.filter((e) => e.from === key || e.to === key);
-                const descriptors = fieldDescriptors(node.type).filter((d) => d.kind === 'enum' || d.kind === 'string');
+                const descriptors = fieldDescriptors(node.type).filter(
+                  (d) => d.kind === 'enum' || d.kind === 'string' || d.kind === 'number',
+                );
 
                 return (
                   <div
@@ -625,18 +627,25 @@ export function MethodologyDrawer({
                             <label key={d.key} className="flex items-center justify-between gap-2">
                               <span className={MONO}>{humanize(d.key)}</span>
                               <input
-                                type="text"
+                                type={d.kind === 'number' ? 'number' : 'text'}
+                                step={d.kind === 'number' && !d.integer ? 'any' : undefined}
                                 value={String(node.fields[d.key] ?? '')}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  let value: unknown = raw || undefined;
+                                  if (d.kind === 'number') {
+                                    const parsed = Number(raw);
+                                    value = raw.trim() !== '' && Number.isFinite(parsed) ? parsed : undefined;
+                                  }
                                   updateCandidate(key, (prev) => ({
                                     ...prev,
                                     edited: true,
                                     node: {
                                       ...prev.node,
-                                      fields: { ...prev.node.fields, [d.key]: e.target.value || undefined },
+                                      fields: { ...prev.node.fields, [d.key]: value },
                                     },
-                                  }))
-                                }
+                                  }));
+                                }}
                                 className="h-7 px-2 bg-panel border border-rule-strong rounded-[6px] font-sans text-[11px]"
                                 data-testid={`methodology-edit-field-${key}-${d.key}`}
                               />
@@ -778,6 +787,30 @@ export function MethodologyDrawer({
                       data-testid={`btn-export-instrument-json-${inst.id}`}
                     >
                       JSON
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleExportInstrument(inst.id, 'questionnaire')}
+                      data-testid={`btn-export-instrument-questionnaire-${inst.id}`}
+                    >
+                      Questionnaire
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleExportInstrument(inst.id, 'interview-guide')}
+                      data-testid={`btn-export-instrument-interview-guide-${inst.id}`}
+                    >
+                      Interview guide
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleExportInstrument(inst.id, 'observation-protocol')}
+                      data-testid={`btn-export-instrument-observation-protocol-${inst.id}`}
+                    >
+                      Observation protocol
                     </Button>
                   </div>
                 </div>
