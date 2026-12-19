@@ -60,8 +60,11 @@ export function TwoFactorPage(): JSX.Element {
         return;
       }
       await refresh();
-      // Stays busy until the destination loads.
-      window.location.href = destination;
+      // The session exists now; the router takes over so the destination's
+      // guard sees the refreshed account.
+      navigate(destination);
+      submitting.current = false;
+      setIsSubmitting(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That code could not be verified. Try again.');
       submitting.current = false;
