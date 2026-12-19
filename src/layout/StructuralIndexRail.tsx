@@ -88,6 +88,10 @@ export interface StructuralIndexRailProps {
   readonly onOpenMethodology?: (() => void) | undefined;
   readonly isMethodologyOpen?: boolean;
   readonly methodologyDisabled?: boolean;
+  /** Open the Data & Analysis workspace. Omitted when unavailable. */
+  readonly onOpenDataWorkspace?: (() => void) | undefined;
+  readonly isDataWorkspaceOpen?: boolean;
+  readonly dataWorkspaceDisabled?: boolean;
   /** Extension slot for Data & Analysis tools. */
   readonly dataAnalysisSlot?: ReactNode;
   /** Open Settings. */
@@ -158,6 +162,9 @@ export function StructuralIndexRail({
   onOpenMethodology,
   isMethodologyOpen = false,
   methodologyDisabled = false,
+  onOpenDataWorkspace,
+  isDataWorkspaceOpen = false,
+  dataWorkspaceDisabled = false,
   dataAnalysisSlot,
   onOpenSettings,
   onOpenProfile,
@@ -586,6 +593,19 @@ export function StructuralIndexRail({
 
           {dataAnalysisSlot ? (
             <div data-testid="rail-data-analysis-slot">{dataAnalysisSlot}</div>
+          ) : onOpenDataWorkspace ? (
+            renderNavButton({
+              icon: <DataAnalysisIcon className="w-4 h-4" />,
+              label: 'Data & Analysis',
+              description: 'Datasets & quality',
+              testId: 'rail-data-analysis',
+              isActive: isDataWorkspaceOpen,
+              isDisabled: dataWorkspaceDisabled,
+              onClick: onOpenDataWorkspace,
+              title: 'Datasets, column mapping, working copies and data quality',
+              ariaLabel: 'Data & Analysis',
+              ariaPressed: isDataWorkspaceOpen,
+            })
           ) : (
             <button
               type="button"
