@@ -160,7 +160,11 @@ function ProfileContent(): JSX.Element {
   };
 
   return (
-    <AccountLayout title="Profile" lede="Your name, sign-in email and password.">
+    <AccountLayout
+      title="Profile"
+      lede="Your name, sign-in email and password."
+      activePage="profile"
+    >
       <div className="flex flex-col gap-4" data-testid="profile-page">
         <SectionCard title="Display name" description="This is how you appear on projects you own or collaborate on.">
           <div className="flex items-center gap-3">

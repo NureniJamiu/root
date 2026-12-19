@@ -172,6 +172,7 @@ describe('App Router & Auth Gating Structure', () => {
 
     expect(await screen.findByTestId('settings-page', {}, LAZY)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
-    expect(screen.queryByTestId('rail-user-profile')).not.toBeInTheDocument();
+    expect(screen.getByTestId('rail-user-profile')).toHaveTextContent('test@root.app');
+    expect(screen.getByTestId('btn-settings')).toHaveAttribute('aria-current', 'page');
   });
 });

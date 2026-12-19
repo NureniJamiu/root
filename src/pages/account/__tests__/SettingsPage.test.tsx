@@ -24,6 +24,11 @@ vi.mock('../../../routing', () => ({
   useRouter: () => ({ navigate: mocks.navigate, pathname: window.location.pathname }),
 }));
 
+vi.mock('../../../lib/projects-api', () => ({
+  fetchProjects: async () => [],
+  createProjectApi: async () => null,
+}));
+
 const CONFIG: AiConfig = {
   enabled: true,
   plan: 'pro',
@@ -132,12 +137,18 @@ describe('SettingsPage', () => {
     window.history.pushState({}, '', '/settings?tab=security');
   });
 
-  it('navigates between account pages from the shared header', () => {
+  it('navigates between account pages and the workspace from the shared rail', () => {
     render(<SettingsPage />);
 
-    fireEvent.click(screen.getByTestId('account-nav-profile'));
+    expect(screen.getByTestId('structural-index-rail')).toBeInTheDocument();
+    expect(screen.getByTestId('btn-settings')).toHaveAttribute('aria-current', 'page');
+
+    fireEvent.click(screen.getByTestId('rail-user-profile'));
+    fireEvent.click(screen.getByTestId('profile-menu-profile'));
     expect(mocks.navigate).toHaveBeenCalledWith('/profile');
-    fireEvent.click(screen.getByTestId('account-nav-workspace'));
+
+    fireEvent.click(screen.getByTestId('rail-nav-canvas'));
     expect(mocks.navigate).toHaveBeenCalledWith('/dashboard');
+    expect(localStorage.getItem('root-ui:view-mode')).toBe('canvas');
   });
 });

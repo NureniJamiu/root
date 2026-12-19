@@ -190,7 +190,11 @@ function SettingsContent(): JSX.Element {
   };
 
   return (
-    <AccountLayout title="Settings" lede="Appearance, AI tools, security and your plan in one place.">
+    <AccountLayout
+      title="Settings"
+      lede="Appearance, AI tools, security and your plan in one place."
+      activePage="settings"
+    >
       <div data-testid="settings-page">
         <div
           role="tablist"

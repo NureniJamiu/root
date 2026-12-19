@@ -94,6 +94,8 @@ export interface StructuralIndexRailProps {
   readonly onOpenSettings?: (() => void) | undefined;
   /** Open the profile page. */
   readonly onOpenProfile?: (() => void) | undefined;
+  /** Highlight the account page currently being shown. */
+  readonly activePage?: 'profile' | 'settings' | undefined;
   /** Open Root Academy (the guide popover's learning link). */
   readonly onOpenAcademy?: (() => void) | undefined;
   /** Open the Checks panel. */
@@ -161,6 +163,7 @@ export function StructuralIndexRail({
   dataAnalysisSlot,
   onOpenSettings,
   onOpenProfile,
+  activePage,
   onOpenAcademy,
   onOpenChecks,
   isChecksOpen = false,
@@ -804,7 +807,12 @@ export function StructuralIndexRail({
               type="button"
               onClick={onOpenSettings}
               title="Settings"
-              className="w-full h-8 px-2.5 flex items-center gap-2 rounded-[6px] font-sans text-[12.5px] text-ink-3 hover:bg-subtle hover:text-ink-strong transition-colors cursor-pointer"
+              aria-current={activePage === 'settings' ? 'page' : undefined}
+              className={`w-full h-8 px-2.5 flex items-center gap-2 rounded-[6px] font-sans text-[12.5px] transition-colors cursor-pointer ${
+                activePage === 'settings'
+                  ? 'bg-sunken-2 text-ink-strong font-medium'
+                  : 'text-ink-3 hover:bg-subtle hover:text-ink-strong'
+              }`}
               data-testid="btn-settings"
             >
               <SettingsIcon className="w-4 h-4 text-muted" />
@@ -881,8 +889,9 @@ export function StructuralIndexRail({
                 onClick={() => togglePopover('profile')}
                 aria-haspopup="menu"
                 aria-expanded={openPopover === 'profile'}
+                aria-current={activePage === 'profile' ? 'page' : undefined}
                 className={`w-full flex items-center gap-2.5 px-2 py-2 rounded-[6px] text-left transition-colors cursor-pointer ${
-                  openPopover === 'profile' ? 'bg-sunken-2' : 'hover:bg-subtle'
+                  openPopover === 'profile' || activePage === 'profile' ? 'bg-sunken-2' : 'hover:bg-subtle'
                 }`}
                 title="Account"
                 data-testid="rail-user-profile"
