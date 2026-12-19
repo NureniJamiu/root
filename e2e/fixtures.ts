@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
  * projects are deleted through the projects API when the test ends.
  */
 
-const PASSWORD = 'e2e-password-123!';
+export const PASSWORD = 'e2e-password-123!';
 
 function appOrigin(baseURL: string | undefined): string {
   return new URL(baseURL ?? 'http://localhost:5273').origin;

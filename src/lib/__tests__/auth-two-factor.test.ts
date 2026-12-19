@@ -127,7 +127,9 @@ describe('two-factor authentication flow', () => {
     const sessionCookie = cookieHeader(verifyRes, challengeCookie);
     expect(sessionCookie).toContain('better-auth.session_token=');
     const session = await call('/get-session', { method: 'GET', cookie: sessionCookie });
-    expect((await session.json()).user.email).toBe(email);
+    const sessionBody = await session.json();
+    expect(sessionBody.user.email).toBe(email);
+    expect(sessionBody.user.twoFactorEnabled).toBe(true);
 
     // A backup code works once and is then rejected.
     const secondSignIn = await call('/sign-in/email', { body: { email, password: PASSWORD } });
@@ -162,6 +164,7 @@ describe('two-factor authentication flow', () => {
     const plainSignIn = await call('/sign-in/email', { body: { email, password: PASSWORD } });
     const plainBody = await plainSignIn.json();
     expect(plainBody.twoFactorRedirect).toBeUndefined();
+    expect(plainBody.user.twoFactorEnabled).toBe(false);
     expect(cookieHeader(plainSignIn)).toContain('better-auth.session_token=');
   });
 });
