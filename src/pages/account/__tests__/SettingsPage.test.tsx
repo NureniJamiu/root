@@ -120,6 +120,18 @@ describe('SettingsPage', () => {
     expect(screen.getByTestId('billing-section')).toBeInTheDocument();
   });
 
+  it('shows the Security tab with two-factor settings', () => {
+    render(<SettingsPage />);
+
+    fireEvent.click(screen.getByTestId('settings-tab-security'));
+    expect(window.location.search).toBe('?tab=security');
+    expect(screen.getByTestId('settings-panel-security')).toBeInTheDocument();
+    expect(screen.getByTestId('mfa-card')).toBeInTheDocument();
+    expect(screen.getByTestId('mfa-status')).toHaveTextContent('Off');
+
+    window.history.pushState({}, '', '/settings?tab=security');
+  });
+
   it('navigates between account pages from the shared header', () => {
     render(<SettingsPage />);
 

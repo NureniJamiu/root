@@ -15,19 +15,21 @@ import { useRouter } from '../../routing';
 import { setThemePreference, useTheme } from '../../theme/theme';
 import type { ThemePreference } from '../../theme/theme';
 import { AccountLayout } from './AccountLayout';
+import { SecurityPanel } from './SecurityPanel';
 
-type SettingsTab = 'general' | 'ai' | 'billing';
+type SettingsTab = 'general' | 'ai' | 'security' | 'billing';
 
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; testId: string }> = [
   { id: 'general', label: 'General & Appearance', testId: 'settings-tab-general' },
   { id: 'ai', label: 'AI & Models', testId: 'settings-tab-ai' },
+  { id: 'security', label: 'Security', testId: 'settings-tab-security' },
   { id: 'billing', label: 'Plan & Billing', testId: 'settings-tab-billing' },
 ];
 
 function readInitialTab(): SettingsTab {
   if (typeof window === 'undefined') return 'general';
   const tab = new URLSearchParams(window.location.search).get('tab');
-  return tab === 'ai' || tab === 'billing' ? tab : 'general';
+  return tab === 'ai' || tab === 'security' || tab === 'billing' ? tab : 'general';
 }
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string; hint: string }> = [
@@ -188,7 +190,7 @@ function SettingsContent(): JSX.Element {
   };
 
   return (
-    <AccountLayout title="Settings" lede="Appearance, AI tools and your plan in one place.">
+    <AccountLayout title="Settings" lede="Appearance, AI tools, security and your plan in one place.">
       <div data-testid="settings-page">
         <div
           role="tablist"
@@ -228,6 +230,11 @@ function SettingsContent(): JSX.Element {
           {tab === 'ai' && (
             <div data-testid="settings-panel-ai">
               <AiSettingsPanel />
+            </div>
+          )}
+          {tab === 'security' && (
+            <div data-testid="settings-panel-security">
+              <SecurityPanel />
             </div>
           )}
           {tab === 'billing' && <BillingPanel />}
