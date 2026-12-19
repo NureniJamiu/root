@@ -32,8 +32,12 @@ Run these in the project folder.
    npx wrangler secret put GOOGLE_GENERATIVE_AI_API_KEY
    npx wrangler secret put RESEND_API_KEY       # optional
    ```
-   Never change `AI_KEY_SECRET` after launch: it encrypts the API keys people
-   save, and a new value makes every saved key unreadable.
+   Never change `BETTER_AUTH_SECRET` after launch without planning for the
+   fallout: it signs sessions and encrypts saved two-factor secrets and
+   backup codes, so rotating it signs everyone out and leaves accounts with
+   two-factor authentication unable to verify until their two-factor record is
+   cleared. Never change `AI_KEY_SECRET` after launch: it encrypts the API keys
+   people save, and a new value makes every saved key unreadable.
 6. **Deploy.** `npm run cf:deploy`. This builds the app, creates the tables
    in D1 (`migrations/`) and uploads the Worker. It ends by printing your URL,
    `https://root.<your-subdomain>.workers.dev`.
@@ -53,7 +57,7 @@ Plain settings are under `vars` in `wrangler.jsonc`; secrets are set with
 
 | Setting | Where | |
 | --- | --- | --- |
-| `BETTER_AUTH_SECRET` | secret | Required. Signs sessions. |
+| `BETTER_AUTH_SECRET` | secret | Required. Signs sessions and encrypts two-factor secrets and backup codes. Keep it stable: rotating it signs everyone out and breaks existing two-factor setups. |
 | `AI_KEY_SECRET` | secret | Encrypts saved API keys. Set once, keep forever. |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | secret | Turns AI on (Gemini free tier). Google may use free-tier prompts to improve its products. |
 | `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`, `OPENALEX_API_KEY` | secret | Optional. |
