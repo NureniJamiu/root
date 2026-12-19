@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-import type { Canvas, Edge, Node } from '../../data/types';
+import type { Canvas, Node } from '../../data/types';
 import { evaluateAnalysisGate, techniqueAvailability } from '../analysis-methods';
 
 function node(id: string, type: Node['type'], fields: Record<string, unknown> = {}): Node {
@@ -16,18 +16,7 @@ function node(id: string, type: Node['type'], fields: Record<string, unknown> = 
   } as unknown as Node;
 }
 
-function edge(source: string, target: string, relationType: Edge['relationType']): Edge {
-  return {
-    id: `${source}-${target}-${relationType}`,
-    source,
-    target,
-    relationType,
-    sourceSide: 'right',
-    targetSide: 'left',
-  } as unknown as Edge;
-}
-
-function canvas(nodes: Node[], edges: Edge[] = []): Canvas {
+function canvas(nodes: Node[], edges: Canvas['edges'] = []): Canvas {
   return {
     id: 'p1',
     schemaVersion: 3,

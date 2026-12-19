@@ -79,7 +79,7 @@ export type AnalysisResultSummary = Omit<AnalysisResult, 'script'>;
 
 export class AnalysisError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 422 | 503,
+    readonly status: 400 | 404 | 409 | 413 | 422 | 503,
     readonly code:
       | 'invalid'
       | 'not-found'
@@ -540,7 +540,7 @@ export function createAnalysisStore(
     );
     if (script.length > ANALYSIS_SCRIPT_MAX) {
       throw new AnalysisError(
-        413 as 400,
+        413,
         'too-large',
         'The selected columns and rows are too large to embed in an inspectable script. Exclude rows in a working copy or import the external result.',
       );
