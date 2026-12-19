@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { twoFactor } from 'better-auth/plugins';
 import type Database from 'better-sqlite3';
 
 import type { D1Database } from './cloudflare';
@@ -46,6 +47,17 @@ export function createAuth({ database, appUrl, rateLimitInDatabase = false, vali
         updateEmailWithoutVerification: true,
       },
     },
+    plugins: [
+      // TOTP authenticator app + single-use backup codes, optional per user.
+      // The TOTP secret and backup codes are stored encrypted with a key
+      // derived from BETTER_AUTH_SECRET; rotating that secret breaks existing
+      // MFA setups (users would need to recover with a backup code first).
+      twoFactor({
+        issuer: 'Root',
+        totpOptions: { digits: 6, period: 30 },
+        backupCodeOptions: { storeBackupCodes: 'encrypted' },
+      }),
+    ],
     // On by default in production; the limits for sign-in and reset are stricter.
     rateLimit: {
       window: 60,
@@ -53,6 +65,10 @@ export function createAuth({ database, appUrl, rateLimitInDatabase = false, vali
       customRules: {
         '/sign-in/email': { window: 60, max: 10 },
         '/request-password-reset': { window: 60, max: 5 },
+        '/two-factor/verify-totp': { window: 60, max: 10 },
+        '/two-factor/verify-backup-code': { window: 60, max: 10 },
+        '/two-factor/enable': { window: 60, max: 10 },
+        '/two-factor/disable': { window: 60, max: 10 },
       },
       ...(rateLimitInDatabase ? { storage: 'database' as const } : {}),
     },

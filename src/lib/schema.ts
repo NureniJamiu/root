@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS "user" (
   "emailVerified" INTEGER NOT NULL DEFAULT 0,
   "image"         TEXT,
   "createdAt"     TEXT NOT NULL,
-  "updatedAt"     TEXT NOT NULL
+  "updatedAt"     TEXT NOT NULL,
+  "twoFactorEnabled" INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS "session" (
@@ -68,6 +69,19 @@ CREATE TABLE IF NOT EXISTS "rateLimit" (
   "count"       INTEGER NOT NULL,
   "lastRequest" INTEGER NOT NULL
 );
+
+-- Better Auth's two-factor plugin: one TOTP secret and encrypted backup codes per user.
+CREATE TABLE IF NOT EXISTS "twoFactor" (
+  "id"                      TEXT PRIMARY KEY NOT NULL,
+  "secret"                  TEXT NOT NULL,
+  "backupCodes"             TEXT NOT NULL,
+  "userId"                  TEXT NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE,
+  "verified"                INTEGER,
+  "failedVerificationCount" INTEGER,
+  "lockedUntil"             TEXT
+);
+CREATE INDEX IF NOT EXISTS "twoFactor_secret_idx" ON "twoFactor" ("secret");
+CREATE INDEX IF NOT EXISTS "twoFactor_userId_idx" ON "twoFactor" ("userId");
 `;
 
 /** Projects (canvases) and the images on their cards. */
@@ -556,6 +570,7 @@ function addMissingColumn(db: Database.Database, table: string, column: string, 
 function migrateLocalSchema(db: Database.Database): void {
   addMissingColumn(db, 'project', 'deletedAt', 'TEXT');
   addMissingColumn(db, 'project', 'purgeAfter', 'TEXT');
+  addMissingColumn(db, 'user', 'twoFactorEnabled', 'INTEGER');
   addMissingColumn(db, 'ai_usage', 'projectId', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedAt', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedBy', 'TEXT');
