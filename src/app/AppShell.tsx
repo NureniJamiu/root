@@ -67,6 +67,7 @@ import { draftFromSelection } from '../editor/draftFromSelection';
 import { uploadAsset } from '../lib/documents-api';
 import {
   AppHeader,
+  DashboardLayout,
   DownloadIcon,
   HistoryIcon,
   IntegrityIcon,
@@ -1055,23 +1056,9 @@ export function AppShell(): JSX.Element {
   return (
     <DocumentEditorContext.Provider value={editorServices}>
     <ToolbarCallbacksProvider value={callbacks}>
-      <div
-        id="root-app"
-        className="w-screen h-screen flex bg-canvas overflow-hidden select-none"
-        style={{
-          width: '100vw',
-          height: '100vh',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Left: Projects sidebar — full height, owns brand + account */}
-        <div
-          className={`h-full transition-[width,opacity] duration-200 ease-out shrink-0 overflow-hidden ${
-            isProjectsOpen ? 'w-[264px] opacity-100' : 'w-0 opacity-0 pointer-events-none'
-          }`}
-          aria-hidden={!isProjectsOpen}
-        >
+      <DashboardLayout
+        isSidebarOpen={isProjectsOpen}
+        rail={
           <StructuralIndexRail
             nodeCount={canvas.nodes.length}
             onClose={() => setProjectsOpen(false)}
@@ -1110,11 +1097,10 @@ export function AppShell(): JSX.Element {
             onOpenProfile={() => navigateTo('/profile')}
             onOpenAcademy={() => navigateTo('/learn')}
           />
-        </div>
-
-        {/* Right: workbench column (header above canvas + inspector) */}
-        <div className="flex-1 min-w-0 h-full flex flex-col">
-          <AppHeader
+        }
+        header={
+          <>
+            <AppHeader
             title={canvas.title || 'Untitled Project'}
             titleMaxLength={CANVAS_TITLE_MAX}
             onTitleChange={(title) => canvasActions.setTitle(title)}
@@ -1239,7 +1225,9 @@ export function AppShell(): JSX.Element {
               </span>
             </div>
           )}
-
+          </>
+        }
+      >
           <div ref={workRef} className="flex-1 min-h-0 w-full flex overflow-hidden relative">
             {/* Evidence Library screen (never unmounts canvas so work is preserved) */}
             {showLibrary && (
@@ -1464,7 +1452,6 @@ export function AppShell(): JSX.Element {
               />
             )}
           </div>
-        </div>
 
         {/* Node editor — rendered as a fixed overlay when a node is open. */}
         {openNodeId !== null && (
@@ -1546,7 +1533,7 @@ export function AppShell(): JSX.Element {
             onClose={() => setIsExportOpen(false)}
           />
         )}
-      </div>
+      </DashboardLayout>
     </ToolbarCallbacksProvider>
     </DocumentEditorContext.Provider>
   );

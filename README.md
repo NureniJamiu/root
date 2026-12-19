@@ -8,7 +8,7 @@ A visual canvas for research. Connect topics, findings, questions and conclusion
 - **Canvas**: cards with formatted notes and images, connectors, collapse and reveal, undo.
 - **Documents**: a TipTap editor next to the canvas. Type `@` to cite an idea, `/` for blocks, drag a card in to embed it, select text and choose *Make idea* to send it to the canvas, or draft a whole document from a branch. Cards show which documents cite them.
 - **AI (optional)**: map a topic into a starting tree of ideas, suggest ideas connected to one idea, draft a document from a branch with citations, and rewrite selected text. Suggestions appear as dashed cards you accept or discard. Runs on Google Gemini by default (free tier), or Claude, OpenRouter or a local Ollama; people can add their own keys.
-- **Accounts**: email and password (Better Auth), with password reset by email. Everything is saved to the server per user.
+- **Accounts**: email and password (Better Auth), with optional TOTP two-factor authentication (authenticator app and backup codes) and password reset by email. Everything is saved to the server per user.
 - **Collaboration**: invite a supervisor to read a project, comment on individual cards, and see what a comment touches; invite a viewer to read without commenting. Roles are shown in the project rail. Invites are email-bound and expire after seven days.
 - **History, export and trash**: the owner gets an append-only change history with checkpoints to restore, a JSON or ZIP export of the project, and a 30-day trash with restore and permanent purge.
 - **Integrity**: one drawer that counts where cards came from, lists each AI contribution, checks citations, collects contradictions and limitations, and says plainly that it detects neither plagiarism nor AI authorship.
@@ -72,7 +72,7 @@ Set these in the host's environment (see `.env.example`):
 
 | Variable | |
 | --- | --- |
-| `BETTER_AUTH_SECRET` | Required. The server refuses to start in production without it. |
+| `BETTER_AUTH_SECRET` | Required. Signs sessions and reset tokens, and encrypts two-factor secrets and backup codes. Keep it stable: rotating it signs everyone out and locks out people with two-factor authentication until an operator removes their two-factor record. |
 | `BETTER_AUTH_URL`, `VITE_APP_URL` | The public URL, e.g. `https://root.example.com`. |
 | `DATABASE_PATH` | A file on a persistent disk, e.g. `/var/data/root.db`. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sends password reset email. `EMAIL_FROM` must be on a domain verified in Resend. |

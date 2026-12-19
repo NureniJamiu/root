@@ -30,6 +30,11 @@ vi.mock('../../../routing', () => ({
   useRouter: () => ({ navigate: mocks.navigate, pathname: '/profile' }),
 }));
 
+vi.mock('../../../lib/projects-api', () => ({
+  fetchProjects: async () => [],
+  createProjectApi: async () => null,
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.updateUser.mockResolvedValue({ error: null });
