@@ -34,6 +34,7 @@ export interface ProjectLifecycleDeps {
   readonly documents: Pick<DocumentStore, 'removeProjectStatements' | 'removeProjectBlobs'>;
   readonly datasets?: RemovalStatements;
   readonly analyses?: RemovalStatements;
+  readonly qualitative?: RemovalStatements;
   readonly searchIndex: RemovalStatements;
   readonly comments: Pick<CommentStore, 'removeProjectStatements'>;
   readonly audit: Pick<AuditStore, 'record' | 'removeProjectStatements'>;
@@ -99,6 +100,7 @@ export function createProjectLifecycle(deps: ProjectLifecycleDeps) {
       ...deps.documents.removeProjectStatements(projectId),
       ...(deps.datasets ? deps.datasets.removeProjectStatements(projectId) : []),
       ...(deps.analyses ? deps.analyses.removeProjectStatements(projectId) : []),
+      ...(deps.qualitative ? deps.qualitative.removeProjectStatements(projectId) : []),
       ...deps.searchIndex.removeProjectStatements(projectId),
       ...deps.comments.removeProjectStatements(projectId),
       ...deps.audit.removeProjectStatements(projectId),

@@ -32,6 +32,8 @@ import { createDatasetRouter } from './dataset-api';
 import { createDatasetStore } from './dataset-store';
 import { createAnalysisRouter } from './analysis-api';
 import { createAnalysisStore } from './analysis-store';
+import { createQualitativeRouter } from './qualitative-api';
+import { createQualitativeStore } from './qualitative-store';
 import { unavailableAnalysisRunner } from './analysis-methods';
 import type { AnalysisRunner } from './analysis-methods';
 import { createFormattingStore, FormattingError } from './formatting-store';
@@ -214,6 +216,7 @@ export async function createApp({
   const analyses = createAnalysisStore(sql, datasets, {
     runner: analysisRunner ?? unavailableAnalysisRunner(),
   });
+  const qualitative = createQualitativeStore(sql, datasets);
   const comments = createCommentStore(sql);
   // History snapshots are blob-backed on Workers and stored in `project_asset`
   // on Node, so the drawer has versions to restore in both runtimes.
@@ -231,6 +234,7 @@ export async function createApp({
     documents,
     datasets,
     analyses,
+    qualitative,
     searchIndex,
     comments,
     audit,
@@ -1192,6 +1196,29 @@ export async function createApp({
     '/api/projects/:pid/analyses',
     createAnalysisRouter({
       store: analyses,
+      audit: (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, 'researcher', {
+          action: event.action,
+          objectKind: event.objectKind,
+          objectId: event.objectId,
+          summary: event.summary,
+          ...(event.metadata ? { metadata: event.metadata } : {}),
+        }),
+    }),
+  );
+
+  /* ------------------------------------------------------------------------ */
+  /* Qualitative Coding API Routes                                            */
+  /* ------------------------------------------------------------------------ */
+
+  app.use(
+    '/api/projects/:pid/qualitative',
+    requireProject((req) => (req.method === 'GET' ? 'view' : 'edit')),
+  );
+  app.use(
+    '/api/projects/:pid/qualitative',
+    createQualitativeRouter({
+      store: qualitative,
       audit: (projectId, actorId, event) =>
         recordAudit(projectId, actorId, 'researcher', {
           action: event.action,
