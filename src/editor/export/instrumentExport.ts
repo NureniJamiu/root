@@ -9,7 +9,13 @@
 import { orient } from '../../data';
 import type { Canvas, Node, UUID } from '../../data';
 
-export type InstrumentExportFormat = 'markdown' | 'docx' | 'json';
+export type InstrumentExportFormat =
+  | 'markdown'
+  | 'docx'
+  | 'json'
+  | 'questionnaire'
+  | 'interview-guide'
+  | 'observation-protocol';
 
 export interface TracedTarget {
   readonly id: UUID;
@@ -30,6 +36,9 @@ export interface ExportedInstrumentItem {
   readonly scalePoints?: string;
   readonly options: readonly string[];
   readonly required: boolean;
+  readonly validationMin?: number;
+  readonly validationMax?: number;
+  readonly maxLength?: number;
   readonly measuresVariables: readonly TracedVariable[];
   readonly addressesObjectives: readonly TracedTarget[];
   readonly addressesQuestions: readonly TracedTarget[];
@@ -52,6 +61,9 @@ const EXTENSIONS: Record<InstrumentExportFormat, string> = {
   markdown: 'md',
   docx: 'docx',
   json: 'json',
+  questionnaire: 'md',
+  'interview-guide': 'md',
+  'observation-protocol': 'md',
 };
 
 export function instrumentExportFileName(title: string, format: InstrumentExportFormat): string {
@@ -117,6 +129,18 @@ export function buildInstrumentModel(
       ? itemNode.fields.options.filter((s): s is string => typeof s === 'string')
       : [];
     const required = itemNode.fields.required === true;
+    const validationMin =
+      typeof itemNode.fields.validationMin === 'number' && Number.isFinite(itemNode.fields.validationMin)
+        ? itemNode.fields.validationMin
+        : undefined;
+    const validationMax =
+      typeof itemNode.fields.validationMax === 'number' && Number.isFinite(itemNode.fields.validationMax)
+        ? itemNode.fields.validationMax
+        : undefined;
+    const maxLength =
+      typeof itemNode.fields.maxLength === 'number' && Number.isFinite(itemNode.fields.maxLength)
+        ? itemNode.fields.maxLength
+        : undefined;
 
     const measuresVariables: TracedVariable[] = [...(itemMeasures.get(itemNode.id) ?? [])]
       .map((id) => byId.get(id))
@@ -149,6 +173,9 @@ export function buildInstrumentModel(
       ...(scalePoints ? { scalePoints } : {}),
       options,
       required,
+      ...(validationMin !== undefined ? { validationMin } : {}),
+      ...(validationMax !== undefined ? { validationMax } : {}),
+      ...(maxLength !== undefined ? { maxLength } : {}),
       measuresVariables,
       addressesObjectives,
       addressesQuestions,
@@ -240,6 +267,169 @@ export function instrumentToMarkdown(model: ExportedInstrumentModel): string {
     );
   }
 
+  lines.push('');
+  return lines.join('\n');
+}
+
+function validationSummary(item: ExportedInstrumentItem): string {
+  const parts: string[] = [];
+  if (item.required) parts.push('required');
+  const min = item.validationMin;
+  const max = item.validationMax;
+  if (min !== undefined || max !== undefined) {
+    parts.push(`${min !== undefined ? min : '−∞'} to ${max !== undefined ? max : '∞'}`);
+  }
+  if (item.maxLength !== undefined) parts.push(`max ${item.maxLength} characters`);
+  if (item.responseFormat === 'likert' || item.responseFormat === 'observation-rating') {
+    const pts = Number(item.scalePoints);
+    if (Number.isFinite(pts) && pts > 0 && min === undefined && max === undefined) {
+      parts.push(`1 to ${pts}`);
+    }
+  }
+  return parts.length > 0 ? `Validation: ${parts.join('; ')}.` : '';
+}
+
+function formatQuestionnaireResponse(item: ExportedInstrumentItem): string {
+  const pts = Number(item.scalePoints);
+  if (
+    (item.responseFormat === 'likert' || item.responseFormat === 'observation-rating') &&
+    Number.isFinite(pts) &&
+    pts > 0
+  ) {
+    const labels =
+      item.options.length === pts
+        ? item.options
+        : Array.from({ length: pts }, (_, i) => item.options[i] ?? '');
+    const rows = Array.from({ length: pts }, (_, i) => {
+      const label = labels[i];
+      return label ? `- [ ] ${i + 1} — ${label}` : `- [ ] ${i + 1}`;
+    });
+    return `_Scale (1–${pts}):_\n${rows.join('\n')}`;
+  }
+  if (item.options.length > 0) {
+    return item.options.map((opt) => `- [ ] ${opt}`).join('\n');
+  }
+  switch (item.responseFormat) {
+    case 'binary':
+      return '- [ ] Yes\n- [ ] No';
+    case 'numeric': {
+      const range = validationSummary(item);
+      return `_Numeric response:_ \`__________\`${range ? `\n\n_${range}_` : ''}`;
+    }
+    case 'observation-rating':
+      return '_Rating (1–5):_ `[ 1 ]  [ 2 ]  [ 3 ]  [ 4 ]  [ 5 ]`';
+    case 'open-ended':
+    default:
+      return '_Open response:_\n\n> ________________________________________________';
+  }
+}
+
+function objectiveSections(model: ExportedInstrumentModel): Array<{ title: string; items: ExportedInstrumentItem[] }> {
+  const sections: Array<{ title: string; items: ExportedInstrumentItem[] }> = [];
+  for (const item of model.items) {
+    const title = item.addressesObjectives[0]?.title ?? 'General prompts';
+    let section = sections.find((s) => s.title === title);
+    if (!section) {
+      section = { title, items: [] };
+      sections.push(section);
+    }
+    section.items.push(item);
+  }
+  return sections;
+}
+
+/** Render a structured questionnaire ready to administer externally. */
+export function instrumentToQuestionnaire(model: ExportedInstrumentModel): string {
+  const lines: string[] = [];
+  lines.push(`# ${model.instrument.title} — Questionnaire`);
+  lines.push(
+    `*Project: ${model.projectTitle}${model.instrument.kind ? ` · Instrument kind: ${model.instrument.kind}` : ''}*`,
+  );
+  if (model.instrument.notes) lines.push('', model.instrument.notes);
+  lines.push('', '## Instructions', '', 'Please answer each question below. Items marked *(Required)* must be completed.');
+  lines.push('', '## Questions');
+  if (model.items.length === 0) {
+    lines.push('', '_No items have been added to this instrument yet._');
+  } else {
+    for (const item of model.items) {
+      lines.push('', `### Q${item.number}. ${item.prompt}${item.required ? ' *(Required)*' : ''}`);
+      if (item.notes) lines.push('', item.notes);
+      lines.push('', formatQuestionnaireResponse(item));
+      const validation = validationSummary(item);
+      if (validation) lines.push('', `_${validation}_`);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** Render an interview or observation guide grouped by the objective each prompt addresses. */
+export function instrumentToInterviewGuide(model: ExportedInstrumentModel): string {
+  const lines: string[] = [];
+  lines.push(`# ${model.instrument.title} — Interview Guide`);
+  lines.push(`*Project: ${model.projectTitle}*`);
+  if (model.instrument.notes) lines.push('', model.instrument.notes);
+  lines.push('', '## Notes for the interviewer', '', '- Ask each prompt in a neutral tone and record responses verbatim where consented.', '- Follow up on relevant points without leading the participant.');
+  if (model.items.length === 0) {
+    lines.push('', '_No prompts have been added to this instrument yet._');
+  } else {
+    for (const section of objectiveSections(model)) {
+      lines.push('', `## ${section.title}`);
+      for (const item of section.items) {
+        lines.push('', `### Prompt ${item.number}. ${item.prompt}`);
+        if (item.notes) lines.push('', item.notes);
+        const validation = validationSummary(item);
+        if (validation) lines.push('', `_${validation}_`);
+        const traces = [
+          ...item.measuresVariables.map((v) => `${v.title}${v.measurementLevel ? ` (${v.measurementLevel})` : ''}`),
+          ...item.addressesQuestions.map((q) => q.title),
+        ];
+        if (traces.length > 0) lines.push('', `_Traceability: ${traces.join('; ')}_`);
+        lines.push('', '- [ ] Prompt asked', '- [ ] Follow-up / probes: ________________________________');
+      }
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** Render an observation checklist / protocol with response scales and validation rules. */
+export function instrumentToObservationProtocol(model: ExportedInstrumentModel): string {
+  const lines: string[] = [];
+  lines.push(`# ${model.instrument.title} — Observation Protocol`);
+  lines.push(
+    `*Project: ${model.projectTitle}${model.instrument.kind ? ` · Instrument kind: ${model.instrument.kind}` : ''}*`,
+  );
+  if (model.instrument.notes) lines.push('', model.instrument.notes);
+  lines.push('', '## Observation checklist');
+  if (model.items.length === 0) {
+    lines.push('', '_No observation items have been added to this instrument yet._');
+  } else {
+    for (const item of model.items) {
+      lines.push('', `### ${item.number}. ${item.prompt}${item.required ? ' *(Required)*' : ''}`);
+      if (item.notes) lines.push('', item.notes);
+      const traces = [
+        ...item.measuresVariables.map((v) => `${v.title}${v.measurementLevel ? ` (${v.measurementLevel})` : ''}`),
+        ...item.addressesObjectives.map((o) => o.title),
+        ...item.addressesQuestions.map((q) => q.title),
+      ];
+      if (traces.length > 0) lines.push('', `_Traceability: ${traces.join('; ')}_`);
+      lines.push('', formatQuestionnaireResponse(item));
+      const validation = validationSummary(item);
+      if (validation) lines.push('', `_${validation}_`);
+    }
+  }
+  lines.push('', '---', '', '## Traceability matrix');
+  for (const item of model.items) {
+    const targets = [
+      ...item.measuresVariables.map((v) => v.title),
+      ...item.addressesObjectives.map((o) => o.title),
+      ...item.addressesQuestions.map((q) => q.title),
+    ];
+    lines.push(
+      `- **${item.number}. ${item.prompt}** → ${targets.length > 0 ? targets.join('; ') : '—'}`,
+    );
+  }
   lines.push('');
   return lines.join('\n');
 }
@@ -400,14 +590,22 @@ export async function downloadInstrument(
   const model = buildInstrumentModel(canvas, instrumentId);
   if (!model) return;
   const fileName = instrumentExportFileName(model.instrument.title, format);
-  if (format === 'markdown') {
-    const blob = new Blob([instrumentToMarkdown(model)], { type: 'text/markdown;charset=utf-8' });
-    triggerDownload(blob, fileName);
-  } else if (format === 'json') {
+  if (format === 'json') {
     const blob = new Blob([instrumentToJson(model)], { type: 'application/json;charset=utf-8' });
     triggerDownload(blob, fileName);
-  } else {
+  } else if (format === 'docx') {
     const blob = await instrumentToDocx(model);
+    triggerDownload(blob, fileName);
+  } else {
+    const text =
+      format === 'questionnaire'
+        ? instrumentToQuestionnaire(model)
+        : format === 'interview-guide'
+          ? instrumentToInterviewGuide(model)
+          : format === 'observation-protocol'
+            ? instrumentToObservationProtocol(model)
+            : instrumentToMarkdown(model);
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
     triggerDownload(blob, fileName);
   }
 }

@@ -29,6 +29,9 @@ export const blobKeys = {
   canvasImage: (projectId: string, imageId: string) => `projects/${projectId}/images/${imageId}`,
   projectSnapshot: (projectId: string, version: number) => `projects/${projectId}/snapshots/v${version}.json`,
   documentAsset: (projectId: string, assetId: string) => `projects/${projectId}/assets/${assetId}`,
+  datasetSource: (projectId: string, datasetId: string) => `projects/${projectId}/datasets/${datasetId}/source`,
+  datasetVersion: (projectId: string, datasetId: string, version: number) =>
+    `projects/${projectId}/datasets/${datasetId}/versions/v${version}.json`,
   // Library blobs live per user and per entry, apart from the project keys so
   // they survive project deletion (see design decision D4).
   libraryEntry: (u: string, e: string) => `library/${u}/${e}/`,

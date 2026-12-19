@@ -288,6 +288,9 @@ export const NODE_TYPES = {
       scalePoints: z.enum(['4', '5', '7', '10', 'other']).optional(),
       options: z.array(z.string().min(1).max(200)).max(20).optional(),
       required: z.boolean().optional(),
+      validationMin: z.number().finite().optional(),
+      validationMax: z.number().finite().optional(),
+      maxLength: z.number().int().min(1).max(10000).optional(),
     }),
     aiGuide: 'a single question, prompt or measurement item inside an instrument, traceable to an objective or variable',
     ai: METHODOLOGY_AI,
@@ -471,6 +474,7 @@ export type NodeFieldDescriptor =
   | { readonly kind: 'enum'; readonly key: string; readonly options: readonly string[] }
   | { readonly kind: 'string'; readonly key: string; readonly maxLength: number | null }
   | { readonly kind: 'boolean'; readonly key: string }
+  | { readonly kind: 'number'; readonly key: string; readonly min: number | null; readonly max: number | null; readonly integer: boolean }
   | { readonly kind: 'string-list'; readonly key: string; readonly maxItems: number | null };
 
 /**
@@ -489,6 +493,11 @@ export function fieldDescriptors(type: NodeTypeId): NodeFieldDescriptor[] {
       out.push({ kind: 'string', key, maxLength: inner.maxLength });
     } else if (inner instanceof z.ZodBoolean) {
       out.push({ kind: 'boolean', key });
+    } else if (inner instanceof z.ZodNumber) {
+      const checks = (inner._def.checks ?? []) as Array<{ kind?: string; value?: number }>;
+      const min = checks.find((c) => c.kind === 'min')?.value ?? null;
+      const max = checks.find((c) => c.kind === 'max')?.value ?? null;
+      out.push({ kind: 'number', key, min, max, integer: checks.some((c) => c.kind === 'int') });
     } else if (inner instanceof z.ZodArray && inner.element instanceof z.ZodString) {
       out.push({ kind: 'string-list', key, maxItems: inner._def.maxLength?.value ?? null });
     }

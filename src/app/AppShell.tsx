@@ -56,6 +56,7 @@ import type { IntakeResult } from './IntakeDialog';
 import { EmptyCanvasHint } from './EmptyCanvasHint';
 import { InterpretationDrawer } from './InterpretationDrawer';
 import { MethodologyDrawer } from './MethodologyDrawer';
+import { DataWorkspaceDrawer } from '../workspace/DataWorkspaceDrawer';
 import { ReadinessDrawer } from './ReadinessDrawer';
 import { StagePanel } from './StagePanel';
 import { DocumentEditorContext } from '../editor/context';
@@ -350,6 +351,7 @@ export function AppShell(): JSX.Element {
   const methodologyAllowed = useAiFeature('ai.methodology');
   const interpretAllowed = useAiFeature('ai.interpret');
   const [isMethodologyOpen, setMethodologyOpen] = useState(false);
+  const [isDataWorkspaceOpen, setDataWorkspaceOpen] = useState(false);
   const [interpretationDrawer, setInterpretationDrawer] = useState<{ open: boolean; findingId: UUID | null }>({
     open: false,
     findingId: null,
@@ -547,6 +549,7 @@ export function AppShell(): JSX.Element {
       if (next) {
         setIsReadinessOpen(false);
         setMethodologyOpen(false);
+        setDataWorkspaceOpen(false);
         setInterpretationDrawer({ open: false, findingId: null });
         setAiPanel((p) => ({ ...p, open: false }));
         setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
@@ -561,6 +564,7 @@ export function AppShell(): JSX.Element {
       if (next) {
         setIsObservationsOpen(false);
         setMethodologyOpen(false);
+        setDataWorkspaceOpen(false);
         setInterpretationDrawer({ open: false, findingId: null });
         setAiPanel((p) => ({ ...p, open: false }));
         setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
@@ -572,6 +576,7 @@ export function AppShell(): JSX.Element {
   const openReadiness = useCallback(() => {
     setIsObservationsOpen(false);
     setMethodologyOpen(false);
+    setDataWorkspaceOpen(false);
     setInterpretationDrawer({ open: false, findingId: null });
     setAiPanel((p) => ({ ...p, open: false }));
     setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
@@ -582,6 +587,7 @@ export function AppShell(): JSX.Element {
     setIsObservationsOpen(false);
     setIsReadinessOpen(false);
     setMethodologyOpen(false);
+    setDataWorkspaceOpen(false);
     setAiPanel((p) => ({ ...p, open: false }));
     setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setInterpretationDrawer({ open: true, findingId: findingId ?? null });
@@ -599,6 +605,7 @@ export function AppShell(): JSX.Element {
     setIsObservationsOpen(false);
     setIsReadinessOpen(false);
     setMethodologyOpen(false);
+    setDataWorkspaceOpen(false);
     setInterpretationDrawer({ open: false, findingId: null });
     setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
     setAiPanel({ open: true, tab });
@@ -607,6 +614,7 @@ export function AppShell(): JSX.Element {
     setIsObservationsOpen(false);
     setIsReadinessOpen(false);
     setMethodologyOpen(false);
+    setDataWorkspaceOpen(false);
     setInterpretationDrawer({ open: false, findingId: null });
     setAiPanel((p) => ({ ...p, open: false }));
     setReader((r) => ({ open: true, url: url ?? r.url, paperTextTarget: null, passageEdgeId: null }));
@@ -972,8 +980,24 @@ export function AppShell(): JSX.Element {
       if (next) {
         setIsObservationsOpen(false);
         setIsReadinessOpen(false);
+        setDataWorkspaceOpen(false);
         setInterpretationDrawer({ open: false, findingId: null });
         setAiPanel((p) => ({ ...p, open: false }));
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleDataWorkspace = useCallback(() => {
+    setDataWorkspaceOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsObservationsOpen(false);
+        setIsReadinessOpen(false);
+        setMethodologyOpen(false);
+        setInterpretationDrawer({ open: false, findingId: null });
+        setAiPanel((p) => ({ ...p, open: false }));
+        setReader((r) => ({ ...r, open: false, paperTextTarget: null, passageEdgeId: null }));
       }
       return next;
     });
@@ -1085,6 +1109,9 @@ export function AppShell(): JSX.Element {
             onOpenMethodology={isOwner ? handleToggleMethodology : undefined}
             isMethodologyOpen={isMethodologyOpen}
             methodologyDisabled={!isReady}
+            onOpenDataWorkspace={isReady ? handleToggleDataWorkspace : undefined}
+            isDataWorkspaceOpen={isDataWorkspaceOpen}
+            dataWorkspaceDisabled={!isReady}
             onOpenChecks={handleToggleObservations}
             isChecksOpen={isObservationsOpen}
             checksCount={observationCount}
@@ -1487,6 +1514,20 @@ export function AppShell(): JSX.Element {
             focusIdea(id);
           }}
         />
+
+        {isReady && (
+          <DataWorkspaceDrawer
+            key={`data:${activeProjectId}`}
+            open={isDataWorkspaceOpen}
+            projectId={activeProjectId}
+            canEdit={isOwner}
+            onClose={() => setDataWorkspaceOpen(false)}
+            onShowNode={(id) => {
+              if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
+              focusIdea(id);
+            }}
+          />
+        )}
 
         {isReady && (
           <InterpretationDrawer

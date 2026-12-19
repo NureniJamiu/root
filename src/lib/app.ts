@@ -28,6 +28,8 @@ import { createRetentionStore, retentionDays } from './retention';
 import { anchoredDocumentTitles, resolveCommentTarget } from './comment-targets';
 import { createDocumentStore, DocumentError } from './document-store';
 import type { DocumentStore } from './document-store';
+import { createDatasetRouter } from './dataset-api';
+import { createDatasetStore } from './dataset-store';
 import { createFormattingStore, FormattingError } from './formatting-store';
 import {
   createLibraryRouter,
@@ -199,6 +201,9 @@ export async function createApp({
     removalStatements: (userId, id) => library.inclusionRemovalStatements(userId, id),
   });
   const documents = createDocumentStore(sql, blobs);
+  // Dataset sources and version tables always live in blob storage; on Node
+  // that is the project-asset fallback, on Workers the R2 bucket.
+  const datasets = createDatasetStore(sql, blobs ?? sqliteProjectBlobStore(sql));
   const comments = createCommentStore(sql);
   // History snapshots are blob-backed on Workers and stored in `project_asset`
   // on Node, so the drawer has versions to restore in both runtimes.
@@ -214,6 +219,7 @@ export async function createApp({
     sql,
     projects,
     documents,
+    datasets,
     searchIndex,
     comments,
     audit,
@@ -1139,6 +1145,29 @@ export async function createApp({
   app.use('/api/projects/:pid/inclusions', createProjectInclusionsRouter(libraryRouterOpts));
   app.use('/api/projects/:pid/observations', requireProject('view'));
   app.use('/api/projects/:pid/observations', createProjectObservationsRouter(libraryRouterOpts));
+
+  /* ------------------------------------------------------------------------ */
+  /* Data Workspace API Routes                                                */
+  /* ------------------------------------------------------------------------ */
+
+  app.use(
+    '/api/projects/:pid/datasets',
+    requireProject((req) => (req.method === 'GET' ? 'view' : 'edit')),
+  );
+  app.use(
+    '/api/projects/:pid/datasets',
+    createDatasetRouter({
+      store: datasets,
+      audit: (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, 'researcher', {
+          action: event.action,
+          objectKind: event.objectKind,
+          objectId: event.objectId,
+          summary: event.summary,
+          ...(event.metadata ? { metadata: event.metadata } : {}),
+        }),
+    }),
+  );
 
   /* ------------------------------------------------------------------------ */
   /* Source reader                                                            */

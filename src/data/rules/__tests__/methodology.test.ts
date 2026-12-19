@@ -133,7 +133,25 @@ describe('M2 deterministic methodology rules', () => {
     const emptyInst = makeGraph([{ id: 'inst', type: 'instrument' }], []);
     expect(byRule(emptyInst, 'instrument-without-items')).toHaveLength(1);
 
-    // Linking item1 -> addresses -> obj1 and item2 -> measures -> v1 (where obj2 involves v1) clears everything!
+    // Every item requires both measures --> Variable and addresses --> Objective/RQ.
+    const partiallyLinked = makeGraph(
+      [
+        { id: 'obj1', type: 'objective' },
+        { id: 'v1', type: 'variable' },
+        { id: 'inst', type: 'instrument', fields: { kind: 'questionnaire' } },
+        { id: 'item1', type: 'instrument-item' },
+        { id: 'item2', type: 'instrument-item' },
+      ],
+      [
+        { source: 'inst', target: 'item1', relationType: 'contains-item' },
+        { source: 'inst', target: 'item2', relationType: 'contains-item' },
+        { source: 'item1', target: 'obj1', relationType: 'addresses' },
+        { source: 'item2', target: 'v1', relationType: 'measures' },
+      ],
+    );
+    expect(byRule(partiallyLinked, 'instrument-item-unlinked').map((i) => i.nodeIds[0])).toEqual(['item1', 'item2']);
+
+    // Linking item1 -> addresses -> obj1 plus measures -> v1 and item2 to both clears everything.
     const linked = makeGraph(
       [
         { id: 'obj1', type: 'objective' },
@@ -147,7 +165,9 @@ describe('M2 deterministic methodology rules', () => {
         { source: 'inst', target: 'item1', relationType: 'contains-item' },
         { source: 'inst', target: 'item2', relationType: 'contains-item' },
         { source: 'item1', target: 'obj1', relationType: 'addresses' },
+        { source: 'item1', target: 'v1', relationType: 'measures' },
         { source: 'obj2', target: 'v1', relationType: 'involves' },
+        { source: 'item2', target: 'obj2', relationType: 'addresses' },
         { source: 'item2', target: 'v1', relationType: 'measures' },
       ],
     );

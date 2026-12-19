@@ -32,6 +32,7 @@ export interface ProjectLifecycleDeps {
     'trash' | 'restore' | 'listTrashed' | 'retentionInfo' | 'expired' | 'removeStatements'
   >;
   readonly documents: Pick<DocumentStore, 'removeProjectStatements' | 'removeProjectBlobs'>;
+  readonly datasets?: RemovalStatements;
   readonly searchIndex: RemovalStatements;
   readonly comments: Pick<CommentStore, 'removeProjectStatements'>;
   readonly audit: Pick<AuditStore, 'record' | 'removeProjectStatements'>;
@@ -95,6 +96,7 @@ export function createProjectLifecycle(deps: ProjectLifecycleDeps) {
   async function purge(userId: string, projectId: string, reason: PurgeReason = 'deleted on request'): Promise<boolean> {
     const results = await deps.sql.batch([
       ...deps.documents.removeProjectStatements(projectId),
+      ...(deps.datasets ? deps.datasets.removeProjectStatements(projectId) : []),
       ...deps.searchIndex.removeProjectStatements(projectId),
       ...deps.comments.removeProjectStatements(projectId),
       ...deps.audit.removeProjectStatements(projectId),

@@ -128,6 +128,9 @@ describe('M2 methodology relations, fields and rationale provenance', () => {
       'scalePoints:enum',
       'options:string-list',
       'required:boolean',
+      'validationMin:number',
+      'validationMax:number',
+      'maxLength:number',
     ]);
     expect(sameFields({ options: ['Yes', 'No'] }, { options: ['Yes', 'No'] })).toBe(true);
     expect(sameFields({ options: ['Yes', 'No'] }, { options: ['Yes'] })).toBe(false);

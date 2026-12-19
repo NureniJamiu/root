@@ -87,8 +87,8 @@ const ISSUE_TEXT: Record<RuleId, readonly [string, (n: number) => string]> = {
     (n) => `${n} analysis techniques conflict with the approach or variable measurement levels.`,
   ],
   'instrument-item-unlinked': [
-    'An instrument item is not linked to an objective, question or variable.',
-    (n) => `${n} instrument items are not linked to an objective, question or variable.`,
+    'An instrument item does not link to both a variable and an objective or question.',
+    (n) => `${n} instrument items are missing a variable measures link or an objective addresses link.`,
   ],
   'objective-without-instrument-item': [
     'An objective has no instrument item addressing it.',
