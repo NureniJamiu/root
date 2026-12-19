@@ -25,7 +25,13 @@ export function LoginPage(): JSX.Element {
     setIsSubmitting(true);
     setError(null);
     try {
-      await signIn(email, password);
+      const result = await signIn(email, password);
+      if (result.requiresTwoFactor) {
+        navigate(`/auth/two-factor?next=${encodeURIComponent(destination)}`);
+        submitting.current = false;
+        setIsSubmitting(false);
+        return;
+      }
       // Stays busy until the destination loads.
       window.location.href = destination;
     } catch (err) {

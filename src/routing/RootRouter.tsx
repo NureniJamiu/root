@@ -1,7 +1,14 @@
 import { lazy, Suspense } from 'react';
 
 import { useRouter } from './RouterContext';
-import { ForgotPasswordPage, InvitePage, LoginPage, RegisterPage, ResetPasswordPage } from '../pages/auth';
+import {
+  ForgotPasswordPage,
+  InvitePage,
+  LoginPage,
+  RegisterPage,
+  ResetPasswordPage,
+  TwoFactorPage,
+} from '../pages/auth';
 
 // The landing page (animations) and the dashboard (canvas, editor) are the two
 // heavy routes; each loads only when it is visited.
@@ -42,6 +49,8 @@ function Route(): JSX.Element {
       return <ForgotPasswordPage />;
     case '/auth/reset-password':
       return <ResetPasswordPage />;
+    case '/auth/two-factor':
+      return <TwoFactorPage />;
     case '/invite':
       return <InvitePage />;
     case '/dashboard':

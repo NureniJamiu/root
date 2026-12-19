@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useMemo, useCallback } from 'react';
-import type { AuthState, AuthUser } from './types';
+import type { AuthState, AuthUser, SignInResult } from './types';
 import { authClient } from '../lib/auth-client';
 
 interface AuthContextValue extends AuthState {
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<SignInResult>;
   signOut: () => Promise<void>;
   /** Ask the server for the current session again (after a profile edit). */
   refresh: () => Promise<void>;
@@ -19,14 +19,19 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
         id: session.user.id,
         email: session.user.email,
         name: session.user.name ?? undefined,
+        twoFactorEnabled: Boolean(session.user.twoFactorEnabled),
       }
     : null;
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const { error } = await authClient.signIn.email({ email, password });
+  const signIn = useCallback(async (email: string, password: string): Promise<SignInResult> => {
+    const { data, error } = await authClient.signIn.email({ email, password });
     if (error) {
       throw new Error(error.message ?? 'Sign in failed');
     }
+    // With MFA switched on Better Auth issues no session yet: the account
+    // still has to pass the second-factor challenge.
+    const twoFactor = Boolean((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect);
+    return { requiresTwoFactor: twoFactor };
   }, []);
 
   const signOut = useCallback(async () => {

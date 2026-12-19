@@ -13,6 +13,7 @@ export type AppRoute =
   | '/auth/register'
   | '/auth/forgot-password'
   | '/auth/reset-password'
+  | '/auth/two-factor'
   | '/invite'
   | '/dashboard'
   | '/profile'
@@ -58,6 +59,9 @@ export function matchRoute(pathname: string): AppRoute {
     case '/auth/reset-password':
     case '/reset-password':
       return '/auth/reset-password';
+    case '/auth/two-factor':
+    case '/two-factor':
+      return '/auth/two-factor';
     case '/invite':
       return '/invite';
     case '/dashboard':
