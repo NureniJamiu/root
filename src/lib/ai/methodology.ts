@@ -448,7 +448,8 @@ export function enforceDeterministicConsistency(
     }
   }
 
-  // Ensure every candidate instrument-item links to an instrument AND addresses an objective/RQ or measures a variable.
+  // Ensure every candidate instrument-item links to an instrument, measures a
+  // variable and addresses an objective or research question.
   const primaryInst = instruments[0];
   let items = nodes.filter((n) => n.type === 'instrument-item');
   if (primaryInst && items.length === 0) {
@@ -479,6 +480,14 @@ export function enforceDeterministicConsistency(
           relationType: target.type === 'variable' ? 'measures' : 'addresses',
         });
       }
+      const variableTarget = variables[i % Math.max(1, variables.length)];
+      if (variableTarget) {
+        edges.push({ from: key, to: variableTarget.id, relationType: 'measures' });
+      }
+      const objectiveTarget = objectives[i % Math.max(1, objectives.length)] ?? rqs[0];
+      if (objectiveTarget) {
+        edges.push({ from: key, to: objectiveTarget.id, relationType: 'addresses' });
+      }
       repairs += 1;
     }
     items = nodes.filter((n) => n.type === 'instrument-item');
@@ -489,23 +498,21 @@ export function enforceDeterministicConsistency(
       edges.push({ from: primaryInst.key, to: item.key, relationType: 'contains-item' });
       repairs += 1;
     }
-    const linkedToTarget = edges.some((e) => {
-      const other = e.from === item.key ? e.to : e.to === item.key ? e.from : null;
-      if (!other) return false;
-      const canvasTarget = canvas.nodes.find((n) => n.id === other);
-      return (
-        canvasTarget !== undefined &&
-        (canvasTarget.type === 'objective' || canvasTarget.type === 'research-question' || canvasTarget.type === 'variable')
-      );
+    const measuresVariable = edges.some((e) =>
+      e.from === item.key && e.relationType === 'measures' && canvas.nodes.some((n) => n.id === e.to && n.type === 'variable'),
+    );
+    if (!measuresVariable && variables[0]) {
+      edges.push({ from: item.key, to: variables[0].id, relationType: 'measures' });
+      repairs += 1;
+    }
+    const addressesFraming = edges.some((e) => {
+      if (e.from !== item.key || e.relationType !== 'addresses') return false;
+      return canvas.nodes.some((n) => n.id === e.to && (n.type === 'objective' || n.type === 'research-question'));
     });
-    if (!linkedToTarget) {
-      const fallbackTarget = objectives[0] ?? rqs[0] ?? variables[0];
+    if (!addressesFraming) {
+      const fallbackTarget = objectives[0] ?? rqs[0];
       if (fallbackTarget) {
-        edges.push({
-          from: item.key,
-          to: fallbackTarget.id,
-          relationType: fallbackTarget.type === 'variable' ? 'measures' : 'addresses',
-        });
+        edges.push({ from: item.key, to: fallbackTarget.id, relationType: 'addresses' });
         repairs += 1;
       }
     }

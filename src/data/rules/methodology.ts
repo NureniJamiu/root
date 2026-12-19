@@ -328,7 +328,7 @@ export const methodologyAnalysisMismatch: Rule = {
 /* 4. instrument-item-unlinked                                                */
 /* -------------------------------------------------------------------------- */
 
-const INSTRUMENT_ITEM_UNLINKED = { id: 'instrument-item-unlinked', version: 1 } as const;
+const INSTRUMENT_ITEM_UNLINKED = { id: 'instrument-item-unlinked', version: 2 } as const;
 
 export const instrumentItemUnlinked: Rule = {
   ...INSTRUMENT_ITEM_UNLINKED,
@@ -336,23 +336,25 @@ export const instrumentItemUnlinked: Rule = {
     const items = g.nodes.filter((n) => n.type === 'instrument-item');
     if (items.length === 0) return [];
     const idx = indexGraph(g);
-    return items
-      .filter((item) => {
-        const measuresVar = idx.objectsOf(item.id, 'measures').some((id) => idx.typeOf(id) === 'variable');
-        const addressesFraming = idx.objectsOf(item.id, 'addresses').some((id) => {
-          const t = idx.typeOf(id);
-          return t === 'objective' || t === 'research-question';
-        });
-        return !measuresVar && !addressesFraming;
-      })
-      .map((item) =>
-        issue(
-          INSTRUMENT_ITEM_UNLINKED,
-          [item.id],
-          'Unlinked item',
-          'Every instrument item must measure a variable or address an objective or research question.',
-        ),
-      );
+    const issues: Issue[] = [];
+    for (const item of items) {
+      const missingMeasures = !idx
+        .objectsOf(item.id, 'measures')
+        .some((id) => idx.typeOf(id) === 'variable');
+      const missingAddress = !idx.objectsOf(item.id, 'addresses').some((id) => {
+        const type = idx.typeOf(id);
+        return type === 'objective' || type === 'research-question';
+      });
+      if (!missingMeasures && !missingAddress) continue;
+      const hint =
+        missingMeasures && missingAddress
+          ? 'Instrument items require both a measures link to a Variable and an addresses link to an Objective or research question.'
+          : missingMeasures
+            ? 'Add a measures link from this item to the Variable it operationalises.'
+            : 'Add an addresses link from this item to the Objective or research question it answers.';
+      issues.push(issue(INSTRUMENT_ITEM_UNLINKED, [item.id], 'Unlinked item', hint));
+    }
+    return issues;
   },
 };
 
