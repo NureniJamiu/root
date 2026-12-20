@@ -77,7 +77,7 @@ function connectFinding(
   canvas: Canvas,
   finding: Node,
   targetId: string,
-  relationType: 'answers' | 'supports',
+  relationType: 'answers',
 ): { canvas: Canvas; edgeId: UUID | null } {
   const target = canvas.nodes.find((n) => n.id === targetId);
   if (!target || target.id === finding.id) return { canvas, edgeId: null };
@@ -164,11 +164,5 @@ export function promoteThemeFinding(
     next = linked.canvas;
     if (linked.edgeId) edgeIds.push(linked.edgeId);
   }
-  if (canvas.nodes.some((n) => n.id === theme.id && n.type === 'theme')) {
-    const linked = connectFinding(next, finding, theme.id, 'supports');
-    next = linked.canvas;
-    if (linked.edgeId) edgeIds.push(linked.edgeId);
-  }
-
   return { canvas: next, nodeId: finding.id, edgeIds };
 }
