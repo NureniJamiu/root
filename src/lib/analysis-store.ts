@@ -98,7 +98,8 @@ export class AnalysisError extends Error {
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
-const ROLES = ['variable', 'outcome', 'predictor', 'group', 'item'] as const;
+const ROLES = ['variable', 'outcome', 'predictor', 'group', 'item', 'mediator', 'moderator'] as const;
+const POWER_TEST_VALUES = ['two-sample-t', 'paired-t', 'correlation'] as const;
 
 const runInputSchema = z.object({
   datasetId: z.string().min(1).max(100),
@@ -110,12 +111,16 @@ const runInputSchema = z.object({
       z.object({
         column: z.string().min(1).max(300),
         role: z.enum(ROLES),
+        factor: z.string().trim().max(40).optional(),
       }),
     )
-    .min(1)
     .max(50),
   analysisTechniqueNodeId: z.string().min(1).max(100).nullish(),
   alpha: z.number().min(0.001).max(0.2).optional(),
+  factors: z.number().int().min(1).max(10).optional(),
+  powerTest: z.enum(POWER_TEST_VALUES).optional(),
+  effectSize: z.number().finite().min(0.01).max(5).optional(),
+  targetPower: z.number().finite().min(0.5).max(0.999).optional(),
 });
 
 const statisticSchema = z.object({
@@ -259,7 +264,20 @@ function groupedTestCounts(
   if (technique === 'paired-t' || technique === 'wilcoxon' || technique === 'descriptives' || technique === 'cronbach-alpha') {
     return undefined;
   }
-  if (technique === 'pearson' || technique === 'spearman' || technique === 'chi-square' || technique === 'linear-regression') {
+  if (
+    technique === 'pearson' ||
+    technique === 'spearman' ||
+    technique === 'chi-square' ||
+    technique === 'linear-regression' ||
+    technique === 'logistic-regression' ||
+    technique === 'ordinal-regression' ||
+    technique === 'moderation' ||
+    technique === 'mediation' ||
+    technique === 'efa' ||
+    technique === 'cfa' ||
+    technique === 'sem' ||
+    technique === 'power'
+  ) {
     return undefined;
   }
   const groupColumn = columns.find((c) => c.role === 'group')?.column;
@@ -273,6 +291,23 @@ function groupedTestCounts(
     counts[group] = (counts[group] ?? 0) + 1;
   }
   return counts;
+}
+
+function columnValueSummary(
+  version: DatasetVersionDetail,
+  columns: ReadonlyArray<{ column: string; role: AnalysisColumnRole }>,
+): Record<string, { distinct: number }> | undefined {
+  if (columns.length === 0) return undefined;
+  const out: Record<string, { distinct: number }> = {};
+  for (const { column } of columns) {
+    const distinct = new Set<string>();
+    for (const row of version.table.rows) {
+      const value = (row[column] ?? '').trim();
+      if (value !== '') distinct.add(value);
+    }
+    out[column] = { distinct: distinct.size };
+  }
+  return out;
 }
 
 function normalizeResult(raw: z.output<typeof resultPayloadSchema>): AnalysisResultPayload {
@@ -480,8 +515,17 @@ export function createAnalysisStore(
     const columnsInput = input.columns.map((c) => ({
       column: c.column,
       role: c.role as AnalysisColumnRole,
+      ...(c.factor ? { factor: c.factor } : {}),
     }));
     const groupCounts = groupedTestCounts(technique, version, columnsInput);
+    const columnSummary = columnValueSummary(version, columnsInput);
+    const runOptions = {
+      alpha: input.alpha ?? 0.05,
+      ...(input.factors !== undefined ? { factors: input.factors } : {}),
+      ...(input.powerTest !== undefined ? { powerTest: input.powerTest } : {}),
+      ...(input.effectSize !== undefined ? { effectSize: input.effectSize } : {}),
+      ...(input.targetPower !== undefined ? { targetPower: input.targetPower } : {}),
+    };
     const gate: AnalysisGateResult = evaluateAnalysisGate({
       canvas,
       datasetKind: dataset.kind,
@@ -496,6 +540,8 @@ export function createAnalysisStore(
       analysisTechniqueNodeId: input.analysisTechniqueNodeId ?? null,
       rowCount: version.table.rows.length,
       ...(groupCounts ? { groupCounts } : {}),
+      ...(columnSummary ? { columnSummary } : {}),
+      options: runOptions,
     });
     if (!gate.ok) {
       throw new AnalysisError(
@@ -516,6 +562,7 @@ export function createAnalysisStore(
       name: c.column,
       role: c.role,
       measurementLevel: c.measurementLevel as MeasurementLevel,
+      ...(c.factor ? { factor: c.factor } : {}),
     }));
     const names = executionColumns.map((c) => c.name);
     const rows = version.table.rows.map((row) => {
@@ -535,7 +582,7 @@ export function createAnalysisStore(
         technique,
         columns: executionColumns,
         rows,
-        options: { alpha },
+        options: runOptions,
       },
     );
     if (script.length > ANALYSIS_SCRIPT_MAX) {
@@ -580,7 +627,12 @@ export function createAnalysisStore(
         variableNodeId: c.variableNodeId,
         variableTitle: c.variableTitle,
         measurementLevel: c.measurementLevel,
+        ...(c.factor ? { factor: c.factor } : {}),
       })),
+      ...(runOptions.factors !== undefined ? { factors: runOptions.factors } : {}),
+      ...(runOptions.powerTest !== undefined ? { powerTest: runOptions.powerTest } : {}),
+      ...(runOptions.effectSize !== undefined ? { effectSize: runOptions.effectSize } : {}),
+      ...(runOptions.targetPower !== undefined ? { targetPower: runOptions.targetPower } : {}),
       approachNodeIds: [...gate.approachNodeIds],
       paradigms: [...gate.paradigms],
       ...(input.analysisTechniqueNodeId ? { analysisTechniqueNodeId: input.analysisTechniqueNodeId } : {}),

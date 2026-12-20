@@ -42,9 +42,41 @@ export type QuantitativeTechnique =
   | 'anova'
   | 'kruskal-wallis'
   | 'chi-square'
-  | 'linear-regression';
+  | 'linear-regression'
+  | 'logistic-regression'
+  | 'ordinal-regression'
+  | 'moderation'
+  | 'mediation'
+  | 'efa'
+  | 'cfa'
+  | 'sem'
+  | 'mixed-effects'
+  | 'power';
 
-export type AnalysisColumnRole = 'variable' | 'outcome' | 'predictor' | 'group' | 'item';
+export type AnalysisColumnRole =
+  | 'variable'
+  | 'outcome'
+  | 'predictor'
+  | 'group'
+  | 'item'
+  | 'mediator'
+  | 'moderator';
+
+export type PowerTest = 'two-sample-t' | 'paired-t' | 'correlation';
+
+export const POWER_TESTS: Readonly<Record<PowerTest, string>> = {
+  'two-sample-t': 'Two independent group means (Cohen’s d)',
+  'paired-t': 'Paired / repeated measures (Cohen’s d)',
+  correlation: 'Correlation (Pearson r)',
+};
+
+export interface AnalysisRunOptions {
+  readonly alpha?: number;
+  readonly factors?: number;
+  readonly powerTest?: PowerTest;
+  readonly effectSize?: number;
+  readonly targetPower?: number;
+}
 
 export interface AnalysisColumnRoleCount {
   readonly role: AnalysisColumnRole;
@@ -67,6 +99,14 @@ export interface AnalysisTechniqueSpec {
   readonly minPerGroup?: number;
   /** Whether the outcome must be numeric. */
   readonly numericRoles: readonly AnalysisColumnRole[];
+  /** Required distinct non-empty outcome levels (e.g. binary logistic outcomes). */
+  readonly outcomeValueCount?: { readonly min: number; readonly max: number };
+  /** CFA / SEM items must declare a factor label in their column input. */
+  readonly requiresFactors?: boolean;
+  /** SEM outcome items must all load on a single outcome factor. */
+  readonly singleOutcomeFactor?: boolean;
+  /** Extra option controls the UI shows for this technique. */
+  readonly optionFields?: readonly ('factors' | 'power')[];
 }
 
 const INTERVAL: readonly MeasurementLevel[] = ['interval', 'ratio'];
@@ -232,6 +272,143 @@ export const ANALYSIS_TECHNIQUES: Readonly<Record<QuantitativeTechnique, Analysi
     description: 'Ordinary least squares regression with coefficients, R², VIF and residual diagnostics.',
     numericRoles: ['outcome', 'predictor'],
   },
+  'logistic-regression': {
+    id: 'logistic-regression',
+    label: 'Binary logistic regression',
+    family: 'advanced-modeling',
+    allowedCardFamilies: ['regression', 'advanced-modeling'],
+    roles: [
+      { role: 'outcome', min: 1, max: 1 },
+      { role: 'predictor', min: 1, max: 12 },
+    ],
+    levels: { outcome: ALL_LEVELS, predictor: ORDINAL_PLUS },
+    minN: 20,
+    description:
+      'Maximum-likelihood binary logistic regression with odds ratios, Wald tests, pseudo-R² and classification accuracy.',
+    numericRoles: ['predictor'],
+    outcomeValueCount: { min: 2, max: 2 },
+  },
+  'ordinal-regression': {
+    id: 'ordinal-regression',
+    label: 'Ordinal logistic regression (proportional odds)',
+    family: 'advanced-modeling',
+    allowedCardFamilies: ['regression', 'advanced-modeling'],
+    roles: [
+      { role: 'outcome', min: 1, max: 1 },
+      { role: 'predictor', min: 1, max: 12 },
+    ],
+    levels: { outcome: ['ordinal'], predictor: ORDINAL_PLUS },
+    minN: 30,
+    description:
+      'Cumulative-logit proportional odds model for ordinal outcomes with thresholds, odds ratios and model fit.',
+    numericRoles: ['predictor'],
+    outcomeValueCount: { min: 3, max: 10 },
+  },
+  moderation: {
+    id: 'moderation',
+    label: 'Moderation (interaction) analysis',
+    family: 'advanced-modeling',
+    allowedCardFamilies: ['regression', 'advanced-modeling'],
+    roles: [
+      { role: 'outcome', min: 1, max: 1 },
+      { role: 'predictor', min: 1, max: 1 },
+      { role: 'moderator', min: 1, max: 1 },
+    ],
+    levels: { outcome: INTERVAL, predictor: ORDINAL_PLUS, moderator: ORDINAL_PLUS },
+    minN: 20,
+    description:
+      'OLS with a mean-centred interaction term, ΔR², and simple slopes at low, mean and high moderator values.',
+    numericRoles: ['outcome', 'predictor', 'moderator'],
+  },
+  mediation: {
+    id: 'mediation',
+    label: 'Simple mediation analysis',
+    family: 'advanced-modeling',
+    allowedCardFamilies: ['regression', 'advanced-modeling'],
+    roles: [
+      { role: 'outcome', min: 1, max: 1 },
+      { role: 'predictor', min: 1, max: 1 },
+      { role: 'mediator', min: 1, max: 1 },
+    ],
+    levels: { outcome: ORDINAL_PLUS, predictor: ORDINAL_PLUS, mediator: ORDINAL_PLUS },
+    minN: 20,
+    description:
+      'OLS path model (a, b, c′) with the indirect effect, Sobel test, seeded bootstrap CI and proportion mediated.',
+    numericRoles: ['outcome', 'predictor', 'mediator'],
+  },
+  efa: {
+    id: 'efa',
+    label: 'Exploratory factor analysis (EFA)',
+    family: 'factor-analysis',
+    allowedCardFamilies: ['factor-analysis', 'advanced-modeling'],
+    roles: [{ role: 'item', min: 3, max: 20 }],
+    levels: { item: ORDINAL_PLUS },
+    minN: 20,
+    description:
+      'Principal component extraction with varimax rotation, scree eigenvalues, KMO and Bartlett’s test of sphericity.',
+    numericRoles: ['item'],
+    optionFields: ['factors'],
+  },
+  cfa: {
+    id: 'cfa',
+    label: 'Confirmatory factor analysis (CFA)',
+    family: 'factor-analysis',
+    allowedCardFamilies: ['factor-analysis', 'advanced-modeling'],
+    roles: [{ role: 'item', min: 4, max: 24 }],
+    levels: { item: ORDINAL_PLUS },
+    minN: 30,
+    description:
+      'Confirmatory measurement model from item factor labels with standardized loadings, AVE, omega and ML fit indices.',
+    numericRoles: ['item'],
+    requiresFactors: true,
+  },
+  sem: {
+    id: 'sem',
+    label: 'Structural equation modeling (two-stage latent factors)',
+    family: 'factor-analysis',
+    allowedCardFamilies: ['factor-analysis', 'advanced-modeling'],
+    roles: [
+      { role: 'outcome', min: 2, max: 12 },
+      { role: 'predictor', min: 2, max: 16 },
+    ],
+    levels: { outcome: ORDINAL_PLUS, predictor: ORDINAL_PLUS },
+    minN: 30,
+    description:
+      'Two-stage latent-variable SEM: a measurement model from factor labels, then structural OLS paths onto the outcome factor with fit indices.',
+    numericRoles: ['outcome', 'predictor'],
+    requiresFactors: true,
+    singleOutcomeFactor: true,
+  },
+  'mixed-effects': {
+    id: 'mixed-effects',
+    label: 'Linear mixed-effects model (random intercept)',
+    family: 'advanced-modeling',
+    allowedCardFamilies: ['regression', 'advanced-modeling'],
+    roles: [
+      { role: 'outcome', min: 1, max: 1 },
+      { role: 'predictor', min: 1, max: 6 },
+      { role: 'group', min: 1, max: 1 },
+    ],
+    levels: { outcome: INTERVAL, predictor: ORDINAL_PLUS, group: ALL_LEVELS },
+    minN: 12,
+    minPerGroup: 2,
+    description:
+      'Maximum-likelihood random-intercept model for repeated or clustered outcomes with fixed effects, ICC, logLik, AIC and BIC.',
+    numericRoles: ['outcome', 'predictor'],
+  },
+  power: {
+    id: 'power',
+    label: 'Experimental power & sample-size planning',
+    family: 'advanced-modeling',
+    allowedCardFamilies: ['advanced-modeling', 'descriptive'],
+    roles: [],
+    levels: {},
+    minN: 1,
+    description:
+      'A priori power calculation for t-tests or correlations: required sample size and achieved power at the current dataset size.',
+    numericRoles: [],
+    optionFields: ['power'],
+  },
 };
 
 export const QUANTITATIVE_TECHNIQUES = Object.keys(ANALYSIS_TECHNIQUES) as QuantitativeTechnique[];
@@ -250,6 +427,8 @@ export interface DatasetColumnBinding {
 export interface AnalysisColumnInput {
   readonly column: string;
   readonly role: AnalysisColumnRole;
+  /** CFA / SEM latent factor label this item loads on. */
+  readonly factor?: string | undefined;
 }
 
 export interface ResolvedAnalysisColumn {
@@ -259,6 +438,65 @@ export interface ResolvedAnalysisColumn {
   readonly variableTitle: string;
   readonly measurementLevel: MeasurementLevel;
   readonly roleOnVariable?: VariableRole | undefined;
+  readonly factor?: string | undefined;
+}
+
+export interface ColumnValueSummary {
+  readonly distinct: number;
+}
+
+export const FACTOR_LABEL_MAX = 40;
+export const FACTORS_MAX = 8;
+
+/**
+ * Validate the extra technique options deterministically. Returns every reason
+ * the options are unusable, so the UI and server agree before any script runs.
+ */
+export function validateAnalysisOptions(
+  technique: QuantitativeTechnique,
+  options: AnalysisRunOptions | undefined,
+  itemCount = 0,
+): string[] {
+  const reasons: string[] = [];
+  const spec = ANALYSIS_TECHNIQUES[technique];
+  if (!spec.optionFields) {
+    if (technique === 'power' && !options) return ['Power planning needs a test, effect size and target power.'];
+    return reasons;
+  }
+  if (spec.optionFields.includes('factors')) {
+    if (options?.factors !== undefined) {
+      if (!Number.isInteger(options.factors) || options.factors < 1 || options.factors > 10) {
+        reasons.push('The number of factors must be a whole number from 1 to 10.');
+      } else if (itemCount > 0 && options.factors > itemCount) {
+        reasons.push(`Cannot extract ${options.factors} factors from ${itemCount} items.`);
+      }
+    }
+  }
+  if (spec.optionFields.includes('power')) {
+    const test = options?.powerTest;
+    if (!test || !(test in POWER_TESTS)) {
+      reasons.push('Choose the power test to plan for (two-sample t, paired t or correlation).');
+    }
+    const effect = options?.effectSize;
+    if (typeof effect !== 'number' || !Number.isFinite(effect)) {
+      reasons.push('Provide a planned effect size (Cohen’s d or Pearson r).');
+    } else if (effect <= 0) {
+      reasons.push('The planned effect size must be greater than zero.');
+    } else if (effect > 0.99 && test !== 'paired-t' && test !== 'two-sample-t') {
+      reasons.push('For a correlation, Pearson r must be between 0.01 and 0.99.');
+    } else if (effect > 5) {
+      reasons.push('Cohen’s d must be a realistic value between 0.01 and 5.');
+    } else if (test === 'correlation' && effect >= 1) {
+      reasons.push('For a correlation, Pearson r must be between 0.01 and 0.99.');
+    }
+    const power = options?.targetPower;
+    if (typeof power !== 'number' || !Number.isFinite(power)) {
+      reasons.push('Provide a target statistical power (for example 0.80).');
+    } else if (power < 0.5 || power > 0.999) {
+      reasons.push('Target power must be between 0.5 and 0.999.');
+    }
+  }
+  return reasons;
 }
 
 export type AnalysisGateResult =
@@ -347,6 +585,10 @@ export function evaluateAnalysisGate(input: {
   readonly rowCount: number;
   /** Group count per grouped test, when the caller already inspected the table. */
   readonly groupCounts?: Readonly<Record<string, number>> | undefined;
+  /** Distinct non-empty value counts per column, when the caller inspected the table. */
+  readonly columnSummary?: Readonly<Record<string, ColumnValueSummary>> | undefined;
+  /** Technique-specific options (alpha, factor count, power inputs). */
+  readonly options?: AnalysisRunOptions | undefined;
 }): AnalysisGateResult {
   const spec = ANALYSIS_TECHNIQUES[input.technique];
   const reasons: string[] = [];
@@ -411,6 +653,14 @@ export function evaluateAnalysisGate(input: {
     if (spec.numericRoles.includes(selected.role) && binding.inferredType && binding.inferredType !== 'numeric') {
       reasons.push(`Column "${selected.column}" must contain numeric values for ${spec.label}.`);
     }
+    const factor = selected.factor?.trim();
+    if (spec.requiresFactors) {
+      if (!factor) {
+        reasons.push(`Column "${selected.column}" needs a factor label for ${spec.label}.`);
+      } else if (factor.length > FACTOR_LABEL_MAX) {
+        reasons.push(`Factor labels can be at most ${FACTOR_LABEL_MAX} characters.`);
+      }
+    }
     resolved.push({
       column: selected.column,
       role: selected.role,
@@ -418,7 +668,53 @@ export function evaluateAnalysisGate(input: {
       variableTitle: variable.title.trim() || 'Untitled variable',
       measurementLevel: level,
       ...(roleOf(variable) ? { roleOnVariable: roleOf(variable) } : {}),
+      ...(factor ? { factor } : {}),
     });
+  }
+
+  // Binary / ordinal outcome cardinality, inspected from the actual table.
+  if (spec.outcomeValueCount) {
+    const outcome = input.columns.find((c) => c.role === 'outcome');
+    if (outcome) {
+      const summary = input.columnSummary?.[outcome.column];
+      if (summary) {
+        const { min, max } = spec.outcomeValueCount;
+        if (summary.distinct < min || summary.distinct > max) {
+          const range = min === max ? `${min}` : `${min}–${max}`;
+          reasons.push(
+            `${spec.label} needs an outcome column with ${range} distinct non-empty values; "${outcome.column}" has ${summary.distinct}.`,
+          );
+        }
+      }
+    }
+  }
+
+  if (spec.requiresFactors) {
+    const factorCounts = new Map<string, number>();
+    for (const col of resolved) {
+      if (!col.factor) continue;
+      factorCounts.set(col.factor, (factorCounts.get(col.factor) ?? 0) + 1);
+    }
+    if (factorCounts.size > FACTORS_MAX) {
+      reasons.push(`${spec.label} supports at most ${FACTORS_MAX} factors in one model.`);
+    }
+    for (const [factor, count] of factorCounts) {
+      if (count < 2) {
+        reasons.push(`Factor "${factor}" needs at least two items; it has ${count}.`);
+      }
+    }
+    if (spec.singleOutcomeFactor) {
+      const outcomeFactors = new Set(
+        resolved.filter((c) => c.role === 'outcome' && c.factor).map((c) => c.factor as string),
+      );
+      if (outcomeFactors.size > 1) {
+        reasons.push(`${spec.label} needs all outcome items to load on one outcome factor.`);
+      }
+    }
+  }
+
+  for (const reason of validateAnalysisOptions(input.technique, input.options, resolved.filter((c) => c.role === 'item').length)) {
+    reasons.push(reason);
   }
 
   // Optional Analysis technique card family check.
@@ -485,6 +781,9 @@ export function evaluateAnalysisGate(input: {
     if ((input.technique === 'anova' || input.technique === 'kruskal-wallis') && Object.keys(input.groupCounts).length < 2) {
       reasons.push(`${spec.label} needs at least two groups in the grouping column.`);
     }
+    if (input.technique === 'mixed-effects' && Object.keys(input.groupCounts).length < 3) {
+      reasons.push(`${spec.label} needs at least three clusters (for example participants or sites) in the grouping column.`);
+    }
   }
 
   if (reasons.length > 0) return { ok: false, spec, reasons };
@@ -517,9 +816,13 @@ export function techniqueAvailability(
     const spec = ANALYSIS_TECHNIQUES[id];
     let reason: string | undefined;
     if (datasetKind !== 'tabular') reason = 'Needs a tabular dataset.';
-    else if (mapped.length === 0) reason = 'Map at least one column to a Variable with a measurement level.';
     else if (paradigms.some((p) => !isAnalysisParadigmCompatible(spec.family, p))) {
       reason = `Not compatible with the project's approach.`;
+    } else if (id === 'power') {
+      // Power planning needs no column mapping; it runs against the selected dataset version.
+      reason = undefined;
+    } else if (mapped.length === 0) {
+      reason = 'Map at least one column to a Variable with a measurement level.';
     } else {
       const levels = mapped.map((m) => m.level);
       const hasNumeric = (allowed: readonly MeasurementLevel[]) => levels.some((l) => allowed.includes(l));
@@ -531,12 +834,36 @@ export function techniqueAvailability(
         reason = id === 'pearson' ? 'Needs two interval/ratio variables.' : 'Needs two ordinal, interval or ratio variables.';
       }
       if (
-        ['welch-t', 'paired-t', 'mann-whitney', 'wilcoxon', 'anova', 'kruskal-wallis', 'linear-regression'].includes(id) &&
+        ['welch-t', 'paired-t', 'mann-whitney', 'wilcoxon', 'anova', 'kruskal-wallis', 'linear-regression', 'mixed-effects'].includes(id) &&
         (!hasNumeric(spec.levels.outcome ?? []) || !hasNumeric(spec.levels.group ?? spec.levels.predictor ?? []))
       ) {
         reason = 'Needs an eligible outcome variable and a grouping/predictor variable.';
       }
       if (id === 'chi-square' && countNumeric(CATEGORICAL) < 2) reason = 'Needs two nominal or ordinal variables.';
+      if (['logistic-regression', 'ordinal-regression'].includes(id)) {
+        if (countNumeric(ORDINAL_PLUS) < 1 || countNumeric(CATEGORICAL) < 1) {
+          reason = 'Needs a categorical outcome and a numeric predictor variable.';
+        }
+      }
+      if (id === 'moderation') {
+        if (
+          countNumeric(INTERVAL) < 1 ||
+          countNumeric(ORDINAL_PLUS) < 3
+        ) {
+          reason = 'Needs an interval/ratio outcome and two numeric predictor/moderator variables.';
+        }
+      }
+      if (id === 'mediation') {
+        if (countNumeric(spec.levels.outcome ?? []) < 1 || countNumeric(ORDINAL_PLUS) < 3) {
+          reason = 'Needs three numeric variables: predictor, mediator and outcome.';
+        }
+      }
+      if (id === 'efa' && countNumeric(ORDINAL_PLUS) < 3) {
+        reason = 'Needs at least three ordinal/interval/ratio item variables.';
+      }
+      if ((id === 'cfa' || id === 'sem') && countNumeric(ORDINAL_PLUS) < 4) {
+        reason = 'Needs at least four ordinal/interval/ratio item variables.';
+      }
     }
     out[id] = reason ? { available: false, reason } : { available: true };
   }
@@ -582,10 +909,15 @@ export interface AnalysisExecutionInput {
     readonly name: string;
     readonly role: AnalysisColumnRole;
     readonly measurementLevel: MeasurementLevel;
+    readonly factor?: string;
   }>;
   readonly rows: ReadonlyArray<Readonly<Record<string, string>>>;
   readonly options: {
     readonly alpha: number;
+    readonly factors?: number;
+    readonly powerTest?: PowerTest;
+    readonly effectSize?: number;
+    readonly targetPower?: number;
   };
 }
 

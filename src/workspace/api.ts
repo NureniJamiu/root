@@ -3,7 +3,7 @@
  * Type-only imports keep server modules out of the browser bundle.
  */
 
-import type { AnalysisColumnRole, QuantitativeTechnique } from '../lib/analysis-methods';
+import type { AnalysisColumnRole, PowerTest, QuantitativeTechnique } from '../lib/analysis-methods';
 import type {
   AnalysisResult,
   AnalysisResultSummary,
@@ -215,9 +215,13 @@ export interface RunAnalysisPayload {
   readonly versionNumber?: number;
   readonly title?: string;
   readonly technique: QuantitativeTechnique;
-  readonly columns: ReadonlyArray<{ column: string; role: AnalysisColumnRole }>;
+  readonly columns: ReadonlyArray<{ column: string; role: AnalysisColumnRole; factor?: string }>;
   readonly analysisTechniqueNodeId?: string | null;
   readonly alpha?: number;
+  readonly factors?: number;
+  readonly powerTest?: PowerTest;
+  readonly effectSize?: number;
+  readonly targetPower?: number;
 }
 
 export function runAnalysis(projectId: string, payload: RunAnalysisPayload): Promise<AnalysisResult> {

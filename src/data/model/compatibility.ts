@@ -164,6 +164,18 @@ export const ANALYSIS_COMPATIBILITY: Readonly<
     requirementHint:
       'Linear regression requires a quantitative/mixed approach and an interval or ratio dependent variable.',
   },
+  'advanced-modeling': {
+    paradigms: ['quantitative', 'mixed'],
+    scaleCheck: 'none',
+    requirementHint:
+      'Advanced modeling requires a quantitative or mixed-methods approach; each technique checks its own variable measurement levels.',
+  },
+  'factor-analysis': {
+    paradigms: ['quantitative', 'mixed'],
+    scaleCheck: 'none',
+    requirementHint:
+      'Factor analysis and SEM require a quantitative or mixed-methods approach and ordinal or continuous item variables.',
+  },
   anova: {
     paradigms: ['quantitative', 'mixed'],
     scaleCheck: 'outcome-variable',
