@@ -30,13 +30,17 @@ import {
   uploadDataset,
 } from './api';
 import { Button } from '../ui/Button';
+import { QuantitativePanel } from './QuantitativePanel';
+import { QualitativePanel } from './QualitativePanel';
 
 export interface DataWorkspaceDrawerProps {
   readonly open: boolean;
   readonly projectId: string;
   readonly canEdit: boolean;
+  readonly aiAvailable?: boolean;
   readonly onClose: () => void;
   readonly onShowNode?: (nodeId: string) => void;
+  readonly onCompareFinding?: (findingId: string) => void;
 }
 
 const MONO = 'font-sans text-[11px] uppercase tracking-[0.08em]';
@@ -106,10 +110,17 @@ export function DataWorkspaceDrawer({
   open,
   projectId,
   canEdit,
+  aiAvailable = false,
   onClose,
   onShowNode,
+  onCompareFinding,
 }: DataWorkspaceDrawerProps): JSX.Element | null {
   const canvas = useCanvasStore((s) => s.canvas);
+  const [tab, setTab] = useState<'datasets' | 'quantitative' | 'qualitative'>('datasets');
+
+  useEffect(() => {
+    if (!open) setTab('datasets');
+  }, [open]);
 
   const instruments = useMemo(
     () => canvas.nodes.filter((node) => node.type === 'instrument'),
@@ -426,7 +437,39 @@ export function DataWorkspaceDrawer({
         </button>
       </div>
 
+      <div
+        className="flex items-center gap-1 border-b border-rule bg-panel-2 px-3 pt-2"
+        role="tablist"
+        aria-label="Data workspace sections"
+      >
+        {(
+          [
+            ['datasets', 'Datasets & quality'],
+            ['quantitative', 'Quantitative analysis'],
+            ['qualitative', 'Qualitative coding'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`px-2.5 py-1.5 rounded-t-[6px] border border-b-0 font-sans text-[11.5px] cursor-pointer transition-colors ${
+              tab === key
+                ? 'border-rule bg-panel text-ink-strong'
+                : 'border-transparent bg-transparent text-ink-3 hover:text-ink'
+            }`}
+            data-testid={`data-tab-${key}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-5">
+        {tab === 'datasets' ? (
+          <>
         {!canEdit && (
           <p className="m-0 rounded-[6px] border border-rule bg-sunken px-3 py-2 font-sans text-[12px] text-ink-3">
             Read-only access: only the project owner can upload, map, or create working copies.
@@ -977,6 +1020,23 @@ export function DataWorkspaceDrawer({
               </section>
             )}
           </>
+        )}
+          </>
+        ) : tab === 'quantitative' ? (
+          <QuantitativePanel
+            projectId={projectId}
+            canEdit={canEdit}
+            onShowNode={onShowNode}
+            onCompareFinding={onCompareFinding}
+          />
+        ) : (
+          <QualitativePanel
+            projectId={projectId}
+            canEdit={canEdit}
+            aiAvailable={aiAvailable}
+            onShowNode={onShowNode}
+            onCompareFinding={onCompareFinding}
+          />
         )}
       </div>
     </aside>
