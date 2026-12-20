@@ -187,6 +187,36 @@ export const interpretRequestSchema = z.object({
 });
 export type InterpretRequest = z.infer<typeof interpretRequestSchema>;
 
+export const CODE_ROWS_MAX = 120;
+export const CODE_PROPOSALS_MAX = 20;
+
+/** Propose span-anchored candidate codes for a transcript dataset version (`ai.code`). */
+export const codeRequestSchema = z.object({
+  projectId: z.string().uuid(),
+  datasetId: z.string().min(1).max(100),
+  versionNumber: z.number().int().positive().optional(),
+  rowIndexes: z.array(z.number().int().nonnegative()).min(1).max(CODE_ROWS_MAX).optional(),
+  guidance: z.string().max(500).optional(),
+});
+export type CodeRequest = z.infer<typeof codeRequestSchema>;
+
+export const codeOutputSchema = z.object({
+  summary: z.string().trim().min(1).max(2_000),
+  codes: z
+    .array(
+      z.object({
+        rowIndex: z.number().int().nonnegative(),
+        startOffset: z.number().int().nonnegative(),
+        endOffset: z.number().int().positive(),
+        quote: z.string().min(1).max(5_000),
+        label: z.string().trim().min(1).max(200),
+        notes: z.string().max(4_000).optional(),
+      }),
+    )
+    .max(CODE_PROPOSALS_MAX),
+});
+export type CodeOutput = z.infer<typeof codeOutputSchema>;
+
 /** Most ideas one walkthrough script covers. */
 export const SCRIPT_STEPS_MAX = 80;
 
@@ -680,6 +710,18 @@ export interface DiscoverResponse extends AiResultMeta {
 export interface ObserveResponse extends AiResultMeta {
   readonly projectId: string;
   readonly observations: readonly ObserveItem[];
+}
+
+export interface CodeResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly datasetId: string;
+  readonly datasetVersionNumber: number;
+  readonly dataSha256: string;
+  readonly summary: string;
+  readonly codes: readonly import('../qualitative-store').QualitativeCode[];
+  readonly discardedCount: number;
+  readonly codedRows: number;
+  readonly totalRows: number;
 }
 
 export interface InterpretResponse extends AiResultMeta {

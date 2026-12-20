@@ -20,6 +20,7 @@ import express from 'express';
 import { createApp } from './src/lib/app';
 import { createAuth } from './src/lib/auth';
 import { sqliteBlobStore } from './src/lib/blob-store';
+import { createNodeAnalysisRunner } from './src/lib/analysis-runner-node';
 import { db } from './src/lib/db';
 import { sqliteSql } from './src/lib/sql';
 import { createRateLimiter, createSqlAiStore } from './src/lib/ai/ai-store';
@@ -70,6 +71,7 @@ const app = await createApp({
   auth: createAuth({ database: db, appUrl: process.env.VITE_APP_URL ?? 'http://localhost:5173' }),
   aiLimiter: createRateLimiter(10, 60_000),
   env: effectiveEnv,
+  analysisRunner: createNodeAnalysisRunner(),
   ...(e2eRegistryFetch ? { registryFetch: e2eRegistryFetch } : {}),
   ...(e2eBuildModel ? { buildModel: e2eBuildModel } : {}),
 });

@@ -27,6 +27,7 @@ import {
   e2eMockEnv,
   e2eMocksEnabled,
 } from '../e2e-mocks';
+import { codeTranscript } from '../ai/code';
 import { ANCHORED_DIMENSION_IDS, dimensionOf } from '../evidence-record';
 import { runTick } from '../ingestion';
 import { aiPlanOwnerResolver, ingestionDeps } from '../ingestion-runner';
@@ -71,6 +72,44 @@ describe('e2e fixtures', () => {
 });
 
 describe('e2e mocks (E2E_MOCKS=1)', () => {
+  it('AI mock proposes span-anchored codes from the transcript prompt block', async () => {
+    const model = createE2eBuildModel()(
+      {
+        id: 'google:gemini-3.8-flash',
+        provider: 'google',
+        model: 'gemini-3.8-flash',
+        label: 'Mock',
+        description: '',
+        tier: 'standard',
+        price: null,
+      },
+      'e2e-mock-key',
+      {} as never,
+    );
+    const rows = [
+      { rowIndex: 0, line: '1', speaker: 'Interviewer', text: 'How do you handle shift handoffs?' },
+      { rowIndex: 1, line: '2', speaker: 'P1', text: 'We lose track when shifts change.' },
+      { rowIndex: 2, line: '3', speaker: 'P2', text: 'The checklist helps a lot.' },
+      { rowIndex: 3, line: '4', speaker: 'P1', text: 'Sometimes the checklist is ignored.' },
+    ];
+    const result = await codeTranscript(model, {
+      projectTitle: 'Handoffs',
+      datasetTitle: 'Interview',
+      datasetVersionNumber: 1,
+      rows,
+    });
+    expect(result.output.codes.map((c) => c.label)).toEqual([
+      'Coordination breakdown',
+      'Checklist support',
+      'Checklist bypass',
+      'Workload pressure',
+    ]);
+    for (const code of result.output.codes) {
+      const row = rows[code.rowIndex]!;
+      expect(row.text.slice(code.startOffset, code.endOffset)).toBe(code.quote);
+    }
+  });
+
   it('e2eMocksEnabled is true only when E2E_MOCKS=1 and not production', () => {
     expect(e2eMocksEnabled({ E2E_MOCKS: '1' })).toBe(true);
     expect(e2eMocksEnabled({ E2E_MOCKS: '1', NODE_ENV: 'development' })).toBe(true);

@@ -3,6 +3,17 @@
  * Type-only imports keep server modules out of the browser bundle.
  */
 
+import type { AnalysisColumnRole, QuantitativeTechnique } from '../lib/analysis-methods';
+import type {
+  AnalysisResult,
+  AnalysisResultSummary,
+  AnalysisTool,
+} from '../lib/analysis-store';
+import type {
+  CodeProposal,
+  QualitativeCode,
+  QualitativeTheme,
+} from '../lib/qualitative-store';
 import type {
   DataSetSummary,
   DatasetDetail,
@@ -16,6 +27,8 @@ import type {
 } from '../lib/dataset-store';
 
 const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/datasets`;
+const analysesBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/analyses`;
+const qualitativeBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/qualitative`;
 const enc = (segment: string) => encodeURIComponent(segment);
 
 export class DatasetRequestError extends Error {
@@ -168,3 +181,253 @@ export type {
   DisposeFlagInput,
   TransformationEntry,
 };
+
+
+/* -------------------------------------------------------------------------- */
+/* Quantitative analysis API                                                    */
+/* -------------------------------------------------------------------------- */
+
+export function listAnalyses(
+  projectId: string,
+  filter: { datasetId?: string; versionNumber?: number } = {},
+): Promise<AnalysisResultSummary[]> {
+  const query = new URLSearchParams();
+  if (filter.datasetId) query.set('datasetId', filter.datasetId);
+  if (filter.versionNumber !== undefined) query.set('versionNumber', String(filter.versionNumber));
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return requestJson<AnalysisResultSummary[]>(
+    `${analysesBase(projectId)}${suffix}`,
+    {},
+    'Failed to load analysis results',
+  );
+}
+
+export function getAnalysis(projectId: string, analysisId: string): Promise<AnalysisResult> {
+  return requestJson<AnalysisResult>(
+    `${analysesBase(projectId)}/${enc(analysisId)}`,
+    {},
+    'Failed to load the analysis result',
+  );
+}
+
+export interface RunAnalysisPayload {
+  readonly datasetId: string;
+  readonly versionNumber?: number;
+  readonly title?: string;
+  readonly technique: QuantitativeTechnique;
+  readonly columns: ReadonlyArray<{ column: string; role: AnalysisColumnRole }>;
+  readonly analysisTechniqueNodeId?: string | null;
+  readonly alpha?: number;
+}
+
+export function runAnalysis(projectId: string, payload: RunAnalysisPayload): Promise<AnalysisResult> {
+  return requestJson<AnalysisResult>(
+    `${analysesBase(projectId)}/run`,
+    { method: 'POST', body: payload },
+    'Failed to run the analysis',
+  );
+}
+
+export interface ImportAnalysisPayload {
+  readonly datasetId: string;
+  readonly versionNumber?: number;
+  readonly title?: string;
+  readonly technique?: string;
+  readonly family?: string;
+  readonly tool: AnalysisTool;
+  readonly parameters?: Record<string, unknown>;
+  readonly result: {
+    readonly summary: string;
+    readonly statistics?: ReadonlyArray<{ id?: string; label: string; value: number | string | null; method?: string }>;
+    readonly tables?: ReadonlyArray<{
+      id?: string;
+      title: string;
+      columns: readonly string[];
+      rows: ReadonlyArray<ReadonlyArray<number | string | null>>;
+    }>;
+    readonly warnings?: readonly string[];
+  };
+  readonly assumptions?: ReadonlyArray<{
+    id?: string;
+    label: string;
+    passed: boolean | null;
+    detail?: string;
+    statistic?: number | null;
+    pValue?: number | null;
+  }>;
+  readonly script?: string;
+  readonly artifacts?: ReadonlyArray<{
+    id?: string;
+    name: string;
+    kind: 'table' | 'plot' | 'text' | 'file';
+    mime?: string;
+    content: string;
+  }>;
+}
+
+export function importAnalysis(projectId: string, payload: ImportAnalysisPayload): Promise<AnalysisResult> {
+  return requestJson<AnalysisResult>(
+    `${analysesBase(projectId)}/import`,
+    { method: 'POST', body: payload },
+    'Failed to import the external analysis result',
+  );
+}
+
+export function analysisScriptUrl(projectId: string, analysisId: string): string {
+  return `${analysesBase(projectId)}/${enc(analysisId)}/script`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Qualitative coding API                                                       */
+/* -------------------------------------------------------------------------- */
+
+export function listQualitative(
+  projectId: string,
+  filter: { datasetId?: string; versionNumber?: number } = {},
+): Promise<{ codes: QualitativeCode[]; themes: QualitativeTheme[] }> {
+  const query = new URLSearchParams();
+  if (filter.datasetId) query.set('datasetId', filter.datasetId);
+  if (filter.versionNumber !== undefined) query.set('versionNumber', String(filter.versionNumber));
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return requestJson(
+    `${qualitativeBase(projectId)}${suffix}`,
+    {},
+    'Failed to load qualitative coding',
+  );
+}
+
+export interface CreateCodePayload {
+  readonly datasetId: string;
+  readonly versionNumber?: number;
+  readonly rowIndex: number;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly quote: string;
+  readonly label: string;
+  readonly notes?: string;
+}
+
+export function createQualitativeCode(
+  projectId: string,
+  payload: CreateCodePayload,
+): Promise<QualitativeCode> {
+  return requestJson<QualitativeCode>(
+    `${qualitativeBase(projectId)}/codes`,
+    { method: 'POST', body: payload },
+    'Failed to save the code',
+  );
+}
+
+export function updateQualitativeCode(
+  projectId: string,
+  codeId: string,
+  patch: { label?: string; notes?: string },
+): Promise<QualitativeCode> {
+  return requestJson<QualitativeCode>(
+    `${qualitativeBase(projectId)}/codes/${enc(codeId)}`,
+    { method: 'PATCH', body: patch },
+    'Failed to update the code',
+  );
+}
+
+export function setQualitativeCodeStatus(
+  projectId: string,
+  codeId: string,
+  action: 'accept' | 'reject',
+): Promise<QualitativeCode> {
+  return requestJson<QualitativeCode>(
+    `${qualitativeBase(projectId)}/codes/${enc(codeId)}/${action}`,
+    { method: 'POST', body: {} },
+    `Failed to ${action} the code`,
+  );
+}
+
+export function mergeQualitativeCode(
+  projectId: string,
+  codeId: string,
+  targetCodeId: string,
+): Promise<QualitativeCode> {
+  return requestJson<QualitativeCode>(
+    `${qualitativeBase(projectId)}/codes/${enc(codeId)}/merge`,
+    { method: 'POST', body: { targetCodeId } },
+    'Failed to merge the code',
+  );
+}
+
+export interface CreateThemePayload {
+  readonly datasetId: string;
+  readonly versionNumber?: number;
+  readonly title: string;
+  readonly description?: string;
+  readonly codeIds: readonly string[];
+  readonly objectiveNodeIds?: readonly string[];
+  readonly researchQuestionNodeIds?: readonly string[];
+  readonly parentThemeId?: string | null;
+  readonly contrastingPerspective?: string;
+  readonly negativeCaseCodeIds?: readonly string[];
+}
+
+export function createQualitativeTheme(
+  projectId: string,
+  payload: CreateThemePayload,
+): Promise<QualitativeTheme> {
+  return requestJson<QualitativeTheme>(
+    `${qualitativeBase(projectId)}/themes`,
+    { method: 'POST', body: payload },
+    'Failed to create the theme',
+  );
+}
+
+export function updateQualitativeTheme(
+  projectId: string,
+  themeId: string,
+  patch: Partial<Omit<CreateThemePayload, 'datasetId' | 'versionNumber'>>,
+): Promise<QualitativeTheme> {
+  return requestJson<QualitativeTheme>(
+    `${qualitativeBase(projectId)}/themes/${enc(themeId)}`,
+    { method: 'PATCH', body: patch },
+    'Failed to update the theme',
+  );
+}
+
+export function setQualitativeThemeStatus(
+  projectId: string,
+  themeId: string,
+  action: 'accept' | 'reject',
+): Promise<QualitativeTheme> {
+  return requestJson<QualitativeTheme>(
+    `${qualitativeBase(projectId)}/themes/${enc(themeId)}/${action}`,
+    { method: 'POST', body: {} },
+    `Failed to ${action} the theme`,
+  );
+}
+
+export interface CodeProposalsResponse {
+  readonly projectId: string;
+  readonly datasetId: string;
+  readonly datasetVersionNumber: number;
+  readonly dataSha256: string;
+  readonly summary: string;
+  readonly codes: readonly QualitativeCode[];
+  readonly discardedCount: number;
+  readonly codedRows: number;
+  readonly totalRows: number;
+}
+
+export function requestCodeProposals(
+  projectId: string,
+  payload: {
+    readonly datasetId: string;
+    readonly versionNumber?: number;
+    readonly rowIndexes?: readonly number[];
+    readonly guidance?: string;
+  },
+): Promise<CodeProposalsResponse> {
+  return requestJson<CodeProposalsResponse>(
+    '/api/ai/code',
+    { method: 'POST', body: { projectId, ...payload } },
+    'Failed to propose candidate codes',
+  );
+}
+
+export type { AnalysisResult, AnalysisResultSummary, QualitativeCode, QualitativeTheme, CodeProposal };

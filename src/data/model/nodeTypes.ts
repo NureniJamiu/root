@@ -78,8 +78,16 @@ export const NODE_TYPES = {
     label: 'Finding',
     family: 'general',
     stages: ['literature', 'data', 'interpretation'],
-    // Keeps the node-level `source` citation; no fields of its own in M0.
-    fields: noFields,
+    // Keeps the node-level `source` citation; M7 adds optional traceability
+    // pointers back to the dataset version, analysis result or qualitative theme
+    // an empirical finding was promoted from.
+    fields: z.object({
+      datasetId: z.string().uuid().optional(),
+      datasetVersionNumber: z.number().int().positive().optional(),
+      dataSha256: z.string().min(1).max(128).optional(),
+      analysisResultId: z.string().uuid().optional(),
+      qualitativeThemeId: z.string().uuid().optional(),
+    }),
     aiGuide: 'something learned, observed or supported by evidence',
     ai: [...GENERAL_AI, 'ai.research'],
   },
@@ -481,10 +489,19 @@ export type NodeFieldDescriptor =
  * Editable field descriptors for `type`, skipping internal UUID pointers such
  * as `source.libraryEntryId` (managed by `SourceCardInspector`).
  */
+const INTERNAL_FIELD_KEYS = new Set([
+  'datasetId',
+  'datasetVersionNumber',
+  'dataSha256',
+  'analysisResultId',
+  'qualitativeThemeId',
+]);
+
 export function fieldDescriptors(type: NodeTypeId): NodeFieldDescriptor[] {
   const shape = (NODE_TYPES[type].fields as z.AnyZodObject).shape as Record<string, z.ZodTypeAny>;
   const out: NodeFieldDescriptor[] = [];
   for (const [key, schema] of Object.entries(shape)) {
+    if (INTERNAL_FIELD_KEYS.has(key)) continue;
     const inner = schema instanceof z.ZodOptional ? (schema.unwrap() as z.ZodTypeAny) : schema;
     if (inner instanceof z.ZodEnum) {
       out.push({ kind: 'enum', key, options: inner.options as string[] });

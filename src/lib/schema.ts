@@ -597,6 +597,81 @@ CREATE TABLE IF NOT EXISTS "dataset_flag" (
 CREATE INDEX IF NOT EXISTS "idx_dataset_flag_version" ON "dataset_flag" ("datasetId", "versionNumber");
 `;
 
+/** Analysis workspace: quantitative results, qualitative codes and themes. */
+const ANALYSIS_WORKSPACE = `
+CREATE TABLE IF NOT EXISTS "analysis_result" (
+  "id"                    TEXT PRIMARY KEY NOT NULL,
+  "projectId"             TEXT NOT NULL,
+  "userId"                TEXT NOT NULL,
+  "datasetId"             TEXT NOT NULL,
+  "datasetVersionNumber"  INTEGER NOT NULL,
+  "dataSha256"            TEXT NOT NULL,
+  "title"                 TEXT NOT NULL,
+  "technique"             TEXT NOT NULL,
+  "family"                TEXT NOT NULL,
+  "source"                TEXT NOT NULL,            -- native | external | qualitative
+  "tool"                  TEXT NOT NULL,            -- python-phase1 | R | SPSS | Stata | Python | other
+  "parameters"            TEXT NOT NULL,
+  "result"                TEXT NOT NULL,
+  "assumptions"           TEXT NOT NULL,
+  "script"                TEXT,
+  "scriptVersion"         TEXT,
+  "artifacts"             TEXT NOT NULL DEFAULT '[]',
+  "createdAt"             TEXT NOT NULL,
+  "createdBy"             TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_analysis_result_project" ON "analysis_result" ("projectId", "createdAt" DESC);
+CREATE INDEX IF NOT EXISTS "idx_analysis_result_dataset" ON "analysis_result" ("datasetId", "datasetVersionNumber");
+
+CREATE TABLE IF NOT EXISTS "qualitative_code" (
+  "id"                    TEXT PRIMARY KEY NOT NULL,
+  "projectId"             TEXT NOT NULL,
+  "userId"                TEXT NOT NULL,
+  "datasetId"             TEXT NOT NULL,
+  "datasetVersionNumber"  INTEGER NOT NULL,
+  "dataSha256"            TEXT NOT NULL,
+  "rowIndex"              INTEGER NOT NULL,
+  "lineLabel"             TEXT,
+  "speaker"               TEXT,
+  "startOffset"           INTEGER NOT NULL,
+  "endOffset"             INTEGER NOT NULL,
+  "quote"                 TEXT NOT NULL,
+  "label"                 TEXT NOT NULL,
+  "notes"                 TEXT NOT NULL DEFAULT '',
+  "status"                TEXT NOT NULL,            -- candidate | accepted | rejected | merged
+  "origin"                TEXT NOT NULL,            -- researcher | ai
+  "aiModel"               TEXT,
+  "mergedIntoId"          TEXT,
+  "createdAt"             TEXT NOT NULL,
+  "updatedAt"             TEXT NOT NULL,
+  "createdBy"             TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_qualitative_code_dataset" ON "qualitative_code" ("datasetId", "datasetVersionNumber");
+CREATE INDEX IF NOT EXISTS "idx_qualitative_code_project" ON "qualitative_code" ("projectId", "updatedAt" DESC);
+
+CREATE TABLE IF NOT EXISTS "qualitative_theme" (
+  "id"                      TEXT PRIMARY KEY NOT NULL,
+  "projectId"               TEXT NOT NULL,
+  "userId"                  TEXT NOT NULL,
+  "datasetId"               TEXT NOT NULL,
+  "datasetVersionNumber"    INTEGER NOT NULL,
+  "title"                   TEXT NOT NULL,
+  "description"             TEXT NOT NULL DEFAULT '',
+  "status"                  TEXT NOT NULL,          -- candidate | accepted | rejected
+  "codeIds"                 TEXT NOT NULL,          -- JSON array of code ids
+  "objectiveNodeIds"        TEXT NOT NULL DEFAULT '[]',
+  "researchQuestionNodeIds" TEXT NOT NULL DEFAULT '[]',
+  "parentThemeId"           TEXT,
+  "contrastingPerspective"  TEXT NOT NULL DEFAULT '',
+  "negativeCaseCodeIds"     TEXT NOT NULL DEFAULT '[]',
+  "origin"                  TEXT NOT NULL,          -- researcher | ai
+  "createdAt"               TEXT NOT NULL,
+  "updatedAt"               TEXT NOT NULL,
+  "createdBy"               TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_qualitative_theme_project" ON "qualitative_theme" ("projectId", "updatedAt" DESC);
+`;
+
 export const SCHEMA_SQL = [
   AUTH,
   PROJECTS,
@@ -608,6 +683,7 @@ export const SCHEMA_SQL = [
   DOCUMENT_STUDIO,
   COLLABORATION,
   DATA_WORKSPACE,
+  ANALYSIS_WORKSPACE,
 ]
   .map((part) => part.trim())
   .join('\n\n');
@@ -645,6 +721,8 @@ function migrateLocalSchema(db: Database.Database): void {
   addMissingColumn(db, 'ai_usage', 'projectId', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedAt', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedBy', 'TEXT');
+  addMissingColumn(db, 'qualitative_theme', 'contrastingPerspective', "TEXT NOT NULL DEFAULT ''");
+  addMissingColumn(db, 'qualitative_theme', 'negativeCaseCodeIds', "TEXT NOT NULL DEFAULT '[]'");
   db.exec('CREATE INDEX IF NOT EXISTS "idx_ai_usage_project" ON "ai_usage" ("projectId", "createdAt")');
 
   // Older files keyed dismissals by project alone; sharing needs one row per

@@ -30,6 +30,12 @@ import { createDocumentStore, DocumentError } from './document-store';
 import type { DocumentStore } from './document-store';
 import { createDatasetRouter } from './dataset-api';
 import { createDatasetStore } from './dataset-store';
+import { createAnalysisRouter } from './analysis-api';
+import { createAnalysisStore } from './analysis-store';
+import { createQualitativeRouter } from './qualitative-api';
+import { createQualitativeStore } from './qualitative-store';
+import { unavailableAnalysisRunner } from './analysis-methods';
+import type { AnalysisRunner } from './analysis-methods';
 import { createFormattingStore, FormattingError } from './formatting-store';
 import {
   createLibraryRouter,
@@ -81,6 +87,8 @@ export interface AppDeps {
   readonly registryFetch?: FetchLike;
   /** Optional `buildModel` override for `/api/ai/*` (used by `E2E_MOCKS=1`). */
   readonly buildModel?: AiRouterOptions['buildModel'];
+  /** Executes generated Python scripts on Node; Workers keep the unavailable runner. */
+  readonly analysisRunner?: AnalysisRunner;
 }
 
 export interface ProjectLoaderStores {
@@ -125,6 +133,7 @@ export async function createApp({
   scheduleTick,
   registryFetch,
   buildModel,
+  analysisRunner,
 }: AppDeps): Promise<express.Express> {
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
@@ -204,6 +213,10 @@ export async function createApp({
   // Dataset sources and version tables always live in blob storage; on Node
   // that is the project-asset fallback, on Workers the R2 bucket.
   const datasets = createDatasetStore(sql, blobs ?? sqliteProjectBlobStore(sql));
+  const analyses = createAnalysisStore(sql, datasets, {
+    runner: analysisRunner ?? unavailableAnalysisRunner(),
+  });
+  const qualitative = createQualitativeStore(sql, datasets);
   const comments = createCommentStore(sql);
   // History snapshots are blob-backed on Workers and stored in `project_asset`
   // on Node, so the drawer has versions to restore in both runtimes.
@@ -220,6 +233,8 @@ export async function createApp({
     projects,
     documents,
     datasets,
+    analyses,
+    qualitative,
     searchIndex,
     comments,
     audit,
@@ -1106,6 +1121,7 @@ export async function createApp({
       // Evidence Library store and Scholarly_Registry for `ai.extract`, `ai.discover` and `ai.observe`.
       library,
       registry,
+      qualitative,
     }),
   );
 
@@ -1158,6 +1174,52 @@ export async function createApp({
     '/api/projects/:pid/datasets',
     createDatasetRouter({
       store: datasets,
+      audit: (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, 'researcher', {
+          action: event.action,
+          objectKind: event.objectKind,
+          objectId: event.objectId,
+          summary: event.summary,
+          ...(event.metadata ? { metadata: event.metadata } : {}),
+        }),
+    }),
+  );
+
+  /* ------------------------------------------------------------------------ */
+  /* Analysis API Routes                                                      */
+  /* ------------------------------------------------------------------------ */
+
+  app.use(
+    '/api/projects/:pid/analyses',
+    requireProject((req) => (req.method === 'GET' ? 'view' : 'edit')),
+  );
+  app.use(
+    '/api/projects/:pid/analyses',
+    createAnalysisRouter({
+      store: analyses,
+      audit: (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, 'researcher', {
+          action: event.action,
+          objectKind: event.objectKind,
+          objectId: event.objectId,
+          summary: event.summary,
+          ...(event.metadata ? { metadata: event.metadata } : {}),
+        }),
+    }),
+  );
+
+  /* ------------------------------------------------------------------------ */
+  /* Qualitative Coding API Routes                                            */
+  /* ------------------------------------------------------------------------ */
+
+  app.use(
+    '/api/projects/:pid/qualitative',
+    requireProject((req) => (req.method === 'GET' ? 'view' : 'edit')),
+  );
+  app.use(
+    '/api/projects/:pid/qualitative',
+    createQualitativeRouter({
+      store: qualitative,
       audit: (projectId, actorId, event) =>
         recordAudit(projectId, actorId, 'researcher', {
           action: event.action,

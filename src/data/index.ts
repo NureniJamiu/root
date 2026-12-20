@@ -238,6 +238,13 @@ export type {
   PlaceMethodologyCandidateOptions,
   PlaceMethodologyCandidateResult,
 } from './methodologyProposals';
+export { promoteAnalysisFinding, promoteThemeFinding } from './findingPromotion';
+export type {
+  FindingPromotionOptions,
+  PromotedAnalysisFinding,
+  PromotedThemeFinding,
+  PromoteFindingResult,
+} from './findingPromotion';
 export {
   applyComparisonProposal,
   applyInterpretationProposal,

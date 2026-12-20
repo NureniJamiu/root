@@ -350,6 +350,7 @@ export function AppShell(): JSX.Element {
   const captureAllowed = useAiFeature('ai.capture');
   const methodologyAllowed = useAiFeature('ai.methodology');
   const interpretAllowed = useAiFeature('ai.interpret');
+  const codeAllowed = useAiFeature('ai.code');
   const [isMethodologyOpen, setMethodologyOpen] = useState(false);
   const [isDataWorkspaceOpen, setDataWorkspaceOpen] = useState(false);
   const [interpretationDrawer, setInterpretationDrawer] = useState<{ open: boolean; findingId: UUID | null }>({
@@ -1521,10 +1522,16 @@ export function AppShell(): JSX.Element {
             open={isDataWorkspaceOpen}
             projectId={activeProjectId}
             canEdit={isOwner}
+            aiAvailable={aiEnabled && codeAllowed}
             onClose={() => setDataWorkspaceOpen(false)}
             onShowNode={(id) => {
               if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
               focusIdea(id);
+            }}
+            onCompareFinding={(id) => {
+              setDataWorkspaceOpen(false);
+              if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');
+              setInterpretationDrawer({ open: true, findingId: id });
             }}
           />
         )}
