@@ -34,6 +34,8 @@ import { createAnalysisRouter } from './analysis-api';
 import { createAnalysisStore } from './analysis-store';
 import { createQualitativeRouter } from './qualitative-api';
 import { createQualitativeStore } from './qualitative-store';
+import { createProtocolRouter } from './protocol-api';
+import { createProtocolStore } from './protocol-store';
 import { unavailableAnalysisRunner } from './analysis-methods';
 import type { AnalysisRunner } from './analysis-methods';
 import { createFormattingStore, FormattingError } from './formatting-store';
@@ -217,6 +219,7 @@ export async function createApp({
     runner: analysisRunner ?? unavailableAnalysisRunner(),
   });
   const qualitative = createQualitativeStore(sql, datasets);
+  const protocols = createProtocolStore(sql, { datasets });
   const comments = createCommentStore(sql);
   // History snapshots are blob-backed on Workers and stored in `project_asset`
   // on Node, so the drawer has versions to restore in both runtimes.
@@ -235,6 +238,7 @@ export async function createApp({
     datasets,
     analyses,
     qualitative,
+    protocols,
     searchIndex,
     comments,
     audit,
@@ -1221,6 +1225,29 @@ export async function createApp({
     '/api/projects/:pid/qualitative',
     createQualitativeRouter({
       store: qualitative,
+      audit: (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, 'researcher', {
+          action: event.action,
+          objectKind: event.objectKind,
+          objectId: event.objectId,
+          summary: event.summary,
+          ...(event.metadata ? { metadata: event.metadata } : {}),
+        }),
+    }),
+  );
+
+  /* ------------------------------------------------------------------------ */
+  /* Experimental Protocol Logs API Routes                                    */
+  /* ------------------------------------------------------------------------ */
+
+  app.use(
+    '/api/projects/:pid/protocols',
+    requireProject((req) => (req.method === 'GET' ? 'view' : 'edit')),
+  );
+  app.use(
+    '/api/projects/:pid/protocols',
+    createProtocolRouter({
+      store: protocols,
       audit: (projectId, actorId, event) =>
         recordAudit(projectId, actorId, 'researcher', {
           action: event.action,

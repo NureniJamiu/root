@@ -16,6 +16,12 @@ import type {
   QualitativeTheme,
 } from '../lib/qualitative-store';
 import type {
+  ConditionRole,
+  ProtocolDetail,
+  ProtocolDesign,
+  ProtocolSummary,
+} from '../lib/protocol-store';
+import type {
   DataSetSummary,
   DatasetDetail,
   DatasetVersionDetail,
@@ -30,6 +36,7 @@ import type {
 const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/datasets`;
 const analysesBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/analyses`;
 const qualitativeBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/qualitative`;
+const protocolsBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/protocols`;
 const enc = (segment: string) => encodeURIComponent(segment);
 
 export class DatasetRequestError extends Error {
@@ -309,6 +316,126 @@ export function planConversationalQuery(
 /* Qualitative coding API                                                       */
 /* -------------------------------------------------------------------------- */
 
+export interface ProtocolLinksPayload {
+  readonly title?: string;
+  readonly description?: string;
+  readonly design?: ProtocolDesign;
+  readonly datasetId?: string | null;
+  readonly instrumentNodeId?: string | null;
+  readonly objectiveNodeIds?: readonly string[];
+  readonly designNodeId?: string | null;
+  readonly randomizationNodeId?: string | null;
+}
+
+export interface CreateProtocolPayload extends ProtocolLinksPayload {
+  readonly title: string;
+  readonly design: ProtocolDesign;
+}
+
+export interface ProtocolConditionPayload {
+  readonly name: string;
+  readonly role: ConditionRole;
+  readonly treatmentNodeId?: string | null;
+  readonly plannedN?: number | null;
+}
+
+export interface ProtocolTrialPayload {
+  readonly subjectCode: string;
+  readonly trialIndex: number;
+  readonly conditionName: string;
+  readonly outcome?: number | null;
+  readonly outcomeLabel?: string;
+  readonly recordedAt?: string | null;
+  readonly notes?: string;
+}
+
+export function listProtocols(projectId: string): Promise<ProtocolSummary[]> {
+  return requestJson<ProtocolSummary[]>(
+    protocolsBase(projectId),
+    {},
+    'Failed to load protocol logs',
+  );
+}
+
+export function getProtocol(projectId: string, protocolId: string): Promise<ProtocolDetail> {
+  return requestJson<ProtocolDetail>(
+    `${protocolsBase(projectId)}/${enc(protocolId)}`,
+    {},
+    'Failed to load the protocol log',
+  );
+}
+
+export function createProtocol(
+  projectId: string,
+  payload: CreateProtocolPayload,
+): Promise<ProtocolDetail> {
+  return requestJson<ProtocolDetail>(
+    protocolsBase(projectId),
+    { method: 'POST', body: payload },
+    'Failed to create the protocol log',
+  );
+}
+
+export function updateProtocol(
+  projectId: string,
+  protocolId: string,
+  payload: ProtocolLinksPayload,
+): Promise<ProtocolDetail> {
+  return requestJson<ProtocolDetail>(
+    `${protocolsBase(projectId)}/${enc(protocolId)}`,
+    { method: 'PATCH', body: payload },
+    'Failed to update the protocol log',
+  );
+}
+
+export function deleteProtocol(projectId: string, protocolId: string): Promise<void> {
+  return requestJson<void>(
+    `${protocolsBase(projectId)}/${enc(protocolId)}`,
+    { method: 'DELETE' },
+    'Failed to delete the protocol log',
+  );
+}
+
+export function setProtocolConditions(
+  projectId: string,
+  protocolId: string,
+  conditions: readonly ProtocolConditionPayload[],
+): Promise<ProtocolDetail> {
+  return requestJson<ProtocolDetail>(
+    `${protocolsBase(projectId)}/${enc(protocolId)}/conditions`,
+    { method: 'PUT', body: { conditions } },
+    'Failed to save the protocol conditions',
+  );
+}
+
+export function addProtocolTrial(
+  projectId: string,
+  protocolId: string,
+  payload: ProtocolTrialPayload,
+): Promise<ProtocolDetail> {
+  return requestJson<ProtocolDetail>(
+    `${protocolsBase(projectId)}/${enc(protocolId)}/trials`,
+    { method: 'POST', body: payload },
+    'Failed to log the protocol trial',
+  );
+}
+
+export function removeProtocolTrial(
+  projectId: string,
+  protocolId: string,
+  trialId: string,
+): Promise<ProtocolDetail> {
+  return requestJson<ProtocolDetail>(
+    `${protocolsBase(projectId)}/${enc(protocolId)}/trials/${enc(trialId)}`,
+    { method: 'DELETE' },
+    'Failed to remove the protocol trial',
+  );
+}
+
+export function protocolTrialsCsvUrl(projectId: string, protocolId: string): string {
+  return `${protocolsBase(projectId)}/${enc(protocolId)}/trials.csv`;
+}
+
 export function listQualitative(
   projectId: string,
   filter: { datasetId?: string; versionNumber?: number } = {},
@@ -465,4 +592,8 @@ export type {
   QualitativeTheme,
   CodeProposal,
   QueryPlanResponse,
+  ProtocolDetail,
+  ProtocolSummary,
+  ProtocolDesign,
+  ConditionRole,
 };

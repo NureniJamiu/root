@@ -658,6 +658,61 @@ CREATE TABLE IF NOT EXISTS "qualitative_theme" (
 CREATE INDEX IF NOT EXISTS "idx_qualitative_theme_project" ON "qualitative_theme" ("projectId", "updatedAt" DESC);
 `;
 
+/**
+ * Experimental protocol logs (`data-workspace-decisions.md` §2c, M8):
+ * protocol headers linked to canvas cards, defined conditions and the
+ * repeated-measures / between-subjects trial log.
+ */
+const EXPERIMENTAL_PROTOCOLS = `
+CREATE TABLE IF NOT EXISTS "experimental_protocol" (
+  "id"                   TEXT PRIMARY KEY NOT NULL,
+  "projectId"            TEXT NOT NULL,
+  "userId"               TEXT NOT NULL,
+  "title"                TEXT NOT NULL,
+  "description"          TEXT NOT NULL DEFAULT '',
+  "design"               TEXT NOT NULL,             -- between | within
+  "datasetId"            TEXT,
+  "instrumentNodeId"     TEXT,
+  "objectiveNodeIds"     TEXT NOT NULL DEFAULT '[]',
+  "designNodeId"         TEXT,
+  "randomizationNodeId"  TEXT,
+  "createdAt"            TEXT NOT NULL,
+  "updatedAt"            TEXT NOT NULL,
+  "createdBy"            TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_experimental_protocol_project" ON "experimental_protocol" ("projectId", "updatedAt" DESC);
+
+CREATE TABLE IF NOT EXISTS "protocol_condition" (
+  "id"                TEXT PRIMARY KEY NOT NULL,
+  "protocolId"        TEXT NOT NULL,
+  "projectId"         TEXT NOT NULL,
+  "name"              TEXT NOT NULL,
+  "role"              TEXT NOT NULL,                -- experimental | control | other
+  "treatmentNodeId"   TEXT,
+  "plannedN"          INTEGER,
+  "sortOrder"         INTEGER NOT NULL,
+  UNIQUE ("protocolId", "name")
+);
+CREATE INDEX IF NOT EXISTS "idx_protocol_condition_protocol" ON "protocol_condition" ("protocolId", "sortOrder");
+
+CREATE TABLE IF NOT EXISTS "protocol_trial" (
+  "id"                TEXT PRIMARY KEY NOT NULL,
+  "protocolId"        TEXT NOT NULL,
+  "projectId"         TEXT NOT NULL,
+  "subjectCode"       TEXT NOT NULL,
+  "trialIndex"        INTEGER NOT NULL DEFAULT 1,
+  "conditionName"     TEXT NOT NULL,
+  "outcome"           REAL,
+  "outcomeLabel"      TEXT NOT NULL DEFAULT '',
+  "recordedAt"        TEXT,
+  "notes"             TEXT NOT NULL DEFAULT '',
+  "sequence"          INTEGER NOT NULL,
+  "createdAt"         TEXT NOT NULL,
+  "createdBy"         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_protocol_trial_protocol" ON "protocol_trial" ("protocolId", "sequence");
+`;
+
 export const SCHEMA_SQL = [
   AUTH,
   PROJECTS,
@@ -670,6 +725,7 @@ export const SCHEMA_SQL = [
   COLLABORATION,
   DATA_WORKSPACE,
   ANALYSIS_WORKSPACE,
+  EXPERIMENTAL_PROTOCOLS,
 ]
   .map((part) => part.trim())
   .join('\n\n');

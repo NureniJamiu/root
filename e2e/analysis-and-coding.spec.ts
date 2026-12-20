@@ -364,6 +364,140 @@ test('ask a dataset in natural language, inspect the validated plan and run it a
   );
 });
 
+test('log an experimental protocol, audit condition allocation and randomization, and export its trial table', async ({
+  dashboard: page,
+}) => {
+  await openDashboard(page);
+
+  await startProject(page, 'Test the handoff checklist', 'Checklist intervention');
+
+  await addInstrument(page, 'Trial apparatus log');
+  await addStandalone(page);
+  await page.getByTestId('node-editor-type-design').click();
+  await page.getByTestId('node-editor-title').fill('Randomized design');
+  await page.getByTestId('node-editor-field-category').selectOption('experimental');
+  await page.getByTestId('node-editor-save').click();
+
+  await addStandalone(page);
+  await page.getByTestId('node-editor-type-treatment').click();
+  await page.getByTestId('node-editor-title').fill('Checklist condition');
+  await page.getByTestId('node-editor-field-kind').selectOption('experimental');
+  await page.getByTestId('node-editor-save').click();
+
+  await addStandalone(page);
+  await page.getByTestId('node-editor-type-treatment').click();
+  await page.getByTestId('node-editor-title').fill('Control condition');
+  await page.getByTestId('node-editor-field-kind').selectOption('control');
+  await page.getByTestId('node-editor-save').click();
+
+  await addStandalone(page);
+  await page.getByTestId('node-editor-type-randomization').click();
+  await page.getByTestId('node-editor-title').fill('Block randomization');
+  await page.getByTestId('node-editor-field-method').selectOption('block');
+  await page.getByTestId('node-editor-save').click();
+  await waitForSaved(page);
+
+  const objId = await nodeId(page, 'Test the handoff checklist');
+  const instId = await nodeId(page, 'Trial apparatus log');
+  const designId = await nodeId(page, 'Randomized design');
+  const checklistId = await nodeId(page, 'Checklist condition');
+  const controlId = await nodeId(page, 'Control condition');
+  const randomizationId = await nodeId(page, 'Block randomization');
+
+  await page.getByTestId('rail-data-analysis').click();
+  await page.getByTestId('data-tab-protocol').click();
+  await expect(page.getByTestId('protocol-panel')).toBeVisible();
+
+  await page.getByTestId('protocol-title').fill('Checklist intervention pilot');
+  await page.getByTestId('protocol-description').fill('Four-subject block-randomized pilot.');
+  await page.getByTestId('protocol-design').selectOption('between');
+  await page.getByTestId('protocol-instrument').selectOption(instId);
+  await page.getByTestId('protocol-design-node').selectOption(designId);
+  await page.getByTestId('protocol-randomization-node').selectOption(randomizationId);
+  await page.getByTestId(`protocol-objective-${objId}`).check();
+  await page.getByTestId('protocol-create-submit').click();
+
+  await expect(page.getByTestId('protocol-detail-title')).toContainText('Checklist intervention pilot');
+  await expect(page.getByTestId('protocol-instrument-link')).toContainText('Trial apparatus log');
+  await expect(page.getByTestId('protocol-audit-status')).toHaveAttribute('data-audit-ok', 'false');
+
+  // Define two treatment-linked conditions with planned allocation.
+  await page.getByTestId('protocol-condition-name').fill('Checklist');
+  await page.getByTestId('protocol-condition-role').selectOption('experimental');
+  await page.getByTestId('protocol-condition-planned').fill('2');
+  await page.getByTestId('protocol-condition-treatment').selectOption(checklistId);
+  await page.getByTestId('protocol-condition-add').click();
+  await expect(page.getByTestId('protocol-condition-row-Checklist')).toContainText('experimental');
+
+  await page.getByTestId('protocol-condition-name').fill('Control');
+  await page.getByTestId('protocol-condition-role').selectOption('control');
+  await page.getByTestId('protocol-condition-planned').fill('2');
+  await page.getByTestId('protocol-condition-treatment').selectOption(controlId);
+  await page.getByTestId('protocol-condition-add').click();
+  await expect(page.getByTestId('protocol-condition-row-Control')).toContainText('control');
+
+  const logTrial = async (subject: string, condition: string, outcome: string, notes = '') => {
+    const rowsBefore = await page.locator('[data-testid^="protocol-trial-row-"]').count();
+    await page.getByTestId('protocol-trial-subject').fill(subject);
+    await page.getByTestId('protocol-trial-condition').selectOption(condition);
+    await page.getByTestId('protocol-trial-outcome').fill(outcome);
+    if (notes) await page.getByTestId('protocol-trial-notes').fill(notes);
+    await page.getByTestId('protocol-trial-submit').click();
+    await expect(page.locator('[data-testid^="protocol-trial-row-"]')).toHaveCount(rowsBefore + 1);
+  };
+
+  await logTrial('S1', 'Checklist', '8', 'smooth handoff');
+  await logTrial('S2', 'Control', '4');
+  await logTrial('S3', 'Control', '5');
+  await logTrial('S4', 'Checklist', '7');
+
+  // Balanced allocation and predictable-free assignment order pass the audit.
+  await expect(page.getByTestId('protocol-audit-status')).toHaveAttribute('data-audit-ok', 'true');
+  await expect(page.getByTestId('protocol-check-condition-balance')).toHaveAttribute('data-check-passed', 'true');
+  await expect(page.getByTestId('protocol-check-randomization-predictability')).toHaveAttribute(
+    'data-check-passed',
+    'true',
+  );
+  await expect(page.getByTestId('protocol-randomization-audit')).toContainText('Method: block');
+  await expect(page.getByTestId('protocol-randomization-audit')).toContainText(
+    'Checklist → Control → Control → Checklist',
+  );
+  await expect(page.getByTestId('protocol-condition-row-Checklist')).toContainText('Checklist condition');
+
+  // A duplicate subject × condition × trial row is flagged, then removable.
+  await logTrial('S1', 'Checklist', '8');
+  await expect(page.getByTestId('protocol-audit-status')).toHaveAttribute('data-audit-ok', 'false');
+  await expect(page.getByTestId('protocol-check-duplicate-trials')).toHaveAttribute(
+    'data-check-passed',
+    'false',
+  );
+  const trialRows = page.locator('[data-testid^="protocol-trial-row-"]');
+  const lastRow = trialRows.last();
+  const lastTrialTestId = await lastRow.getAttribute('data-testid');
+  const lastTrialId = idFromTestId(lastTrialTestId, 'protocol-trial-row-');
+  await page.getByTestId(`protocol-trial-remove-${lastTrialId}`).click();
+  await expect(trialRows).toHaveCount(4);
+  await expect(page.getByTestId('protocol-audit-status')).toHaveAttribute('data-audit-ok', 'true');
+
+  // The trial table downloads as CSV.
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('protocol-trials-download').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  const csv = await readFile((await download.path())!, 'utf8');
+  expect(csv).toContain('S1,1,Checklist,8');
+  expect(csv).toContain('smooth handoff');
+
+  const projectId = await activeProjectId(page);
+  const protocols = (await (await page.request.get(`/api/projects/${projectId}/protocols`)).json()) as Array<{
+    trialCount: number;
+    conditionCount: number;
+    ok: boolean;
+  }>;
+  expect(protocols).toHaveLength(1);
+  expect(protocols[0]).toMatchObject({ trialCount: 4, conditionCount: 2, ok: true });
+});
+
 test('code transcript spans with human-reviewed AI candidates, synthesize a theme and promote it into literature comparison', async ({
   dashboard: page,
 }) => {

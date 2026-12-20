@@ -31,6 +31,7 @@ import {
 } from './api';
 import { Button } from '../ui/Button';
 import { ConversationalPanel } from './ConversationalPanel';
+import { ProtocolPanel } from './ProtocolPanel';
 import { QuantitativePanel } from './QuantitativePanel';
 import { QualitativePanel } from './QualitativePanel';
 
@@ -119,7 +120,7 @@ export function DataWorkspaceDrawer({
   onCompareFinding,
 }: DataWorkspaceDrawerProps): JSX.Element | null {
   const canvas = useCanvasStore((s) => s.canvas);
-  const [tab, setTab] = useState<'datasets' | 'quantitative' | 'ask' | 'qualitative'>('datasets');
+  const [tab, setTab] = useState<'datasets' | 'quantitative' | 'ask' | 'qualitative' | 'protocol'>('datasets');
 
   useEffect(() => {
     if (!open) setTab('datasets');
@@ -441,7 +442,7 @@ export function DataWorkspaceDrawer({
       </div>
 
       <div
-        className="flex items-center gap-1 border-b border-rule bg-panel-2 px-3 pt-2"
+        className="flex items-center gap-1 border-b border-rule bg-panel-2 px-3 pt-2 overflow-x-auto"
         role="tablist"
         aria-label="Data workspace sections"
       >
@@ -451,6 +452,7 @@ export function DataWorkspaceDrawer({
             ['quantitative', 'Quantitative analysis'],
             ['ask', 'Ask dataset'],
             ['qualitative', 'Qualitative coding'],
+            ['protocol', 'Protocol logs'],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -459,7 +461,7 @@ export function DataWorkspaceDrawer({
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`px-2.5 py-1.5 rounded-t-[6px] border border-b-0 font-sans text-[11.5px] cursor-pointer transition-colors ${
+            className={`px-2.5 py-1.5 rounded-t-[6px] border border-b-0 font-sans text-[11.5px] cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
               tab === key
                 ? 'border-rule bg-panel text-ink-strong'
                 : 'border-transparent bg-transparent text-ink-3 hover:text-ink'
@@ -1038,6 +1040,12 @@ export function DataWorkspaceDrawer({
             projectId={projectId}
             canEdit={canEdit}
             aiAvailable={queryAiAvailable}
+          />
+        ) : tab === 'protocol' ? (
+          <ProtocolPanel
+            projectId={projectId}
+            canEdit={canEdit}
+            onShowNode={onShowNode}
           />
         ) : (
           <QualitativePanel
