@@ -1121,6 +1121,7 @@ export async function createApp({
       // Evidence Library store and Scholarly_Registry for `ai.extract`, `ai.discover` and `ai.observe`.
       library,
       registry,
+      qualitative,
     }),
   );
 

@@ -317,7 +317,49 @@ function buildExtractResponse(version: number, blocks: readonly ParsedPaperBlock
   };
 }
 
+function buildCodeResponse(promptText: string): unknown {
+  const block = promptText.split('<untrusted-transcript>')[1]?.split('</untrusted-transcript>')[0] ?? '';
+  const rows: Array<{ rowIndex: number; text: string }> = [];
+  for (const raw of block.split('\n')) {
+    const match = /^\[row (\d+)\] (.*)$/.exec(raw.trim());
+    if (!match) continue;
+    try {
+      const data = JSON.parse(match[2]!) as { text?: unknown };
+      if (typeof data.text === 'string' && data.text.trim()) {
+        rows.push({ rowIndex: Number(match[1]), text: data.text });
+      }
+    } catch {
+      /* ignore malformed mock rows */
+    }
+  }
+  const labels = ['Coordination breakdown', 'Checklist support', 'Checklist bypass', 'Workload pressure'];
+  const codes = rows.slice(0, 4).map((row, i) => {
+    const words = row.text.trim().split(/\s+/);
+    let quote = words.slice(0, Math.min(6, words.length)).join(' ');
+    let start = row.text.indexOf(quote);
+    if (start < 0) {
+      quote = row.text;
+      start = 0;
+    }
+    return {
+      rowIndex: row.rowIndex,
+      startOffset: start,
+      endOffset: start + quote.length,
+      quote,
+      label: labels[i % labels.length]!,
+      notes: 'Deterministic e2e coding proposal.',
+    };
+  });
+  return {
+    summary: `Mock coding found ${codes.length} candidate code${codes.length === 1 ? '' : 's'}.`,
+    codes,
+  };
+}
+
 function buildFallbackJson(promptText: string): unknown {
+  if (/<untrusted-transcript>/.test(promptText)) {
+    return buildCodeResponse(promptText);
+  }
   if (/VERIFIED CANVAS OBJECTS/i.test(promptText) && /Target Chapter:/i.test(promptText)) {
     const targetMatch = promptText.match(/Target Chapter:\s*(.+)/);
     const heading = targetMatch?.[1]?.trim() || 'Generated Chapter';

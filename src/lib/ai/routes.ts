@@ -30,6 +30,7 @@ import type { ChapterLibraryEntry } from './chapter-context';
 import {
   askRequestSchema,
   captureRequestSchema,
+  codeRequestSchema,
   describeRequestSchema,
   discoverRequestSchema,
   draftChapterRequestSchema,
@@ -101,9 +102,12 @@ import { SEARCH_PROVIDER_LABELS, searchAll } from './web-search';
 import type { SearchProvider } from './web-search';
 import { persistExtractOutput } from './extract-persist';
 import { explainMethodologyIssue, proposeMethodology } from './methodology';
+import { codeTranscript } from './code';
 import { INTERPRET_PASSAGES_MAX, interpretFindings } from './interpret';
 import { normaliseDoi } from '../doi';
 import type { LibraryStore } from '../library-store';
+import { QualitativeError } from '../qualitative-store';
+import type { QualitativeStore } from '../qualitative-store';
 import type { ScholarlyRegistry } from '../scholarly-registry';
 
 export interface AiRouterOptions {
@@ -134,6 +138,8 @@ export interface AiRouterOptions {
   readonly library?: LibraryStore;
   /** The Scholarly_Registry client, for `ai.discover`. */
   readonly registry?: ScholarlyRegistry;
+  /** Transcript access for `ai.code`; without it, qualitative coding is off. */
+  readonly qualitative?: QualitativeStore;
 }
 
 const DEFAULT_TIMEOUTS = {
@@ -150,6 +156,7 @@ const DEFAULT_TIMEOUTS = {
   observe: 60_000,
   methodology: 90_000,
   interpret: 90_000,
+  code: 90_000,
 } as const;
 
 /** Results kept per search, and sources a research run reads at most. */
@@ -1309,6 +1316,82 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         comparisons: result.output.comparisons,
         interpretations: result.output.interpretations,
         discardedCount: result.output.discardedCount,
+        ...(await meta(p)),
+      });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** Propose span-anchored candidate codes for a transcript (`ai.code`, M7 §6a). */
+  router.post('/code', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(codeRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+      if (!opts.qualitative) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read transcripts for AI.');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      let transcript;
+      try {
+        transcript = await opts.qualitative.loadTranscript(
+          userId,
+          body.projectId,
+          body.datasetId,
+          body.versionNumber,
+        );
+      } catch (error) {
+        if (error instanceof QualitativeError) {
+          throw new AiHttpError(
+            error.status === 404 ? 404 : 422,
+            'invalid',
+            error.message,
+          );
+        }
+        throw error;
+      }
+
+      const { p, result } = await runFeature(req, res, 'ai.code', 'smart', timeouts.code, (model, signal) =>
+        codeTranscript(
+          model,
+          {
+            projectTitle: content.canvas.title,
+            datasetTitle: transcript.title,
+            datasetVersionNumber: transcript.datasetVersionNumber,
+            rows: transcript.rows,
+            ...(body.rowIndexes ? { rowIndexes: body.rowIndexes } : {}),
+            ...(body.guidance ? { guidance: body.guidance } : {}),
+          },
+          signal,
+        ),
+      );
+
+      const persisted = await opts.qualitative.createAiCandidates(userId, body.projectId, userId, {
+        datasetId: body.datasetId,
+        versionNumber: transcript.datasetVersionNumber,
+        aiModel: p.model.id,
+        proposals: result.output.codes.map((c) => ({
+          rowIndex: c.rowIndex,
+          startOffset: c.startOffset,
+          endOffset: c.endOffset,
+          quote: c.quote,
+          label: c.label,
+          ...(c.notes ? { notes: c.notes } : {}),
+        })),
+      });
+
+      res.json({
+        projectId: body.projectId,
+        datasetId: transcript.datasetId,
+        datasetVersionNumber: transcript.datasetVersionNumber,
+        dataSha256: transcript.dataSha256,
+        summary: result.output.summary,
+        codes: persisted.codes,
+        discardedCount: result.output.discardedCount + persisted.discardedCount,
+        codedRows: result.output.codedRows,
+        totalRows: result.output.totalRows,
         ...(await meta(p)),
       });
     } catch (error) {
