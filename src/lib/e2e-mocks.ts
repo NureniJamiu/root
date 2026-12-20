@@ -318,7 +318,10 @@ function buildExtractResponse(version: number, blocks: readonly ParsedPaperBlock
 }
 
 function buildCodeResponse(promptText: string): unknown {
-  const block = promptText.split('<untrusted-transcript>')[1]?.split('</untrusted-transcript>')[0] ?? '';
+  const openTag = '<untrusted-transcript>';
+  const open = promptText.lastIndexOf(openTag);
+  const close = open >= 0 ? promptText.indexOf('</untrusted-transcript>', open + openTag.length) : -1;
+  const block = open >= 0 ? promptText.slice(open + openTag.length, close >= 0 ? close : undefined) : '';
   const rows: Array<{ rowIndex: number; text: string }> = [];
   for (const raw of block.split('\n')) {
     const match = /^\[row (\d+)\] (.*)$/.exec(raw.trim());
