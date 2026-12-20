@@ -4,6 +4,7 @@
  */
 
 import type { AnalysisColumnRole, PowerTest, QuantitativeTechnique } from '../lib/analysis-methods';
+import type { QueryPlanResponse } from '../lib/ai/contracts';
 import type {
   AnalysisResult,
   AnalysisResultSummary,
@@ -210,6 +211,12 @@ export function getAnalysis(projectId: string, analysisId: string): Promise<Anal
   );
 }
 
+export interface ConversationalAnalysisMeta {
+  readonly query: string;
+  readonly rationale?: string;
+  readonly cautions?: readonly string[];
+}
+
 export interface RunAnalysisPayload {
   readonly datasetId: string;
   readonly versionNumber?: number;
@@ -222,6 +229,7 @@ export interface RunAnalysisPayload {
   readonly powerTest?: PowerTest;
   readonly effectSize?: number;
   readonly targetPower?: number;
+  readonly conversational?: ConversationalAnalysisMeta;
 }
 
 export function runAnalysis(projectId: string, payload: RunAnalysisPayload): Promise<AnalysisResult> {
@@ -279,6 +287,22 @@ export function importAnalysis(projectId: string, payload: ImportAnalysisPayload
 
 export function analysisScriptUrl(projectId: string, analysisId: string): string {
   return `${analysesBase(projectId)}/${enc(analysisId)}/script`;
+}
+
+/** Ask the server to translate a dataset question into a validated plan (no execution yet). */
+export function planConversationalQuery(
+  projectId: string,
+  payload: {
+    readonly datasetId: string;
+    readonly versionNumber?: number;
+    readonly query: string;
+  },
+): Promise<QueryPlanResponse> {
+  return requestJson<QueryPlanResponse>(
+    '/api/ai/query-plan',
+    { method: 'POST', body: { projectId, ...payload } },
+    'Failed to plan the analysis',
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -434,4 +458,11 @@ export function requestCodeProposals(
   );
 }
 
-export type { AnalysisResult, AnalysisResultSummary, QualitativeCode, QualitativeTheme, CodeProposal };
+export type {
+  AnalysisResult,
+  AnalysisResultSummary,
+  QualitativeCode,
+  QualitativeTheme,
+  CodeProposal,
+  QueryPlanResponse,
+};

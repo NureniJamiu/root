@@ -63,6 +63,7 @@ async function mockAiConfig(page: Page): Promise<void> {
           'ai.methodology',
           'ai.interpret',
           'ai.code',
+          'ai.query',
           'ai.script',
           'ai.describe',
           'ai.draft',
@@ -276,6 +277,91 @@ test('run a gated quantitative test, inspect its script, import external results
   await expect(page.getByTestId('analysis-script-content')).toContainText('REGRESSION /MISSING LISTWISE.');
   await expect(page.getByTestId('analysis-results-section')).toContainText('Welch');
   await expect(page.getByTestId('analysis-results-section')).toContainText('SPSS regression output');
+});
+
+test('ask a dataset in natural language, inspect the validated plan and run it after acceptance', async ({
+  dashboard: page,
+}) => {
+  await mockAiConfig(page);
+  await openDashboard(page);
+
+  await startProject(page, 'Compare trust across teams', 'Team trust and handoffs');
+
+  await addStandalone(page);
+  await page.getByTestId('node-editor-type-approach').click();
+  await page.getByTestId('node-editor-title').fill('Quantitative approach');
+  await page.getByTestId('node-editor-field-paradigm').selectOption('quantitative');
+  await page.getByTestId('node-editor-save').click();
+
+  await addVariable(page, 'Trust score', 'dependent', 'ratio');
+  await addVariable(page, 'Team group', 'independent', 'nominal');
+  await addInstrument(page, 'Handoff trust survey');
+  await waitForSaved(page);
+
+  const objId = await nodeId(page, 'Compare trust across teams');
+  const instId = await nodeId(page, 'Handoff trust survey');
+
+  await page.getByTestId('rail-data-analysis').click();
+  await page.getByTestId('dataset-upload-title').fill('Week 1 trust scores');
+  await page.getByTestId('dataset-upload-file').setInputFiles({
+    name: 'trust-scores.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(SCORES_CSV),
+  });
+  await page.getByTestId('dataset-upload-instrument').selectOption(instId);
+  await page.getByTestId(`dataset-upload-objective-${objId}`).check();
+  await page.getByTestId('dataset-upload-submit').click();
+  await expect(page.getByTestId('dataset-source-section')).toContainText('trust-scores.csv');
+
+  await page.getByTestId('dataset-mapping-select-score').selectOption(await nodeId(page, 'Trust score'));
+  await page.getByTestId('dataset-mapping-select-group').selectOption(await nodeId(page, 'Team group'));
+  await page.getByTestId('dataset-mapping-save').click();
+  await expect(page.getByTestId('dataset-quality-pending-count')).toContainText('pending');
+
+  // Ask the dataset in natural language: the model proposes a plan, the server validates it.
+  await page.getByTestId('data-tab-ask').click();
+  await expect(page.getByTestId('conversational-panel')).toBeVisible();
+  await expect(page.getByTestId('conversational-version-meta')).toContainText('8 rows');
+  await page
+    .getByTestId('conversational-query-input')
+    .fill('Compare trust scores across team groups');
+  const planPromise = page.waitForResponse((r) => r.url().includes('/api/ai/query-plan'));
+  await page.getByTestId('conversational-plan-submit').click();
+  const planResponse = await planPromise;
+  expect(planResponse.status(), await planResponse.text()).toBe(200);
+
+  // The inspectable plan is shown behind acceptance and nothing has been stored yet.
+  await expect(page.getByTestId('conversational-plan-section')).toBeVisible();
+  await expect(page.getByTestId('conversational-plan-technique')).toContainText('Welch');
+  await expect(page.getByTestId('conversational-plan-rationale')).toContainText('Welch');
+  await expect(page.getByTestId('conversational-plan-cautions')).toContainText('group sizes');
+  await expect(page.getByTestId('conversational-plan-columns')).toContainText('score → outcome');
+  await expect(page.getByTestId('conversational-gate-status')).toHaveAttribute('data-gate-ok', 'true');
+  const projectId = await activeProjectId(page);
+  const before = (await (await page.request.get(`/api/projects/${projectId}/analyses`)).json()) as unknown[];
+  expect(before).toHaveLength(0);
+
+  // Accept the plan to run the ordinary inspectable script and store query provenance.
+  await page.getByTestId('conversational-run-submit').click();
+  await expect(page.getByTestId('conversational-result-section')).toBeVisible();
+  await expect(page.getByTestId('conversational-result-title')).toContainText(
+    'Compare trust scores across team groups',
+  );
+  await expect(page.getByTestId('conversational-result-summary')).toContainText('Welch');
+  await expect(page.getByTestId('conversational-result-provenance')).toContainText(
+    'Compare trust scores across team groups',
+  );
+  await expect(page.getByTestId('conversational-result-script')).toContainText('welch-t');
+
+  const after = (await (await page.request.get(`/api/projects/${projectId}/analyses`)).json()) as Array<{
+    technique: string;
+    parameters: { conversational?: { query?: string } };
+  }>;
+  expect(after).toHaveLength(1);
+  expect(after[0]!.technique).toBe('welch-t');
+  expect(after[0]!.parameters.conversational?.query).toBe(
+    'Compare trust scores across team groups',
+  );
 });
 
 test('code transcript spans with human-reviewed AI candidates, synthesize a theme and promote it into literature comparison', async ({

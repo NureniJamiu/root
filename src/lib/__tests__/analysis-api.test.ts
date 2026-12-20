@@ -217,6 +217,36 @@ describe('/api/projects/:pid/analyses', () => {
     expect(required).toBeLessThan(150);
   });
 
+  it('stores accepted conversational plan provenance in result parameters', async () => {
+    const { call, datasetId } = await start();
+    const res = await call('/run', {
+      body: {
+        datasetId,
+        technique: 'welch-t',
+        columns: [
+          { column: 'score', role: 'outcome' },
+          { column: 'group', role: 'group' },
+        ],
+        conversational: {
+          query: 'Compare trust scores across team groups',
+          rationale: 'Welch test compares group means without equal variance.',
+          cautions: ['Check group sizes.'],
+        },
+      },
+    });
+    expect(res.status).toBe(201);
+    const result = (await res.json()) as {
+      parameters: { conversational?: unknown };
+      script: string;
+    };
+    expect(result.parameters.conversational).toEqual({
+      query: 'Compare trust scores across team groups',
+      rationale: 'Welch test compares group means without equal variance.',
+      cautions: ['Check group sizes.'],
+    });
+    expect(result.script).toContain('welch-t');
+  });
+
   it('runs binary logistic regression through the API', async () => {
     const rows = ['score,group'];
     for (const score of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {

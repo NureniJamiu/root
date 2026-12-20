@@ -44,6 +44,7 @@ import {
   methodologyExplainRequestSchema,
   methodologyRequestSchema,
   observeRequestSchema,
+  queryRequestSchema,
   researchRequestSchema,
   reviewRequestSchema,
   rewriteRequestSchema,
@@ -59,6 +60,7 @@ import type {
   AiResultMeta,
   AiTestResult,
   DiscoveredCandidate,
+  QueryPlanResponse,
   ReviewIssue,
 } from './contracts';
 import {
@@ -103,7 +105,11 @@ import type { SearchProvider } from './web-search';
 import { persistExtractOutput } from './extract-persist';
 import { explainMethodologyIssue, proposeMethodology } from './methodology';
 import { codeTranscript } from './code';
+import { proposeQueryPlan, validateQueryPlan } from './query';
 import { INTERPRET_PASSAGES_MAX, interpretFindings } from './interpret';
+import type { Canvas } from '../../data/types';
+import { DatasetError } from '../dataset-store';
+import type { DatasetStore } from '../dataset-store';
 import { normaliseDoi } from '../doi';
 import type { LibraryStore } from '../library-store';
 import { QualitativeError } from '../qualitative-store';
@@ -140,6 +146,8 @@ export interface AiRouterOptions {
   readonly registry?: ScholarlyRegistry;
   /** Transcript access for `ai.code`; without it, qualitative coding is off. */
   readonly qualitative?: QualitativeStore;
+  /** Dataset version access for `ai.query`; without it, conversational planning is off. */
+  readonly datasets?: DatasetStore;
 }
 
 const DEFAULT_TIMEOUTS = {
@@ -157,6 +165,7 @@ const DEFAULT_TIMEOUTS = {
   methodology: 90_000,
   interpret: 90_000,
   code: 90_000,
+  query: 90_000,
 } as const;
 
 /** Results kept per search, and sources a research run reads at most. */
@@ -1394,6 +1403,97 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         totalRows: result.output.totalRows,
         ...(await meta(p)),
       });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** Translate a natural-language dataset question into an inspectable analysis plan (`ai.query`, M8 §7). */
+  router.post('/query-plan', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(queryRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+      if (!opts.datasets) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read datasets for AI.');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      let dataset;
+      let version;
+      try {
+        dataset = await opts.datasets.get(userId, body.projectId, body.datasetId);
+        const latest = dataset.versions[dataset.versions.length - 1];
+        const versionNumber = body.versionNumber ?? latest?.versionNumber;
+        if (versionNumber === undefined) {
+          throw new AiHttpError(422, 'invalid', 'Upload a dataset version before asking about it.');
+        }
+        version = await opts.datasets.getVersion(userId, body.projectId, body.datasetId, versionNumber);
+      } catch (error) {
+        if (error instanceof AiHttpError) throw error;
+        if (error instanceof DatasetError) {
+          throw new AiHttpError(error.status === 404 ? 404 : 422, 'invalid', error.message);
+        }
+        throw error;
+      }
+
+      const canvas = content.graph as unknown as Canvas;
+      const columnInfo = version.columns.map((column) => {
+        const variable = column.variableNodeId
+          ? canvas.nodes.find((n) => n.id === column.variableNodeId)
+          : undefined;
+        const level = variable?.fields?.measurementLevel;
+        const role = variable?.fields?.role;
+        return {
+          name: column.name,
+          inferredType: column.inferredType,
+          variableTitle: variable?.title.trim() || null,
+          measurementLevel: typeof level === 'string' ? level : null,
+          role: typeof role === 'string' ? role : null,
+        };
+      });
+
+      const { p, result } = await runFeature(req, res, 'ai.query', 'smart', timeouts.query, (model, signal) =>
+        proposeQueryPlan(
+          model,
+          {
+            projectTitle: content.title || content.canvas.title,
+            datasetTitle: dataset.title,
+            datasetVersionNumber: version.versionNumber,
+            datasetKind: dataset.kind,
+            rowCount: version.table.rows.length,
+            columns: columnInfo,
+            query: body.query,
+          },
+          signal,
+        ),
+      );
+
+      const validated = validateQueryPlan(result.output, {
+        canvas,
+        datasetKind: dataset.kind,
+        datasetColumns: version.columns.map((c) => ({
+          name: c.name,
+          variableNodeId: c.variableNodeId,
+          ordinal: c.ordinal,
+          inferredType: c.inferredType,
+        })),
+        version,
+        datasetTitle: dataset.title,
+        query: body.query,
+      });
+      const payload: QueryPlanResponse = {
+        projectId: body.projectId,
+        datasetId: dataset.id,
+        datasetVersionNumber: version.versionNumber,
+        dataSha256: version.dataSha256,
+        datasetTitle: dataset.title,
+        query: body.query,
+        plan: validated.plan,
+        gate: validated.gate,
+        ...(await meta(p)),
+      };
+      res.json(payload);
     } catch (error) {
       fail(res, error);
     }

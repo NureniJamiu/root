@@ -30,6 +30,7 @@ import {
   uploadDataset,
 } from './api';
 import { Button } from '../ui/Button';
+import { ConversationalPanel } from './ConversationalPanel';
 import { QuantitativePanel } from './QuantitativePanel';
 import { QualitativePanel } from './QualitativePanel';
 
@@ -38,6 +39,7 @@ export interface DataWorkspaceDrawerProps {
   readonly projectId: string;
   readonly canEdit: boolean;
   readonly aiAvailable?: boolean;
+  readonly queryAiAvailable?: boolean;
   readonly onClose: () => void;
   readonly onShowNode?: (nodeId: string) => void;
   readonly onCompareFinding?: (findingId: string) => void;
@@ -111,12 +113,13 @@ export function DataWorkspaceDrawer({
   projectId,
   canEdit,
   aiAvailable = false,
+  queryAiAvailable = false,
   onClose,
   onShowNode,
   onCompareFinding,
 }: DataWorkspaceDrawerProps): JSX.Element | null {
   const canvas = useCanvasStore((s) => s.canvas);
-  const [tab, setTab] = useState<'datasets' | 'quantitative' | 'qualitative'>('datasets');
+  const [tab, setTab] = useState<'datasets' | 'quantitative' | 'ask' | 'qualitative'>('datasets');
 
   useEffect(() => {
     if (!open) setTab('datasets');
@@ -446,6 +449,7 @@ export function DataWorkspaceDrawer({
           [
             ['datasets', 'Datasets & quality'],
             ['quantitative', 'Quantitative analysis'],
+            ['ask', 'Ask dataset'],
             ['qualitative', 'Qualitative coding'],
           ] as const
         ).map(([key, label]) => (
@@ -1028,6 +1032,12 @@ export function DataWorkspaceDrawer({
             canEdit={canEdit}
             onShowNode={onShowNode}
             onCompareFinding={onCompareFinding}
+          />
+        ) : tab === 'ask' ? (
+          <ConversationalPanel
+            projectId={projectId}
+            canEdit={canEdit}
+            aiAvailable={queryAiAvailable}
           />
         ) : (
           <QualitativePanel

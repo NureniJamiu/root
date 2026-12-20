@@ -53,16 +53,19 @@ export type QuantitativeTechnique =
   | 'mixed-effects'
   | 'power';
 
-export type AnalysisColumnRole =
-  | 'variable'
-  | 'outcome'
-  | 'predictor'
-  | 'group'
-  | 'item'
-  | 'mediator'
-  | 'moderator';
+export const ANALYSIS_COLUMN_ROLES = [
+  'variable',
+  'outcome',
+  'predictor',
+  'group',
+  'item',
+  'mediator',
+  'moderator',
+] as const;
+export type AnalysisColumnRole = (typeof ANALYSIS_COLUMN_ROLES)[number];
 
-export type PowerTest = 'two-sample-t' | 'paired-t' | 'correlation';
+export const POWER_TEST_IDS = ['two-sample-t', 'paired-t', 'correlation'] as const;
+export type PowerTest = (typeof POWER_TEST_IDS)[number];
 
 export const POWER_TESTS: Readonly<Record<PowerTest, string>> = {
   'two-sample-t': 'Two independent group means (Cohen’s d)',

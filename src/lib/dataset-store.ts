@@ -33,6 +33,7 @@ import {
 } from './dataset-parse';
 import type { DatasetFileFormat, DatasetKind, DatasetTable } from './dataset-parse';
 import { stmt } from './sql';
+export type { DatasetKind } from './dataset-parse';
 import type { Sql, SqlStatement, SqlValue } from './sql';
 
 export const DATASET_DESCRIPTION_MAX = 2000;

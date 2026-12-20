@@ -350,6 +350,7 @@ export function AppShell(): JSX.Element {
   const methodologyAllowed = useAiFeature('ai.methodology');
   const interpretAllowed = useAiFeature('ai.interpret');
   const codeAllowed = useAiFeature('ai.code');
+  const queryAllowed = useAiFeature('ai.query');
   const [isMethodologyOpen, setMethodologyOpen] = useState(false);
   const [isDataWorkspaceOpen, setDataWorkspaceOpen] = useState(false);
   const [interpretationDrawer, setInterpretationDrawer] = useState<{ open: boolean; findingId: UUID | null }>({
@@ -1536,6 +1537,7 @@ export function AppShell(): JSX.Element {
             projectId={activeProjectId}
             canEdit={isOwner}
             aiAvailable={aiEnabled && codeAllowed}
+            queryAiAvailable={aiEnabled && queryAllowed}
             onClose={() => setDataWorkspaceOpen(false)}
             onShowNode={(id) => {
               if (viewMode === 'write' || viewMode === 'library') setViewMode('canvas');

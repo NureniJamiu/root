@@ -1122,6 +1122,7 @@ export async function createApp({
       library,
       registry,
       qualitative,
+      datasets,
     }),
   );
 

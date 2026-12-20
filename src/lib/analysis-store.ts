@@ -101,6 +101,12 @@ const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const ROLES = ['variable', 'outcome', 'predictor', 'group', 'item', 'mediator', 'moderator'] as const;
 const POWER_TEST_VALUES = ['two-sample-t', 'paired-t', 'correlation'] as const;
 
+const conversationalSchema = z.object({
+  query: z.string().trim().min(1).max(1000),
+  rationale: z.string().trim().max(2000).optional(),
+  cautions: z.array(z.string().trim().max(500)).max(8).optional(),
+});
+
 const runInputSchema = z.object({
   datasetId: z.string().min(1).max(100),
   versionNumber: z.number().int().positive().optional(),
@@ -121,6 +127,7 @@ const runInputSchema = z.object({
   powerTest: z.enum(POWER_TEST_VALUES).optional(),
   effectSize: z.number().finite().min(0.01).max(5).optional(),
   targetPower: z.number().finite().min(0.5).max(0.999).optional(),
+  conversational: conversationalSchema.optional(),
 });
 
 const statisticSchema = z.object({
@@ -256,7 +263,7 @@ function isNumericText(value: string | undefined): boolean {
   return Number.isFinite(Number(trimmed));
 }
 
-function groupedTestCounts(
+export function groupedTestCounts(
   technique: QuantitativeTechnique,
   version: DatasetVersionDetail,
   columns: ReadonlyArray<{ column: string; role: AnalysisColumnRole }>,
@@ -293,7 +300,7 @@ function groupedTestCounts(
   return counts;
 }
 
-function columnValueSummary(
+export function columnValueSummary(
   version: DatasetVersionDetail,
   columns: ReadonlyArray<{ column: string; role: AnalysisColumnRole }>,
 ): Record<string, { distinct: number }> | undefined {
@@ -637,6 +644,15 @@ export function createAnalysisStore(
       paradigms: [...gate.paradigms],
       ...(input.analysisTechniqueNodeId ? { analysisTechniqueNodeId: input.analysisTechniqueNodeId } : {}),
       ...(groupCounts ? { groupCounts } : {}),
+      ...(input.conversational
+        ? {
+            conversational: {
+              query: input.conversational.query,
+              ...(input.conversational.rationale ? { rationale: input.conversational.rationale } : {}),
+              ...(input.conversational.cautions ? { cautions: input.conversational.cautions } : {}),
+            },
+          }
+        : {}),
       embeddedRows: rows.length,
     };
     return insertResult(ownerId, projectId, actorId, {
