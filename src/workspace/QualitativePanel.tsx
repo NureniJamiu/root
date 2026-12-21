@@ -14,7 +14,7 @@
  *     enter M3's literature comparison flow.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
 import { showError, showSuccess } from '../app/Toasts';
@@ -24,6 +24,7 @@ import type { DatasetDetail, DatasetVersionDetail, DataSetSummary } from './api'
 import {
   createQualitativeCode,
   createQualitativeTheme,
+  datasetMediaUrl,
   getDataset,
   getDatasetVersion,
   listDatasets,
@@ -55,6 +56,8 @@ interface TranscriptRowView {
   readonly line: string | null;
   readonly speaker: string | null;
   readonly text: string;
+  readonly startMs: number | null;
+  readonly endMs: number | null;
 }
 
 interface SpanSelection {
@@ -68,6 +71,25 @@ function messageOf(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function parseMs(value: string | undefined): number | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function formatMs(ms: number): string {
+  const totalTenths = Math.round(ms / 100);
+  const tenths = totalTenths % 10;
+  const totalSeconds = Math.floor(totalTenths / 10);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const hours = Math.floor(totalSeconds / 3600);
+  const base = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${tenths}`;
+  return hours > 0 ? `${String(hours).padStart(2, '0')}:${base}` : base;
+}
+
 function rowsOf(version: DatasetVersionDetail | null): TranscriptRowView[] {
   if (!version || !version.table.columns.includes('text')) return [];
   return version.table.rows.map((row, rowIndex) => ({
@@ -75,6 +97,8 @@ function rowsOf(version: DatasetVersionDetail | null): TranscriptRowView[] {
     line: row.line?.trim() || null,
     speaker: row.speaker?.trim() || null,
     text: row.text ?? '',
+    startMs: parseMs(row.startMs),
+    endMs: parseMs(row.endMs),
   }));
 }
 
@@ -124,6 +148,10 @@ export function QualitativePanel({
   // AI coding guidance.
   const [aiGuidance, setAiGuidance] = useState('');
 
+  // Media playback for audio/video transcript versions.
+  const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement | null>(null);
+  const [seekMs, setSeekMs] = useState<number | null>(null);
+
   // Theme builder.
   const [themeTitle, setThemeTitle] = useState('');
   const [themeDescription, setThemeDescription] = useState('');
@@ -153,7 +181,9 @@ export function QualitativePanel({
         const list = await listDatasets(projectId);
         if (!alive) return;
         setDatasets(list);
-        const firstTranscript = list.find((d) => d.kind === 'transcript');
+        const firstTranscript = list.find(
+          (d) => d.kind === 'transcript' || (d.kind === 'media' && d.latestVersion !== null),
+        );
         if (firstTranscript) setDatasetId(firstTranscript.id);
       } catch (err) {
         if (alive) setError(messageOf(err, 'Failed to load datasets for coding'));
@@ -175,6 +205,7 @@ export function QualitativePanel({
     setCodes([]);
     setThemes([]);
     setSelection({ rowIndex: 0, startOffset: 0, endOffset: 0 });
+    setSeekMs(null);
     void (async () => {
       try {
         const d = await getDataset(projectId, datasetId);
@@ -240,6 +271,18 @@ export function QualitativePanel({
     }
     return promotedByTheme;
   }, [canvas.nodes]);
+
+  const seekTo = (ms: number): void => {
+    setSeekMs(ms);
+    const media = mediaRef.current;
+    if (media) {
+      try {
+        media.currentTime = Math.max(0, ms / 1000);
+      } catch {
+        /* ignore unloadable media in tests */
+      }
+    }
+  };
 
   const handlePickText = (rowIndex: number, event: ReactMouseEvent): void => {
     const selectionObj = window.getSelection();
@@ -475,7 +518,9 @@ export function QualitativePanel({
   const toggle = (list: string[], id: string): string[] =>
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 
-  const transcripts = datasets.filter((d) => d.kind === 'transcript');
+  const transcripts = datasets.filter(
+    (d) => d.kind === 'transcript' || (d.kind === 'media' && d.latestVersion !== null),
+  );
 
   return (
     <div className="flex flex-col gap-5" data-testid="qualitative-panel">
@@ -484,7 +529,7 @@ export function QualitativePanel({
         {loading && <span className="font-sans text-[12px] text-muted">Loading transcripts…</span>}
         {transcripts.length === 0 && !loading ? (
           <p className="m-0 font-sans text-[12px] text-ink-3">
-            Upload a plain-text, Markdown or Word transcript in the Datasets tab to begin coding.
+            Upload a plain-text, Markdown, Word, SRT/VTT transcript or audio/video file in the Datasets tab, then derive a transcript to begin coding.
           </p>
         ) : (
           <div className="grid grid-cols-2 gap-2">
@@ -539,6 +584,41 @@ export function QualitativePanel({
 
       {version && rows.length > 0 && (
         <section className="border-t border-rule pt-4 flex flex-col gap-2" data-testid="qualitative-transcript-section">
+          {detail?.kind === 'media' && (
+            <div className="rounded-[6px] border border-rule bg-panel-2 p-2 flex flex-col gap-1.5" data-testid="qualitative-media-section">
+              <span className={`${MONO} text-ink-3`}>Media playback</span>
+              {detail.sourceMime.startsWith('video/') ? (
+                <video
+                  key={detail.id}
+                  ref={(el) => {
+                    mediaRef.current = el;
+                  }}
+                  controls
+                  preload="metadata"
+                  src={datasetMediaUrl(projectId, detail.id)}
+                  className="w-full max-h-[220px] rounded-[6px] border border-rule bg-black"
+                  data-testid="qualitative-media-player"
+                />
+              ) : (
+                <audio
+                  key={detail.id}
+                  ref={(el) => {
+                    mediaRef.current = el;
+                  }}
+                  controls
+                  preload="metadata"
+                  src={datasetMediaUrl(projectId, detail.id)}
+                  className="w-full"
+                  data-testid="qualitative-media-player"
+                />
+              )}
+              <span className="font-sans text-[11px] text-ink-3" data-testid="qualitative-media-status">
+                {seekMs !== null
+                  ? `Media cue: ${formatMs(seekMs)}. Click another row's timestamp to seek.`
+                  : 'Click a row timestamp below to seek the recording to that segment.'}
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <span className={`${MONO} text-ink-3`}>Transcript rows (select text to anchor a code)</span>
             {aiAvailable && canEdit && (
@@ -574,6 +654,19 @@ export function QualitativePanel({
                     <span className="shrink-0 font-mono text-[10.5px] text-ink-3 w-10">
                       {row.line ? `L${row.line}` : `#${row.rowIndex + 1}`}
                     </span>
+                    {row.startMs !== null && row.endMs !== null && (
+                      <button
+                        type="button"
+                        onClick={() => seekTo(row.startMs!)}
+                        className="shrink-0 rounded-[4px] border border-rule bg-sunken px-1 py-0.5 font-mono text-[10px] text-accent hover:border-accent cursor-pointer"
+                        title={`Seek media to ${formatMs(row.startMs)}–${formatMs(row.endMs)}`}
+                        data-testid={`transcript-timestamp-${row.rowIndex}`}
+                        data-start-ms={row.startMs}
+                        data-end-ms={row.endMs}
+                      >
+                        {formatMs(row.startMs)}–{formatMs(row.endMs)}
+                      </button>
+                    )}
                     {row.speaker && (
                       <span className="shrink-0 font-medium text-accent">{row.speaker}</span>
                     )}
@@ -591,7 +684,7 @@ export function QualitativePanel({
                         <span
                           key={code.id}
                           className={`rounded-[4px] border px-1.5 py-0.5 font-sans text-[10.5px] ${STATUS_STYLE[code.status] ?? STATUS_STYLE.accepted}`}
-                          title={`${code.origin === 'ai' ? 'AI candidate' : 'Researcher'} · offsets ${code.startOffset}–${code.endOffset}`}
+                          title={`${code.origin === 'ai' ? 'AI candidate' : 'Researcher'} · offsets ${code.startOffset}–${code.endOffset}${code.startMs !== null && code.endMs !== null ? ` · ${formatMs(code.startMs)}–${formatMs(code.endMs)}` : ''}`}
                         >
                           “{code.quote}” → {code.label} ({code.status})
                         </span>
@@ -731,6 +824,9 @@ export function QualitativePanel({
                         )}
                         <span className="font-sans text-[11px] text-ink-3">
                           Row {code.rowIndex + 1}
+                          {code.startMs !== null && code.endMs !== null
+                            ? ` · ${formatMs(code.startMs)}–${formatMs(code.endMs)}`
+                            : ''}
                           {code.speaker ? ` · ${code.speaker}` : ''} · chars {code.startOffset}–{code.endOffset} ·{' '}
                           {code.origin === 'ai' ? `AI (${code.aiModel ?? 'model'})` : 'Researcher'}
                           {code.status === 'merged' && code.mergedIntoId && codeById.get(code.mergedIntoId)

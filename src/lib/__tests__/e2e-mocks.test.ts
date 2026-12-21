@@ -87,10 +87,10 @@ describe('e2e mocks (E2E_MOCKS=1)', () => {
       {} as never,
     );
     const rows = [
-      { rowIndex: 0, line: '1', speaker: 'Interviewer', text: 'How do you handle shift handoffs?' },
-      { rowIndex: 1, line: '2', speaker: 'P1', text: 'We lose track when shifts change.' },
-      { rowIndex: 2, line: '3', speaker: 'P2', text: 'The checklist helps a lot.' },
-      { rowIndex: 3, line: '4', speaker: 'P1', text: 'Sometimes the checklist is ignored.' },
+      { rowIndex: 0, line: '1', speaker: 'Interviewer', text: 'How do you handle shift handoffs?', startMs: null, endMs: null },
+      { rowIndex: 1, line: '2', speaker: 'P1', text: 'We lose track when shifts change.', startMs: null, endMs: null },
+      { rowIndex: 2, line: '3', speaker: 'P2', text: 'The checklist helps a lot.', startMs: null, endMs: null },
+      { rowIndex: 3, line: '4', speaker: 'P1', text: 'Sometimes the checklist is ignored.', startMs: null, endMs: null },
     ];
     const result = await codeTranscript(model, {
       projectTitle: 'Handoffs',

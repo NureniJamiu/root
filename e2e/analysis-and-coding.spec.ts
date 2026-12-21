@@ -63,6 +63,7 @@ async function mockAiConfig(page: Page): Promise<void> {
           'ai.methodology',
           'ai.interpret',
           'ai.code',
+          'ai.transcribe',
           'ai.query',
           'ai.script',
           'ai.describe',
@@ -664,4 +665,147 @@ test('code transcript spans with human-reviewed AI candidates, synthesize a them
     (e) => e.source === finding!.id && e.target === rqId && e.relationType === 'answers',
   );
   expect(answersEdge).toBeTruthy();
+});
+
+
+const WAV_BYTES = (() => {
+  const sampleRate = 8000;
+  const dataSize = sampleRate * 6;
+  const buffer = Buffer.alloc(44 + dataSize);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate, 28);
+  buffer.writeUInt16LE(1, 32);
+  buffer.writeUInt16LE(8, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(dataSize, 40);
+  buffer.fill(128, 44);
+  return buffer;
+})();
+
+const SIDECAR_SRT = [
+  '1',
+  '00:00:00,000 --> 00:00:02,400',
+  'P1: Welcome to the session.',
+  '',
+  '2',
+  '00:00:02,500 --> 00:00:05,400',
+  'P2: Thanks. Let us walk through the checklist.',
+  '',
+].join('\n');
+
+test('upload audio, derive a timestamped transcript with AI or a sidecar, and code spans with playback cues', async ({
+  dashboard: page,
+}) => {
+  await mockAiConfig(page);
+  await openDashboard(page);
+
+  await startProject(page, 'Understand handoff coordination', 'Shift handoff audio study');
+  await addInstrument(page, 'Shift handoff recording guide');
+  await waitForSaved(page);
+
+  const objId = await nodeId(page, 'Understand handoff coordination');
+  const instId = await nodeId(page, 'Shift handoff recording guide');
+
+  await page.getByTestId('rail-data-analysis').click();
+  await page.getByTestId('dataset-upload-title').fill('Shift handoff session audio');
+  await page.getByTestId('dataset-upload-description').fill('Recording from the morning handoff');
+  await page.getByTestId('dataset-upload-file').setInputFiles({
+    name: 'handoff-session.wav',
+    mimeType: 'audio/wav',
+    buffer: WAV_BYTES,
+  });
+  await page.getByTestId('dataset-upload-instrument').selectOption(instId);
+  await page.getByTestId(`dataset-upload-objective-${objId}`).check();
+  await page.getByTestId('dataset-upload-submit').click();
+
+  // The audio upload is stored as an immutable source with no derived transcript yet.
+  await expect(page.getByTestId('dataset-source-section')).toContainText('handoff-session.wav');
+  await expect(page.getByTestId('dataset-list-section')).toContainText('no transcript version yet');
+  await expect(page.getByTestId('dataset-media-section')).toBeVisible();
+  await expect(page.getByTestId('dataset-media-player')).toBeVisible();
+  await expect(page.getByTestId('dataset-versions-empty')).toBeVisible();
+  await expect(page.getByTestId('dataset-versions-section')).toContainText('No transcript versions yet');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('dataset-source-download').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('handoff-session.wav');
+  expect(await readFile((await download.path())!)).toEqual(WAV_BYTES);
+
+  // Derive v1 by AI transcription; the response must carry validated, timed segments.
+  await page.getByTestId('dataset-transcribe-guidance').fill('Label speakers clearly');
+  const transcribePromise = page.waitForResponse((r) => r.url().includes('/api/ai/transcribe'));
+  await page.getByTestId('dataset-transcribe-submit').click();
+  const transcribeResponse = await transcribePromise;
+  expect(transcribeResponse.status(), await transcribeResponse.text()).toBe(200);
+  await expect(page.getByTestId('dataset-version-1')).toBeVisible();
+  await expect(page.getByTestId('dataset-transformation-log')).toContainText('AI transcript: 3 diarized segments');
+  await expect(page.getByTestId('dataset-preview-section')).toContainText('Welcome to the session.');
+  await expect(page.getByTestId('dataset-list-section')).toContainText('3 rows');
+
+  // Derive v2 from an .srt sidecar with the same timed transcript columns.
+  await page.getByTestId('dataset-sidecar-file').setInputFiles({
+    name: 'handoff-session.srt',
+    mimeType: 'application/x-subrip',
+    buffer: Buffer.from(SIDECAR_SRT),
+  });
+  const sidecarPromise = page.waitForResponse((r) => r.url().includes('/transcript'));
+  await page.getByTestId('dataset-sidecar-submit').click();
+  const sidecarResponse = await sidecarPromise;
+  expect(sidecarResponse.status(), await sidecarResponse.text()).toBe(201);
+  await expect(page.getByTestId('dataset-version-2')).toContainText('← v1');
+  await expect(page.getByTestId('dataset-transformation-log')).toContainText(
+    'Imported transcript sidecar',
+  );
+  await expect(page.getByTestId('dataset-preview-section')).toContainText('P1');
+  await expect(page.getByTestId('dataset-preview-section')).toContainText('2400');
+
+  // Code a verified span in the media transcript and see its timestamp anchor.
+  await page.getByTestId('data-tab-qualitative').click();
+  await expect(page.getByTestId('qualitative-panel')).toBeVisible();
+  await expect(page.getByTestId('qualitative-media-section')).toBeVisible();
+  await expect(page.getByTestId('qualitative-media-player')).toBeVisible();
+  await expect(page.getByTestId('qualitative-media-status')).toContainText(
+    'Click a row timestamp below to seek',
+  );
+  await expect(page.getByTestId('transcript-timestamp-0')).toContainText('00:00.0–00:02.4');
+  await expect(page.getByTestId('transcript-timestamp-1')).toContainText('00:02.5–00:05.4');
+  await expect(page.getByTestId('transcript-row-0')).toContainText('Welcome to the session.');
+
+  // Clicking a row timestamp seeks the player and reports the media cue.
+  await page.getByTestId('transcript-timestamp-1').click();
+  await expect(page.getByTestId('qualitative-media-status')).toContainText(
+    'Media cue: 00:02.5',
+  );
+
+  await page.getByTestId('qualitative-code-row').fill('0');
+  await page.getByTestId('qualitative-code-start').fill('0');
+  await page.getByTestId('qualitative-code-end').fill('7');
+  await expect(page.getByTestId('qualitative-code-quote-preview')).toContainText('Welcome');
+  await page.getByTestId('qualitative-code-label').fill('Opening');
+  await page.getByTestId('qualitative-code-notes').fill('Session start.');
+  await page.getByTestId('qualitative-code-submit').click();
+
+  const code = page
+    .locator('[data-testid^="qualitative-code-"][data-code-origin="researcher"]')
+    .filter({ hasText: 'Opening' });
+  await expect(code).toHaveCount(1);
+  await expect(code).toContainText('00:00.0–00:02.4');
+  await expect(code).toContainText('P1');
+
+  // The coded span row in the API stays tied to transcript version 2's timing.
+  const projectId = await activeProjectId(page);
+  const detail = (await (await page.request.get(`/api/projects/${projectId}/datasets`)).json()) as Array<{
+    id: string;
+    kind: string;
+    latestVersion: number | null;
+  }>;
+  const media = detail.find((d) => d.kind === 'media');
+  expect(media).toMatchObject({ kind: 'media', latestVersion: 2 });
 });

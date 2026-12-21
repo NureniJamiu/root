@@ -440,7 +440,22 @@ function buildQueryPlanResponse(promptText: string): unknown {
   };
 }
 
+function buildTranscribeResponse(promptText: string): unknown {
+  const title = /^Dataset:\s*(.+)$/m.exec(promptText)?.[1]?.trim() || 'Media upload';
+  return {
+    summary: `Mock transcript of ${title} with two speakers.`,
+    segments: [
+      { speaker: 'Speaker 1', text: 'Welcome to the session.', startMs: 0, endMs: 2400 },
+      { speaker: 'Speaker 2', text: 'Thanks. Let us walk through the checklist.', startMs: 2500, endMs: 5400 },
+      { speaker: 'Speaker 1', text: 'The checklist helps when shifts change.', startMs: 5500, endMs: 8700 },
+    ],
+  };
+}
+
 function buildFallbackJson(promptText: string): unknown {
+  if (/<media-metadata>/.test(promptText)) {
+    return buildTranscribeResponse(promptText);
+  }
   if (/<dataset-columns>/.test(promptText)) {
     return buildQueryPlanResponse(promptText);
   }

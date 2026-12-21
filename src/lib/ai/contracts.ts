@@ -274,6 +274,32 @@ export const codeOutputSchema = z.object({
 });
 export type CodeOutput = z.infer<typeof codeOutputSchema>;
 
+/** Media transcription (`ai.transcribe`). */
+export const TRANSCRIBE_SEGMENTS_MAX = 4_000;
+
+export const transcribeRequestSchema = z.object({
+  projectId: z.string().uuid(),
+  datasetId: z.string().min(1).max(100),
+  guidance: z.string().max(500).optional(),
+});
+export type TranscribeRequest = z.infer<typeof transcribeRequestSchema>;
+
+export const transcribeOutputSchema = z.object({
+  summary: z.string().trim().min(1).max(2_000),
+  segments: z
+    .array(
+      z.object({
+        speaker: z.string().trim().min(1).max(120),
+        text: z.string().trim().min(1).max(10_000),
+        startMs: z.number().finite(),
+        endMs: z.number().finite(),
+      }),
+    )
+    .min(1)
+    .max(TRANSCRIBE_SEGMENTS_MAX),
+});
+export type TranscribeOutput = z.infer<typeof transcribeOutputSchema>;
+
 /** Most ideas one walkthrough script covers. */
 export const SCRIPT_STEPS_MAX = 80;
 
@@ -790,6 +816,18 @@ export interface CodeResponse extends AiResultMeta {
   readonly discardedCount: number;
   readonly codedRows: number;
   readonly totalRows: number;
+}
+
+export interface TranscribeResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly datasetId: string;
+  readonly datasetVersionNumber: number;
+  readonly dataSha256: string;
+  readonly summary: string;
+  readonly segments: readonly import('./transcribe').TranscribeSegment[];
+  readonly discardedCount: number;
+  readonly rows: number;
+  readonly durationMs: number;
 }
 
 export interface InterpretResponse extends AiResultMeta {

@@ -41,6 +41,8 @@ export interface QualitativeCode {
   readonly speaker: string | null;
   readonly startOffset: number;
   readonly endOffset: number;
+  readonly startMs: number | null;
+  readonly endMs: number | null;
   readonly quote: string;
   readonly label: string;
   readonly notes: string;
@@ -78,6 +80,8 @@ export interface TranscriptRow {
   readonly line: string | null;
   readonly speaker: string | null;
   readonly text: string;
+  readonly startMs: number | null;
+  readonly endMs: number | null;
 }
 
 export interface TranscriptContext {
@@ -127,6 +131,8 @@ interface CodeRow {
   speaker: string | null;
   startOffset: number;
   endOffset: number;
+  startMs: number | null;
+  endMs: number | null;
   quote: string;
   label: string;
   notes: string;
@@ -242,6 +248,8 @@ function toCode(row: CodeRow): QualitativeCode {
     speaker: row.speaker,
     startOffset: row.startOffset,
     endOffset: row.endOffset,
+    startMs: row.startMs ?? null,
+    endMs: row.endMs ?? null,
     quote: row.quote,
     label: row.label,
     notes: row.notes,
@@ -275,6 +283,14 @@ function toTheme(row: ThemeRow): QualitativeTheme {
     updatedAt: row.updatedAt,
     createdBy: row.createdBy,
   };
+}
+
+function parseTimestampMs(value: string | undefined): number | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 /** Verify a proposed quote against a transcript row's exact character span. */
@@ -352,18 +368,26 @@ export function createQualitativeStore(
     } catch {
       throw new QualitativeError(404, 'not-found', 'Dataset not found');
     }
-    if (dataset.kind !== 'transcript') {
+    if (dataset.kind !== 'transcript' && dataset.kind !== 'media') {
       throw new QualitativeError(
         422,
         'not-transcript',
-        'Qualitative coding uses a transcript dataset (plain text, Markdown or Word). Upload a transcript to code it.',
+        'Qualitative coding uses a transcript dataset (plain text, Markdown, Word, SRT/VTT) or a media dataset with a derived transcript. Upload or transcribe one to code it.',
       );
     }
     const number =
       requestedVersion ??
       dataset.latestVersion ??
       dataset.versions[dataset.versions.length - 1]?.versionNumber;
-    if (!number) throw new QualitativeError(422, 'not-transcript', 'Upload a transcript before coding it.');
+    if (!number) {
+      throw new QualitativeError(
+        422,
+        'not-transcript',
+        dataset.kind === 'media'
+          ? 'Transcribe this audio or video before coding it.'
+          : 'Upload a transcript before coding it.',
+      );
+    }
     let version: DatasetVersionDetail;
     try {
       version = await datasets.getVersion(ownerId, projectId, datasetId, number);
@@ -378,6 +402,8 @@ export function createQualitativeStore(
       line: (row.line ?? '').trim() || null,
       speaker: (row.speaker ?? '').trim() || null,
       text: row.text ?? '',
+      startMs: parseTimestampMs(row.startMs),
+      endMs: parseTimestampMs(row.endMs),
     }));
     return { dataset, version, rows };
   }
@@ -475,9 +501,9 @@ export function createQualitativeStore(
     await sql.run(
       `INSERT INTO qualitative_code
         (id, projectId, userId, datasetId, datasetVersionNumber, dataSha256, rowIndex, lineLabel,
-         speaker, startOffset, endOffset, quote, label, notes, status, origin, aiModel,
-         mergedIntoId, createdAt, updatedAt, createdBy)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         speaker, startOffset, endOffset, startMs, endMs, quote, label, notes, status, origin,
+         aiModel, mergedIntoId, createdAt, updatedAt, createdBy)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       projectId,
       ownerId,
@@ -489,6 +515,8 @@ export function createQualitativeStore(
       row.speaker,
       input.startOffset,
       input.endOffset,
+      row.startMs,
+      row.endMs,
       input.quote,
       input.label,
       input.notes ?? '',
@@ -546,9 +574,9 @@ export function createQualitativeStore(
       await sql.run(
         `INSERT INTO qualitative_code
           (id, projectId, userId, datasetId, datasetVersionNumber, dataSha256, rowIndex, lineLabel,
-           speaker, startOffset, endOffset, quote, label, notes, status, origin, aiModel,
-           mergedIntoId, createdAt, updatedAt, createdBy)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           speaker, startOffset, endOffset, startMs, endMs, quote, label, notes, status, origin,
+           aiModel, mergedIntoId, createdAt, updatedAt, createdBy)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         projectId,
         ownerId,
@@ -560,6 +588,8 @@ export function createQualitativeStore(
         row.speaker,
         raw.startOffset,
         raw.endOffset,
+        row.startMs,
+        row.endMs,
         quote,
         label,
         notes,

@@ -8,8 +8,10 @@ import {
   parseCsv,
   parseCsvRows,
   parseDatasetFile,
+  parseTimedTranscriptText,
   parseTranscriptText,
   parseXlsx,
+  timedTranscriptTable,
 } from '../dataset-parse';
 
 const enc = (text: string) => new TextEncoder().encode(text);
@@ -21,6 +23,11 @@ describe('dataset parsing', () => {
     expect(detectDatasetFormat('interview.txt')).toBe('transcript');
     expect(detectDatasetFormat('notes.md')).toBe('transcript');
     expect(detectDatasetFormat('transcript.docx')).toBe('docx');
+    expect(detectDatasetFormat('interview.srt')).toBe('srt');
+    expect(detectDatasetFormat('captions.vtt')).toBe('vtt');
+    expect(detectDatasetFormat('session.mp3')).toBe('audio');
+    expect(detectDatasetFormat('focus-group.wav')).toBe('audio');
+    expect(detectDatasetFormat('fieldwork.mp4')).toBe('video');
     expect(detectDatasetFormat('archive.zip')).toBeNull();
   });
 
@@ -104,6 +111,68 @@ describe('dataset parsing', () => {
     expect(() => parseTranscriptText('   \n')).toThrow(/empty/);
   });
 
+  it('parses timed SRT and VTT transcripts into diarized millisecond segments', async () => {
+    const srt = [
+      '1',
+      '00:00:00,000 --> 00:00:02,400',
+      'P1: Welcome to the session.',
+      '',
+      '2',
+      '00:00:02.500 --> 00:00:05,250',
+      'P2: <i>Thanks</i>, let us review the checklist.',
+      '',
+    ].join('\n');
+    const srtTable = parseTimedTranscriptText('srt', srt);
+    expect(srtTable.columns).toEqual(['line', 'speaker', 'text', 'startMs', 'endMs']);
+    expect(srtTable.rows).toEqual([
+      { line: '1', speaker: 'P1', text: 'Welcome to the session.', startMs: '0', endMs: '2400' },
+      { line: '2', speaker: 'P2', text: 'Thanks, let us review the checklist.', startMs: '2500', endMs: '5250' },
+    ]);
+
+    const vtt = [
+      'WEBVTT',
+      '',
+      'NOTE generated caption',
+      '',
+      'cue-1',
+      '00:00:00.000 --> 00:00:01.500 align:start',
+      '<v Speaker 1>The checklist helps a lot.</v>',
+      '',
+      '00:01.600 --> 00:03.000',
+      '<v Speaker 2>Sometimes it is ignored.</v>',
+      '',
+    ].join('\n');
+    const vttTable = parseTimedTranscriptText('vtt', vtt);
+    expect(vttTable.rows).toEqual([
+      { line: '1', speaker: 'Speaker 1', text: 'The checklist helps a lot.', startMs: '0', endMs: '1500' },
+      { line: '2', speaker: 'Speaker 2', text: 'Sometimes it is ignored.', startMs: '1600', endMs: '3000' },
+    ]);
+
+    expect(() =>
+      parseTimedTranscriptText('srt', '1\n00:00:03,000 --> 00:00:02,000\nBackwards.\n'),
+    ).toThrow(/ends before it starts/i);
+    expect(() =>
+      parseTimedTranscriptText('vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne.\n\n00:00:00.500 --> 00:00:01.500\nOut of order.\n'),
+    ).toThrow(/chronological/i);
+    expect(() =>
+      timedTranscriptTable([{ speaker: 'P1', text: 'Bad', startMs: 500, endMs: 500 }]),
+    ).toThrow(/invalid timestamp range/i);
+  });
+
+  it('accepts media uploads without parsing a table and maps audio/video MIME types', async () => {
+    const bytes = enc('not really audio, but stored verbatim');
+    const audio = await parseDatasetFile('audio', bytes, 'session.m4a');
+    expect(audio.kind).toBe('media');
+    expect(audio.mime).toBe('audio/mp4');
+    expect(audio.table).toBeUndefined();
+    const video = await parseDatasetFile('video', bytes, 'fieldwork.webm');
+    expect(video.kind).toBe('media');
+    expect(video.mime).toBe('video/webm');
+    const srt = await parseDatasetFile('srt', enc('1\n00:00:00,000 --> 00:00:01,000\nHello.\n'), 'captions.srt');
+    expect(srt.kind).toBe('transcript');
+    expect(srt.mime).toBe('application/x-subrip');
+  });
+
   it('parses a Word transcript into speaker rows', async () => {
     const zip = new JSZip();
     zip.file(
@@ -113,7 +182,7 @@ describe('dataset parsing', () => {
     const bytes = await zip.generateAsync({ type: 'uint8array' });
     const parsed = await parseDatasetFile('docx', bytes);
     expect(parsed.kind).toBe('transcript');
-    expect(parsed.table.rows[0]).toEqual({ line: '1', speaker: 'Interviewer', text: 'Tell me more.' });
-    expect(parsed.table.rows[1]).toEqual({ line: '2', speaker: 'Participant', text: 'I enjoyed & learned.' });
+    expect(parsed.table?.rows[0]).toEqual({ line: '1', speaker: 'Interviewer', text: 'Tell me more.' });
+    expect(parsed.table?.rows[1]).toEqual({ line: '2', speaker: 'Participant', text: 'I enjoyed & learned.' });
   });
 });

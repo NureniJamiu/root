@@ -20,12 +20,15 @@ import { useCanvasStore } from '../data';
 import type { DatasetColumn, DatasetDetail, DatasetFlag, DatasetVersionDetail, DataSetSummary, TransformationEntry } from './api';
 import {
   DatasetRequestError,
+  datasetMediaUrl,
   datasetSourceUrl,
   disposeDatasetFlag,
   fileToBase64,
   getDataset,
   getDatasetVersion,
+  importTranscriptSidecar,
   listDatasets,
+  transcribeDataset,
   updateDatasetColumns,
   uploadDataset,
 } from './api';
@@ -40,6 +43,7 @@ export interface DataWorkspaceDrawerProps {
   readonly projectId: string;
   readonly canEdit: boolean;
   readonly aiAvailable?: boolean;
+  readonly transcribeAiAvailable?: boolean;
   readonly queryAiAvailable?: boolean;
   readonly onClose: () => void;
   readonly onShowNode?: (nodeId: string) => void;
@@ -98,6 +102,10 @@ function describeLogEntry(entry: TransformationEntry): string {
       return `Flag disposition: excluded row ${typeof entry.rowIndex === 'number' ? entry.rowIndex + 1 : ''} for ${String(entry.code ?? 'flag')} → v${String(entry.resolvedVersionNumber ?? '?')}${suffix ? ` (${suffix})` : ''}`;
     case 'flag-transformed':
       return `Flag disposition: transformed “${String(entry.columnName ?? '')}” row ${typeof entry.rowIndex === 'number' ? entry.rowIndex + 1 : ''} to “${String(entry.value ?? '')}” for ${String(entry.code ?? 'flag')} → v${String(entry.resolvedVersionNumber ?? '?')}${suffix ? ` (${suffix})` : ''}`;
+    case 'transcript-created':
+      return `AI transcript: ${String(entry.segmentCount ?? 0)} diarized segment${Number(entry.segmentCount ?? 0) === 1 ? '' : 's'}${entry.model ? ` via ${String(entry.model)}` : ''}${suffix ? ` (${suffix})` : ''}`;
+    case 'transcript-imported':
+      return `Imported transcript sidecar “${String(entry.fileName ?? 'transcript')}”: ${String(entry.rows ?? 0)} timed segment${Number(entry.rows ?? 0) === 1 ? '' : 's'}${suffix ? ` (${suffix})` : ''}`;
     default:
       return `${entry.type}${suffix ? ` (${suffix})` : ''}`;
   }
@@ -114,6 +122,7 @@ export function DataWorkspaceDrawer({
   projectId,
   canEdit,
   aiAvailable = false,
+  transcribeAiAvailable = false,
   queryAiAvailable = false,
   onClose,
   onShowNode,
@@ -162,6 +171,11 @@ export function DataWorkspaceDrawer({
   const [objectiveIds, setObjectiveIds] = useState<string[]>([]);
   const [objectiveError, setObjectiveError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Media transcript derivation (audio/video datasets).
+  const [sidecarFile, setSidecarFile] = useState<File | null>(null);
+  const sidecarInputRef = useRef<HTMLInputElement>(null);
+  const [transcribeGuidance, setTranscribeGuidance] = useState('');
 
   // Column mapping and transform editor.
   const [mapping, setMapping] = useState<Record<string, string>>({});
@@ -274,7 +288,12 @@ export function DataWorkspaceDrawer({
   );
 
   useEffect(() => {
-    if (!open || !selectedId || versionNumber === null) return;
+    if (!open || !selectedId) return;
+    if (versionNumber === null) {
+      setVersion(null);
+      setVersionLoading(false);
+      return;
+    }
     void loadVersion(selectedId, versionNumber);
   }, [open, selectedId, versionNumber, loadVersion]);
 
@@ -300,7 +319,7 @@ export function DataWorkspaceDrawer({
     setError(null);
     setObjectiveError(null);
     if (!file) {
-      setError('Choose a .csv, .xlsx, .txt, .md or .docx file to upload.');
+      setError('Choose a .csv, .xlsx, .txt, .md, .docx, .srt, .vtt, audio or video file to upload.');
       return;
     }
     if (!title.trim()) {
@@ -330,7 +349,12 @@ export function DataWorkspaceDrawer({
         instrumentNodeId: instrumentId,
         objectiveNodeIds: objectiveIds,
       });
-      showSuccess(`Uploaded “${created.title}” as immutable version 1.`, { key: 'dataset-upload' });
+      showSuccess(
+        created.latestVersion !== null
+          ? `Uploaded “${created.title}” as immutable version 1.`
+          : `Uploaded “${created.title}” as immutable source. Transcribe it or import a sidecar to derive a transcript.`,
+        { key: 'dataset-upload' },
+      );
       setTitle('');
       setDescription('');
       setFile(null);
@@ -340,11 +364,79 @@ export function DataWorkspaceDrawer({
       setSelectedId(created.id);
       setDetail(created);
       setMapping(emptyMapping(created.columns));
-      setVersionNumber(1);
+      setVersionNumber(created.latestVersion);
+      setSidecarFile(null);
+      setTranscribeGuidance('');
     } catch (err) {
       const message = messageOf(err, 'Failed to upload the dataset');
       setError(message);
       showError(message, { key: 'dataset-upload' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const applyDerivedTranscript = async (datasetId: string, versionNumber: number): Promise<DatasetDetail> => {
+    const updated = await getDataset(projectId, datasetId);
+    setDetail(updated);
+    setMapping(emptyMapping(updated.columns));
+    setVersionNumber(versionNumber);
+    await refreshDatasets(datasetId);
+    return updated;
+  };
+
+  const handleTranscribe = async (): Promise<void> => {
+    if (!detail || detail.kind !== 'media' || !canEdit) return;
+    setBusy('transcribe');
+    setError(null);
+    try {
+      const result = await transcribeDataset(projectId, detail.id, {
+        ...(transcribeGuidance.trim() ? { guidance: transcribeGuidance.trim() } : {}),
+      });
+      const updated = await applyDerivedTranscript(detail.id, result.datasetVersionNumber);
+      setTranscribeGuidance('');
+      showSuccess(
+        `Transcribed “${updated.title}” into v${result.datasetVersionNumber}: ${result.rows} timed segment${result.rows === 1 ? '' : 's'} (${result.discardedCount} discarded).`,
+        { key: 'dataset-transcribe' },
+      );
+    } catch (err) {
+      const message = messageOf(err, 'Failed to transcribe the media file');
+      setError(message);
+      showError(message, { key: 'dataset-transcribe' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleImportSidecar = async (): Promise<void> => {
+    if (!detail || detail.kind !== 'media' || !canEdit) return;
+    if (!sidecarFile) {
+      setError('Choose an .srt or .vtt transcript sidecar to import.');
+      return;
+    }
+    if (sidecarFile.size > 10 * 1024 * 1024) {
+      setError('Transcript files can be at most 10 MB.');
+      return;
+    }
+    setBusy('import-transcript');
+    setError(null);
+    try {
+      const fileBase64 = await fileToBase64(sidecarFile);
+      const version = await importTranscriptSidecar(projectId, detail.id, {
+        fileName: sidecarFile.name,
+        fileBase64,
+      });
+      const updated = await applyDerivedTranscript(detail.id, version.versionNumber);
+      setSidecarFile(null);
+      if (sidecarInputRef.current) sidecarInputRef.current.value = '';
+      showSuccess(
+        `Imported ${sidecarFile.name} into v${version.versionNumber} of “${updated.title}”: ${version.rowCount} timed segment${version.rowCount === 1 ? '' : 's'}.`,
+        { key: 'dataset-sidecar' },
+      );
+    } catch (err) {
+      const message = messageOf(err, 'Failed to import the transcript sidecar');
+      setError(message);
+      showError(message, { key: 'dataset-sidecar' });
     } finally {
       setBusy(null);
     }
@@ -526,13 +618,13 @@ export function DataWorkspaceDrawer({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".csv,.xlsx,.txt,.md,.docx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  accept=".csv,.xlsx,.txt,.md,.docx,.srt,.vtt,.mp3,.m4a,.wav,.ogg,.oga,.opus,.aac,.flac,.mp4,.m4v,.mov,.webm,.ogv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/x-subrip,text/vtt,audio/*,video/*"
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                   className="font-sans text-[11.5px] text-ink"
                   data-testid="dataset-upload-file"
                 />
                 <span className="font-sans text-[11px] text-ink-3">
-                  CSV, Excel (.xlsx), plain-text/Markdown transcript, or Word (.docx) transcript · max 10 MB. The original file is stored untouched.
+                  CSV, Excel (.xlsx), plain-text/Markdown/Word transcript, timed .srt/.vtt transcript, or audio/video for transcription · max 10 MB. The original file is stored untouched.
                 </span>
               </label>
               <div className="grid grid-cols-2 gap-2.5">
@@ -614,7 +706,7 @@ export function DataWorkspaceDrawer({
           </div>
           {datasets.length === 0 && !listLoading ? (
             <p className="m-0 font-sans text-[12px] text-ink-3">
-              No datasets uploaded yet. {canEdit ? 'Upload a CSV, Excel or transcript file to begin.' : ''}
+              No datasets uploaded yet. {canEdit ? 'Upload a CSV, Excel, transcript or media file to begin.' : ''}
             </p>
           ) : (
             <div className="flex flex-col gap-1.5">
@@ -638,7 +730,10 @@ export function DataWorkspaceDrawer({
                       </span>
                     </div>
                     <div className="font-sans text-[11px] text-ink-3 truncate">
-                      {dataset.sourceFileName} · {dataset.rowCount ?? 0} rows × {dataset.columnCount ?? 0} columns · v{dataset.latestVersion ?? 1} · {dataset.mappedColumnCount}/{dataset.columnCount ?? 0} mapped
+                      {dataset.sourceFileName} ·{' '}
+                      {dataset.latestVersion !== null
+                        ? `${dataset.rowCount ?? 0} rows × ${dataset.columnCount ?? 0} columns · v${dataset.latestVersion} · ${dataset.mappedColumnCount}/${dataset.columnCount ?? 0} mapped`
+                        : 'immutable source · no transcript version yet'}
                     </div>
                   </button>
                 );
@@ -712,8 +807,110 @@ export function DataWorkspaceDrawer({
               </dl>
             </section>
 
+            {detail.kind === 'media' && (
+              <section className="border-t border-rule pt-4 flex flex-col gap-2.5" data-testid="dataset-media-section">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`${MONO} text-ink-3`}>Media source &amp; transcription</span>
+                  <span className="font-sans text-[11px] text-ink-3">
+                    {detail.sourceMime} · {formatBytes(detail.sourceByteSize)}
+                  </span>
+                </div>
+                {detail.sourceMime.startsWith('video/') ? (
+                  <video
+                    key={detail.id}
+                    controls
+                    preload="metadata"
+                    src={datasetMediaUrl(projectId, detail.id)}
+                    className="w-full max-h-[240px] rounded-[6px] border border-rule bg-black"
+                    data-testid="dataset-media-player"
+                  />
+                ) : (
+                  <audio
+                    key={detail.id}
+                    controls
+                    preload="metadata"
+                    src={datasetMediaUrl(projectId, detail.id)}
+                    className="w-full"
+                    data-testid="dataset-media-player"
+                  />
+                )}
+                {canEdit ? (
+                  <div className="rounded-[6px] border border-rule bg-panel-2 p-2.5 flex flex-col gap-2.5">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="font-sans text-[12px] font-medium text-ink-strong">Derive a diarized, timestamped transcript</span>
+                      {transcribeAiAvailable ? (
+                        <>
+                          <input
+                            type="text"
+                            value={transcribeGuidance}
+                            onChange={(e) => setTranscribeGuidance(e.target.value)}
+                            maxLength={500}
+                            placeholder="Optional transcription focus (speakers, terms, language)"
+                            className={INPUT}
+                            data-testid="dataset-transcribe-guidance"
+                          />
+                          <div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              loading={busy === 'transcribe'}
+                              disabled={busy !== null}
+                              onClick={() => void handleTranscribe()}
+                              data-testid="dataset-transcribe-submit"
+                            >
+                              Transcribe with AI
+                            </Button>
+                          </div>
+                        </>
+                      ) : (
+                        <span className="font-sans text-[11px] text-ink-3">
+                          AI transcription is unavailable for this project&apos;s plan or AI settings.
+                        </span>
+                      )}
+                    </div>
+                    <div className="border-t border-rule pt-2 flex flex-col gap-1.5">
+                      <span className="font-sans text-[12px] font-medium text-ink-strong">Or import an .srt / .vtt sidecar</span>
+                      <input
+                        ref={sidecarInputRef}
+                        type="file"
+                        accept=".srt,.vtt,application/x-subrip,text/vtt"
+                        onChange={(e) => setSidecarFile(e.target.files?.[0] ?? null)}
+                        className="font-sans text-[11.5px] text-ink"
+                        data-testid="dataset-sidecar-file"
+                      />
+                      <div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          loading={busy === 'import-transcript'}
+                          disabled={busy !== null || !sidecarFile}
+                          onClick={() => void handleImportSidecar()}
+                          data-testid="dataset-sidecar-submit"
+                        >
+                          Import transcript sidecar
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="font-sans text-[11px] text-ink-3">
+                    {detail.latestVersion !== null
+                      ? 'A transcript version is available for coding.'
+                      : 'The owner has not yet transcribed this media file.'}
+                  </span>
+                )}
+              </section>
+            )}
+
             <section className="border-t border-rule pt-4 flex flex-col gap-2" data-testid="dataset-versions-section">
               <span className={`${MONO} text-ink-3`}>Versions ({detail.versions.length})</span>
+              {detail.versions.length === 0 && (
+                <p className="m-0 font-sans text-[12px] text-ink-3" data-testid="dataset-versions-empty">
+                  No transcript versions yet. {canEdit ? 'Transcribe with AI or import an .srt/.vtt sidecar above.' : ''}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-1.5">
                 {detail.versions.map((v) => (
                   <button
@@ -759,6 +956,14 @@ export function DataWorkspaceDrawer({
               )}
             </section>
 
+            {detail.columns.length === 0 && detail.kind === 'media' ? (
+              <section className="border-t border-rule pt-4 flex flex-col gap-2" data-testid="dataset-mapping-section">
+                <span className={`${MONO} text-ink-3`}>Column → Variable mapping</span>
+                <p className="m-0 font-sans text-[11.5px] text-ink-3">
+                  Columns (line, speaker, text, startMs, endMs) appear after a transcript version is derived.
+                </p>
+              </section>
+            ) : (
             <section className="border-t border-rule pt-4 flex flex-col gap-2" data-testid="dataset-mapping-section">
               <div className="flex items-center justify-between gap-2">
                 <span className={`${MONO} text-ink-3`}>Column → Variable mapping</span>
@@ -817,6 +1022,7 @@ export function DataWorkspaceDrawer({
                 )}
               </div>
             </section>
+            )}
 
             <section className="border-t border-rule pt-4 flex flex-col gap-2.5" data-testid="dataset-quality-section">
               <div className="flex items-center justify-between gap-2">
@@ -833,6 +1039,11 @@ export function DataWorkspaceDrawer({
                 )}
               </div>
               {versionLoading && <span className="font-sans text-[12px] text-muted">Loading quality report…</span>}
+              {!version && !versionLoading && detail.kind === 'media' && (
+                <p className="m-0 font-sans text-[11.5px] text-ink-3">
+                  A data-quality report appears once a transcript version exists.
+                </p>
+              )}
               {version && (
                 <>
                   <p className="m-0 font-sans text-[11px] text-ink-3">

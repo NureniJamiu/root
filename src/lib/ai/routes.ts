@@ -51,6 +51,7 @@ import {
   scriptRequestSchema,
   settingsRequestSchema,
   tidyRequestSchema,
+  transcribeRequestSchema,
 } from './contracts';
 import type {
   AiAllowance,
@@ -61,6 +62,7 @@ import type {
   AiTestResult,
   DiscoveredCandidate,
   QueryPlanResponse,
+  TranscribeResponse,
   ReviewIssue,
 } from './contracts';
 import {
@@ -105,6 +107,7 @@ import type { SearchProvider } from './web-search';
 import { persistExtractOutput } from './extract-persist';
 import { explainMethodologyIssue, proposeMethodology } from './methodology';
 import { codeTranscript } from './code';
+import { transcribeMedia } from './transcribe';
 import { proposeQueryPlan, validateQueryPlan } from './query';
 import { INTERPRET_PASSAGES_MAX, interpretFindings } from './interpret';
 import type { Canvas } from '../../data/types';
@@ -165,6 +168,7 @@ const DEFAULT_TIMEOUTS = {
   methodology: 90_000,
   interpret: 90_000,
   code: 90_000,
+  transcribe: 180_000,
   query: 90_000,
 } as const;
 
@@ -1403,6 +1407,104 @@ export function createAiRouter(opts: AiRouterOptions): express.Router {
         totalRows: result.output.totalRows,
         ...(await meta(p)),
       });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** Transcribe and diarize an audio or video dataset (`ai.transcribe`, M8 §6b). */
+  router.post('/transcribe', json, async (req, res) => {
+    try {
+      await limit(res);
+      const body = parse(transcribeRequestSchema, req.body);
+      const userId = res.locals.userId as string;
+      if (!opts.datasets) {
+        throw new AiHttpError(503, 'no-model', 'This server cannot read media datasets for AI.');
+      }
+
+      const content = await projectFor(userId, body.projectId);
+      let dataset;
+      let source;
+      try {
+        dataset = await opts.datasets.get(userId, body.projectId, body.datasetId);
+        if (dataset.kind !== 'media') {
+          throw new AiHttpError(422, 'invalid', 'Only uploaded audio or video datasets can be transcribed.');
+        }
+        source = await opts.datasets.readSource(userId, body.projectId, body.datasetId);
+      } catch (error) {
+        if (error instanceof AiHttpError) throw error;
+        if (error instanceof DatasetError) {
+          throw new AiHttpError(error.status === 404 ? 404 : 422, 'invalid', error.message);
+        }
+        throw error;
+      }
+      if (!/^(audio|video)\//i.test(source.mime)) {
+        throw new AiHttpError(422, 'invalid', 'Only audio and video files can be transcribed.');
+      }
+
+      const { p, result } = await runFeature(
+        req,
+        res,
+        'ai.transcribe',
+        'smart',
+        timeouts.transcribe,
+        (model, signal) =>
+          transcribeMedia(
+            model,
+            {
+              projectTitle: content.canvas.title,
+              datasetTitle: dataset.title,
+              sourceFileName: source.fileName,
+              mediaType: source.mime,
+              mediaBytes: source.bytes,
+              ...(body.guidance ? { guidance: body.guidance } : {}),
+            },
+            signal,
+          ),
+      );
+
+      let version;
+      try {
+        version = await opts.datasets.createTranscriptVersion(
+          userId,
+          body.projectId,
+          body.datasetId,
+          userId,
+          {
+            segments: result.output.segments,
+            label: 'AI transcript',
+            log: {
+              type: 'transcript-created',
+              source: 'ai',
+              model: p.model.id,
+              summary: result.output.summary,
+              segmentCount: result.output.segments.length,
+              discardedCount: result.output.discardedCount,
+              durationMs: result.output.durationMs,
+              ...(body.guidance ? { guidance: body.guidance } : {}),
+            },
+          },
+        );
+      } catch (error) {
+        if (error instanceof DatasetError) {
+          throw new AiHttpError(error.status === 404 ? 404 : 422, 'invalid', error.message);
+        }
+        throw error;
+      }
+
+      const payload: TranscribeResponse = {
+        projectId: body.projectId,
+        datasetId: dataset.id,
+        datasetVersionNumber: version.versionNumber,
+        dataSha256: version.dataSha256,
+        summary: result.output.summary,
+        segments: result.output.segments,
+        discardedCount: result.output.discardedCount,
+        rows: version.rowCount,
+        durationMs: result.output.durationMs,
+        ...(await meta(p)),
+      };
+      res.json(payload);
     } catch (error) {
       fail(res, error);
     }

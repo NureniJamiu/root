@@ -580,7 +580,7 @@ export function approachesFor(
  */
 export function evaluateAnalysisGate(input: {
   readonly canvas: Canvas;
-  readonly datasetKind: 'tabular' | 'transcript';
+  readonly datasetKind: 'tabular' | 'transcript' | 'media';
   readonly datasetColumns: readonly DatasetColumnBinding[];
   readonly technique: QuantitativeTechnique;
   readonly columns: readonly AnalysisColumnInput[];
@@ -802,7 +802,7 @@ export function evaluateAnalysisGate(input: {
 /** Basic availability of a technique for a dataset mapping (no column selection yet). */
 export function techniqueAvailability(
   canvas: Canvas,
-  datasetKind: 'tabular' | 'transcript',
+  datasetKind: 'tabular' | 'transcript' | 'media',
   datasetColumns: readonly DatasetColumnBinding[],
 ): Record<QuantitativeTechnique, { readonly available: boolean; readonly reason?: string }> {
   const byId = new Map(canvas.nodes.map((n) => [n.id, n]));

@@ -24,14 +24,22 @@ import type {
 } from './data-quality';
 import {
   DATASET_FILE_NAME_MAX,
+  DATASET_MAX_BYTES,
   DATASET_TITLE_MAX,
   DatasetParseError,
+  TIMED_TRANSCRIPT_COLUMNS,
   deserializeTable,
   detectDatasetFormat,
   parseDatasetFile,
   serializeTable,
+  timedTranscriptTable,
 } from './dataset-parse';
-import type { DatasetFileFormat, DatasetKind, DatasetTable } from './dataset-parse';
+import type {
+  DatasetFileFormat,
+  DatasetKind,
+  DatasetTable,
+  TimedTranscriptSegment,
+} from './dataset-parse';
 import { stmt } from './sql';
 export type { DatasetKind } from './dataset-parse';
 import type { Sql, SqlStatement, SqlValue } from './sql';
@@ -145,6 +153,16 @@ export interface DeriveVersionInput {
   baseVersion?: number;
   label?: string;
   operations: DeriveOperation[];
+}
+
+export interface CreateTranscriptVersionInput {
+  /** Diarized segments with millisecond timestamps (validated on insert). */
+  segments?: readonly TimedTranscriptSegment[];
+  /** Or a pre-built timed transcript table (e.g. a parsed .srt/.vtt sidecar). */
+  table?: DatasetTable;
+  label?: string;
+  /** Type plus feature-specific metadata stored in the version log. */
+  log: { type: string; [key: string]: unknown };
 }
 
 export interface DisposeFlagInput {
@@ -576,10 +594,14 @@ export function createDatasetStore(sql: Sql, blobs: BlobStore, options: DatasetS
     }
     const format = detectDatasetFormat(fileName);
     if (!format) {
-      throw new DatasetError(400, 'invalid', 'Upload a .csv, .xlsx, .txt, .md or .docx file.');
+      throw new DatasetError(
+        400,
+        'invalid',
+        'Upload a .csv, .xlsx, .txt, .md, .docx, .srt, .vtt, audio or video file.',
+      );
     }
     if (input.bytes.byteLength === 0) throw new DatasetError(400, 'invalid', 'The file is empty.');
-    if (input.bytes.byteLength > 10 * 1024 * 1024) {
+    if (input.bytes.byteLength > DATASET_MAX_BYTES) {
       throw new DatasetError(413, 'too-large', 'Datasets can be at most 10 MB.');
     }
 
@@ -601,7 +623,7 @@ export function createDatasetStore(sql: Sql, blobs: BlobStore, options: DatasetS
 
     let parsed;
     try {
-      parsed = await parseDatasetFile(format, input.bytes);
+      parsed = await parseDatasetFile(format, input.bytes, fileName);
     } catch (error) {
       if (error instanceof DatasetParseError) throw new DatasetError(400, 'invalid', error.message);
       throw error;
@@ -611,14 +633,14 @@ export function createDatasetStore(sql: Sql, blobs: BlobStore, options: DatasetS
     const versionId = crypto.randomUUID();
     const at = now();
     const sourceBlobKey = blobKeys.datasetSource(projectId, id);
-    const dataBlobKey = blobKeys.datasetVersion(projectId, id, 1);
-    const serialized = serializeTable(parsed.table);
-    const tableBytes = encoder.encode(serialized);
     const sourceSha256 = await sha256Hex(input.bytes);
-    const dataSha256 = await sha256Hex(tableBytes);
+    const table = parsed.table;
+    const dataBlobKey = table ? blobKeys.datasetVersion(projectId, id, 1) : null;
+    const tableBytes = table ? encoder.encode(serializeTable(table)) : null;
+    const dataSha256 = tableBytes ? await sha256Hex(tableBytes) : null;
 
     await blobs.put(sourceBlobKey, input.bytes, parsed.mime);
-    await blobs.put(dataBlobKey, tableBytes, 'application/json');
+    if (dataBlobKey && tableBytes) await blobs.put(dataBlobKey, tableBytes, 'application/json');
 
     const statements: SqlStatement[] = [
       stmt(
@@ -644,35 +666,41 @@ export function createDatasetStore(sql: Sql, blobs: BlobStore, options: DatasetS
         at,
         at,
       ),
-      ...parsed.table.columns.map((name, ordinal) =>
-        stmt(
-          'INSERT INTO dataset_column (datasetId, name, ordinal, variableNodeId) VALUES (?, ?, ?, NULL)',
-          id,
-          name,
-          ordinal,
-        ),
-      ),
-      stmt(
-        `INSERT INTO dataset_version
-          (id, datasetId, projectId, versionNumber, parentVersionNumber, label, dataBlobKey,
-           dataSha256, rowCount, columnCount, transformationLog, createdAt, createdBy)
-         VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, '[]', ?, ?)`,
-        versionId,
-        id,
-        projectId,
-        'Original',
-        dataBlobKey,
-        dataSha256,
-        parsed.table.rows.length,
-        parsed.table.columns.length,
-        at,
-        actorId,
-      ),
     ];
+    if (table && dataBlobKey && dataSha256) {
+      statements.push(
+        ...table.columns.map((name, ordinal) =>
+          stmt(
+            'INSERT INTO dataset_column (datasetId, name, ordinal, variableNodeId) VALUES (?, ?, ?, NULL)',
+            id,
+            name,
+            ordinal,
+          ),
+        ),
+        stmt(
+          `INSERT INTO dataset_version
+            (id, datasetId, projectId, versionNumber, parentVersionNumber, label, dataBlobKey,
+             dataSha256, rowCount, columnCount, transformationLog, createdAt, createdBy)
+           VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+          versionId,
+          id,
+          projectId,
+          'Original',
+          dataBlobKey,
+          dataSha256,
+          table.rows.length,
+          table.columns.length,
+          at,
+          actorId,
+        ),
+      );
+    }
     try {
       await sql.batch(statements);
     } catch (error) {
-      await blobs.delete([sourceBlobKey, dataBlobKey]).catch(() => undefined);
+      await blobs
+        .delete(dataBlobKey ? [sourceBlobKey, dataBlobKey] : [sourceBlobKey])
+        .catch(() => undefined);
       throw error;
     }
     return get(ownerId, projectId, id);
@@ -1041,6 +1069,169 @@ export function createDatasetStore(sql: Sql, blobs: BlobStore, options: DatasetS
     return { disposition: parsed.action, flag: updatedFlag, version: result.version };
   }
 
+  /**
+   * Derive a timed transcript version for a media dataset, either from
+   * diarized segments (`segments`) or a parsed sidecar table (`table`). The
+   * media source stays immutable; each transcript is a new numbered version
+   * with the standard columns line, speaker, text, startMs, endMs and a
+   * timestamp validation trail in its transformation log.
+   */
+  async function createTranscriptVersion(
+    ownerId: string,
+    projectId: string,
+    datasetId: string,
+    actorId: string,
+    input: CreateTranscriptVersionInput,
+  ): Promise<DatasetVersionDetail> {
+    const row = await getRow(ownerId, projectId, datasetId);
+    if (row.kind !== 'media') {
+      throw new DatasetError(
+        400,
+        'invalid',
+        'Transcript versions can only be derived from an audio or video dataset.',
+      );
+    }
+    let table: DatasetTable;
+    try {
+      if (input.table) {
+        const sourceTable = input.table;
+        const missing = TIMED_TRANSCRIPT_COLUMNS.filter((c) => !sourceTable.columns.includes(c));
+        if (missing.length > 0) {
+          throw new DatasetParseError(
+            `A timed transcript table needs the columns ${TIMED_TRANSCRIPT_COLUMNS.join(', ')}.`,
+          );
+        }
+        table = sourceTable;
+      } else if (input.segments) {
+        table = timedTranscriptTable(input.segments);
+      } else {
+        throw new DatasetParseError('Provide transcript segments or a parsed transcript table.');
+      }
+    } catch (error) {
+      if (error instanceof DatasetParseError) throw new DatasetError(400, 'invalid', error.message);
+      throw error;
+    }
+    if (!input.log?.type) {
+      throw new DatasetError(400, 'invalid', 'A transcript version needs a log entry type.');
+    }
+    const canvas = await loadCanvas(ownerId, projectId);
+    const versions = await getVersionRows(row.id);
+    const latest = versions[versions.length - 1];
+    const nextNumber = Math.max(...versions.map((v) => v.versionNumber), 0) + 1;
+    const versionId = crypto.randomUUID();
+    const at = now();
+    const dataBlobKey = blobKeys.datasetVersion(row.projectId, row.id, nextNumber);
+    const tableBytes = encoder.encode(serializeTable(table));
+    const dataSha256 = await sha256Hex(tableBytes);
+    await blobs.put(dataBlobKey, tableBytes, 'application/json');
+
+    const label =
+      (input.label ?? '').trim().slice(0, DATASET_VERSION_LABEL_MAX) ||
+      (input.log.type === 'transcript-imported' ? 'Imported transcript' : 'AI transcript');
+    const transformationLog: TransformationEntry[] = [
+      { ...(input.log as Record<string, unknown>), at, by: actorId } as TransformationEntry,
+    ];
+    const existingColumns = await sql.all<ColumnRow>(
+      'SELECT name, ordinal, variableNodeId FROM dataset_column WHERE datasetId = ? ORDER BY ordinal ASC',
+      row.id,
+    );
+    const existingNames = new Set(existingColumns.map((c) => c.name));
+    const nextOrdinal = Math.max(-1, ...existingColumns.map((c) => c.ordinal)) + 1;
+    const newColumns = table.columns
+      .map((name, ordinal) => ({ name, ordinal }))
+      .filter(({ name }) => !existingNames.has(name));
+    const statements: SqlStatement[] = [
+      ...newColumns.map(({ name, ordinal }) =>
+        stmt(
+          'INSERT INTO dataset_column (datasetId, name, ordinal, variableNodeId) VALUES (?, ?, ?, NULL)',
+          row.id,
+          name,
+          nextOrdinal + ordinal,
+        ),
+      ),
+      stmt(
+        `INSERT INTO dataset_version
+          (id, datasetId, projectId, versionNumber, parentVersionNumber, label, dataBlobKey,
+           dataSha256, rowCount, columnCount, transformationLog, createdAt, createdBy)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        versionId,
+        row.id,
+        row.projectId,
+        nextNumber,
+        latest?.versionNumber ?? null,
+        label,
+        dataBlobKey,
+        dataSha256,
+        table.rows.length,
+        existingColumns.length + newColumns.length,
+        JSON.stringify(transformationLog),
+        at,
+        actorId,
+      ),
+      stmt('UPDATE data_set SET updatedAt = ? WHERE id = ? AND userId = ?', at, row.id, ownerId),
+    ];
+    try {
+      await sql.batch(statements);
+    } catch (error) {
+      await blobs.delete([dataBlobKey]).catch(() => undefined);
+      throw error;
+    }
+    const version = await getVersionRow(row.id, nextNumber);
+    return versionDetail(row, version, canvas);
+  }
+
+  async function importTranscriptSidecar(
+    ownerId: string,
+    projectId: string,
+    datasetId: string,
+    actorId: string,
+    input: { fileName: string; bytes: Uint8Array },
+  ): Promise<DatasetVersionDetail> {
+    const row = await getRow(ownerId, projectId, datasetId);
+    if (row.kind !== 'media') {
+      throw new DatasetError(
+        400,
+        'invalid',
+        'Sidecar transcripts can only be imported for an audio or video dataset.',
+      );
+    }
+    const fileName = input.fileName.trim();
+    if (!fileName) throw new DatasetError(400, 'invalid', 'Choose an .srt or .vtt transcript file.');
+    if (fileName.length > DATASET_FILE_NAME_MAX) {
+      throw new DatasetError(400, 'invalid', `File names can be at most ${DATASET_FILE_NAME_MAX} characters.`);
+    }
+    const format = detectDatasetFormat(fileName);
+    if (format !== 'srt' && format !== 'vtt') {
+      throw new DatasetError(400, 'invalid', 'Import a .srt or .vtt transcript sidecar.');
+    }
+    if (input.bytes.byteLength === 0) throw new DatasetError(400, 'invalid', 'The transcript file is empty.');
+    if (input.bytes.byteLength > DATASET_MAX_BYTES) {
+      throw new DatasetError(413, 'too-large', 'Transcript files can be at most 10 MB.');
+    }
+    let table: DatasetTable;
+    try {
+      const parsed = await parseDatasetFile(format, input.bytes, fileName);
+      if (!parsed.table) throw new DatasetParseError('The sidecar did not contain transcript segments.');
+      table = parsed.table;
+    } catch (error) {
+      if (error instanceof DatasetParseError) throw new DatasetError(400, 'invalid', error.message);
+      throw error;
+    }
+    const sha256 = await sha256Hex(input.bytes);
+    return createTranscriptVersion(ownerId, projectId, datasetId, actorId, {
+      table,
+      label: `Imported ${fileName}`,
+      log: {
+        type: 'transcript-imported',
+        fileName,
+        format,
+        byteSize: input.bytes.byteLength,
+        sourceSha256: sha256,
+        rows: table.rows.length,
+      },
+    });
+  }
+
   function removeProjectStatements(projectId: string): SqlStatement[] {
     return [
       stmt('DELETE FROM dataset_flag WHERE datasetId IN (SELECT id FROM data_set WHERE projectId = ?)', projectId),
@@ -1059,6 +1250,8 @@ export function createDatasetStore(sql: Sql, blobs: BlobStore, options: DatasetS
     updateColumns,
     deriveVersion,
     disposeFlag,
+    createTranscriptVersion,
+    importTranscriptSidecar,
     removeProjectStatements,
   };
 }

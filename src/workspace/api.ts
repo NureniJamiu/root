@@ -4,7 +4,7 @@
  */
 
 import type { AnalysisColumnRole, PowerTest, QuantitativeTechnique } from '../lib/analysis-methods';
-import type { QueryPlanResponse } from '../lib/ai/contracts';
+import type { QueryPlanResponse, TranscribeResponse } from '../lib/ai/contracts';
 import type {
   AnalysisResult,
   AnalysisResultSummary,
@@ -165,6 +165,37 @@ export function disposeDatasetFlag(
 
 export function datasetSourceUrl(projectId: string, datasetId: string): string {
   return `${base(projectId)}/${enc(datasetId)}/source`;
+}
+
+/** Inline, range-capable media stream for audio/video datasets. */
+export function datasetMediaUrl(projectId: string, datasetId: string): string {
+  return `${base(projectId)}/${enc(datasetId)}/media`;
+}
+
+/** Import an .srt/.vtt sidecar as a new timed transcript version of a media dataset. */
+export function importTranscriptSidecar(
+  projectId: string,
+  datasetId: string,
+  payload: { fileName: string; fileBase64: string },
+): Promise<DatasetVersionDetail> {
+  return requestJson<DatasetVersionDetail>(
+    `${base(projectId)}/${enc(datasetId)}/transcript`,
+    { method: 'POST', body: payload },
+    'Failed to import the transcript sidecar',
+  );
+}
+
+/** Transcribe and diarize an audio/video dataset with AI (`ai.transcribe`). */
+export function transcribeDataset(
+  projectId: string,
+  datasetId: string,
+  payload: { guidance?: string } = {},
+): Promise<TranscribeResponse> {
+  return requestJson<TranscribeResponse>(
+    '/api/ai/transcribe',
+    { method: 'POST', body: { projectId, datasetId, ...payload } },
+    'Failed to transcribe the media file',
+  );
 }
 
 /** Read a File as base64 for the JSON upload route. */
