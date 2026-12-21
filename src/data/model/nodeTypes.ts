@@ -337,6 +337,8 @@ export const NODE_TYPES = {
           'correlation-pearson',
           'correlation-spearman',
           'regression',
+          'advanced-modeling',
+          'factor-analysis',
           'anova',
           'chi-square',
           'thematic-coding',

@@ -31,6 +31,8 @@ import type {
   EvidenceRecord,
 } from '../evidence-record';
 import type { LibraryEntry, ProjectInclusion } from '../library-store';
+import { ANALYSIS_COLUMN_ROLES, POWER_TEST_IDS } from '../analysis-methods';
+import type { AnalysisColumnRole, PowerTest } from '../analysis-methods';
 import { typesFor } from './vocabulary';
 import type { AiModel, AiProvider, KeyedProvider } from './models';
 import type { AiFeature, Feature, Plan } from './plans';
@@ -187,6 +189,61 @@ export const interpretRequestSchema = z.object({
 });
 export type InterpretRequest = z.infer<typeof interpretRequestSchema>;
 
+export const QUERY_TEXT_MAX = 1000;
+export const QUERY_CAUTIONS_MAX = 8;
+
+/** Translate a natural-language dataset question into an inspectable analysis plan (`ai.query`). */
+export const queryRequestSchema = z.object({
+  projectId: z.string().uuid(),
+  datasetId: z.string().min(1).max(100),
+  versionNumber: z.number().int().positive().optional(),
+  query: z.string().trim().min(1).max(QUERY_TEXT_MAX),
+});
+export type QueryRequest = z.infer<typeof queryRequestSchema>;
+
+export const queryPlanOutputSchema = z.object({
+  technique: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(200).optional(),
+  columns: z
+    .array(
+      z.object({
+        column: z.string().trim().min(1).max(300),
+        role: z.enum(ANALYSIS_COLUMN_ROLES),
+        factor: z.string().trim().max(40).optional(),
+      }),
+    )
+    .max(50)
+    .default([]),
+  alpha: z.number().min(0.001).max(0.2).optional(),
+  factors: z.number().int().min(1).max(10).optional(),
+  powerTest: z.enum(POWER_TEST_IDS).optional(),
+  effectSize: z.number().finite().min(0.01).max(5).optional(),
+  targetPower: z.number().finite().min(0.5).max(0.999).optional(),
+  rationale: z.string().trim().min(1).max(2_000),
+  cautions: z.array(z.string().trim().min(1).max(500)).max(QUERY_CAUTIONS_MAX).default([]),
+});
+export type QueryPlanOutput = z.infer<typeof queryPlanOutputSchema>;
+
+export interface QueryPlanColumn {
+  readonly column: string;
+  readonly role: AnalysisColumnRole;
+  readonly factor?: string;
+}
+
+export interface QueryPlan {
+  readonly title: string;
+  readonly technique: string;
+  readonly techniqueLabel: string | null;
+  readonly columns: readonly QueryPlanColumn[];
+  readonly alpha: number;
+  readonly factors?: number;
+  readonly powerTest?: PowerTest;
+  readonly effectSize?: number;
+  readonly targetPower?: number;
+  readonly rationale: string;
+  readonly cautions: readonly string[];
+}
+
 export const CODE_ROWS_MAX = 120;
 export const CODE_PROPOSALS_MAX = 20;
 
@@ -216,6 +273,32 @@ export const codeOutputSchema = z.object({
     .max(CODE_PROPOSALS_MAX),
 });
 export type CodeOutput = z.infer<typeof codeOutputSchema>;
+
+/** Media transcription (`ai.transcribe`). */
+export const TRANSCRIBE_SEGMENTS_MAX = 4_000;
+
+export const transcribeRequestSchema = z.object({
+  projectId: z.string().uuid(),
+  datasetId: z.string().min(1).max(100),
+  guidance: z.string().max(500).optional(),
+});
+export type TranscribeRequest = z.infer<typeof transcribeRequestSchema>;
+
+export const transcribeOutputSchema = z.object({
+  summary: z.string().trim().min(1).max(2_000),
+  segments: z
+    .array(
+      z.object({
+        speaker: z.string().trim().min(1).max(120),
+        text: z.string().trim().min(1).max(10_000),
+        startMs: z.number().finite(),
+        endMs: z.number().finite(),
+      }),
+    )
+    .min(1)
+    .max(TRANSCRIBE_SEGMENTS_MAX),
+});
+export type TranscribeOutput = z.infer<typeof transcribeOutputSchema>;
 
 /** Most ideas one walkthrough script covers. */
 export const SCRIPT_STEPS_MAX = 80;
@@ -581,6 +664,17 @@ export interface AiResultMeta {
   readonly ownKey: boolean;
 }
 
+export interface QueryPlanResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly datasetId: string;
+  readonly datasetVersionNumber: number;
+  readonly dataSha256: string;
+  readonly datasetTitle: string;
+  readonly query: string;
+  readonly plan: QueryPlan;
+  readonly gate: { readonly ok: boolean; readonly reasons: readonly string[] };
+}
+
 export interface SuggestionsResponse extends AiResultMeta {
   readonly ideas: IdeaSuggestion[];
 }
@@ -722,6 +816,18 @@ export interface CodeResponse extends AiResultMeta {
   readonly discardedCount: number;
   readonly codedRows: number;
   readonly totalRows: number;
+}
+
+export interface TranscribeResponse extends AiResultMeta {
+  readonly projectId: string;
+  readonly datasetId: string;
+  readonly datasetVersionNumber: number;
+  readonly dataSha256: string;
+  readonly summary: string;
+  readonly segments: readonly import('./transcribe').TranscribeSegment[];
+  readonly discardedCount: number;
+  readonly rows: number;
+  readonly durationMs: number;
 }
 
 export interface InterpretResponse extends AiResultMeta {

@@ -13,14 +13,35 @@
 
 import JSZip from 'jszip';
 
-export type DatasetKind = 'tabular' | 'transcript';
+export type DatasetKind = 'tabular' | 'transcript' | 'media';
 
 export interface DatasetTable {
   readonly columns: readonly string[];
   readonly rows: ReadonlyArray<Readonly<Record<string, string>>>;
 }
 
-export type DatasetFileFormat = 'csv' | 'xlsx' | 'transcript' | 'docx';
+export type DatasetFileFormat =
+  | 'csv'
+  | 'xlsx'
+  | 'transcript'
+  | 'docx'
+  | 'srt'
+  | 'vtt'
+  | 'audio'
+  | 'video';
+
+export type TimedTranscriptFormat = 'srt' | 'vtt';
+
+/** One diarized, timestamped transcript segment (milliseconds from media start). */
+export interface TimedTranscriptSegment {
+  readonly speaker?: string;
+  readonly text: string;
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+/** Columns every timed/derived transcript version carries. */
+export const TIMED_TRANSCRIPT_COLUMNS = ['line', 'speaker', 'text', 'startMs', 'endMs'] as const;
 
 /** Largest raw upload accepted (10 MiB). */
 export const DATASET_MAX_BYTES = 10 * 1024 * 1024;
@@ -42,7 +63,8 @@ export interface ParsedDatasetFile {
   readonly kind: DatasetKind;
   readonly format: DatasetFileFormat;
   readonly mime: string;
-  readonly table: DatasetTable;
+  /** Absent for audio/video sources: a transcript version is derived later. */
+  readonly table?: DatasetTable;
 }
 
 const MIME_BY_FORMAT: Record<DatasetFileFormat, string> = {
@@ -50,6 +72,29 @@ const MIME_BY_FORMAT: Record<DatasetFileFormat, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   transcript: 'text/plain',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  srt: 'application/x-subrip',
+  vtt: 'text/vtt',
+  audio: 'audio/mpeg',
+  video: 'video/mp4',
+};
+
+const AUDIO_MIME_BY_EXT: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/opus',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+};
+
+const VIDEO_MIME_BY_EXT: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.ogv': 'video/ogg',
 };
 
 function extensionOf(fileName: string): string {
@@ -63,7 +108,18 @@ export function detectDatasetFormat(fileName: string): DatasetFileFormat | null 
   if (ext === '.xlsx') return 'xlsx';
   if (ext === '.txt' || ext === '.md' || ext === '.text') return 'transcript';
   if (ext === '.docx') return 'docx';
+  if (ext === '.srt') return 'srt';
+  if (ext === '.vtt') return 'vtt';
+  if (ext in AUDIO_MIME_BY_EXT) return 'audio';
+  if (ext in VIDEO_MIME_BY_EXT) return 'video';
   return null;
+}
+
+function mimeForFile(format: DatasetFileFormat, fileName: string): string {
+  const ext = extensionOf(fileName);
+  if (format === 'audio') return AUDIO_MIME_BY_EXT[ext] ?? MIME_BY_FORMAT.audio;
+  if (format === 'video') return VIDEO_MIME_BY_EXT[ext] ?? MIME_BY_FORMAT.video;
+  return MIME_BY_FORMAT[format];
 }
 
 function decodeXml(text: string): string {
@@ -356,20 +412,224 @@ export function parseTranscriptText(text: string): DatasetTable {
   return { columns, rows };
 }
 
+/**
+ * Turn validated diarized segments into the transcript table shared by
+ * sidecar imports and AI transcription. Rows carry:
+ *   line (1-based), speaker, text, startMs, endMs
+ */
+export function timedTranscriptTable(segments: readonly TimedTranscriptSegment[]): DatasetTable {
+  if (segments.length === 0) throw new DatasetParseError('The transcript has no timed segments.');
+  if (segments.length > DATASET_MAX_ROWS) {
+    throw new DatasetParseError(`Datasets can have at most ${DATASET_MAX_ROWS} rows.`);
+  }
+  const rows: Array<Record<string, string>> = [];
+  let previousStart = -1;
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i]!;
+    const text = String(segment.text ?? '').replace(/\r\n?/g, '\n').trim();
+    if (!text) throw new DatasetParseError(`Segment ${i + 1} has no text.`);
+    const { startMs, endMs } = segment;
+    if (
+      !Number.isSafeInteger(startMs) ||
+      !Number.isSafeInteger(endMs) ||
+      startMs < 0 ||
+      endMs <= startMs
+    ) {
+      throw new DatasetParseError(
+        `Segment ${i + 1} has an invalid timestamp range (${startMs}–${endMs} ms).`,
+      );
+    }
+    if (startMs < previousStart) {
+      throw new DatasetParseError(
+        `Segment ${i + 1} starts before segment ${i} in time; timestamps must be chronological.`,
+      );
+    }
+    previousStart = startMs;
+    const speaker = String(segment.speaker ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    rows.push({
+      line: String(i + 1),
+      speaker,
+      text,
+      startMs: String(startMs),
+      endMs: String(endMs),
+    });
+  }
+  return { columns: [...TIMED_TRANSCRIPT_COLUMNS], rows };
+}
+
+const SRT_TIMING_RE =
+  /^\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})(?:\s+.*)?$/;
+const VTT_TIMING_RE =
+  /^\s*(?:(\d{1,3}):)?(\d{2}):(\d{2})\.(\d{1,3})\s*-->\s*(?:(\d{1,3}):)?(\d{2}):(\d{2})\.(\d{1,3})(?:\s+.*)?$/;
+
+function clockMs(
+  hours: string | undefined,
+  minutes: string,
+  seconds: string,
+  fraction: string,
+): number | null {
+  const h = hours === undefined ? 0 : Number(hours);
+  const m = Number(minutes);
+  const s = Number(seconds);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || !Number.isInteger(s)) return null;
+  if (m > 59 || s > 59) return null;
+  const ms = Number(fraction.padEnd(3, '0').slice(0, 3));
+  if (!Number.isInteger(ms)) return null;
+  return ((h * 60 + m) * 60 + s) * 1000 + ms;
+}
+
+function parseTimingLine(
+  line: string,
+  format: TimedTranscriptFormat,
+): { startMs: number; endMs: number } | null {
+  if (format === 'srt') {
+    const match = SRT_TIMING_RE.exec(line);
+    if (!match) return null;
+    const startMs = clockMs(match[1], match[2]!, match[3]!, match[4]!);
+    const endMs = clockMs(match[5], match[6]!, match[7]!, match[8]!);
+    if (startMs === null || endMs === null) return null;
+    return { startMs, endMs };
+  }
+  const match = VTT_TIMING_RE.exec(line);
+  if (!match) return null;
+  const startMs = clockMs(match[1], match[2]!, match[3]!, match[4]!);
+  const endMs = clockMs(match[5], match[6]!, match[7]!, match[8]!);
+  if (startMs === null || endMs === null) return null;
+  return { startMs, endMs };
+}
+
+function decodeCueEntities(text: string): string {
+  return decodeXml(text)
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lrm;|&rlm;/gi, '');
+}
+
+function cleanCueLine(line: string): { speaker: string; text: string } {
+  let speaker = '';
+  let out = line.replace(
+    /<v(?:\.[^\s>]+)*\s+([^>]+)>([\s\S]*?)<\/v>/gi,
+    (_match, name: string, inner: string) => {
+      if (!speaker) speaker = decodeCueEntities(name.trim());
+      return inner;
+    },
+  );
+  const openVoice = /<v(?:\.[^\s>]+)*\s+([^>]+)>/i.exec(out);
+  if (openVoice && !speaker) speaker = decodeCueEntities(openVoice[1]!.trim());
+  out = decodeCueEntities(out.replace(/<[^>]+>/g, '')).trim();
+  return { speaker, text: out };
+}
+
+function cueTextLines(rawLines: readonly string[]): { speaker: string; lines: string[] } {
+  let voiceSpeaker = '';
+  const cleaned: string[] = [];
+  for (const rawLine of rawLines) {
+    const cleanedLine = cleanCueLine(rawLine.trim());
+    if (cleanedLine.speaker && !voiceSpeaker) voiceSpeaker = cleanedLine.speaker;
+    if (cleanedLine.text) cleaned.push(cleanedLine.text);
+  }
+  if (cleaned.length === 0) return { speaker: voiceSpeaker, lines: [] };
+  const speakerRe = /^([A-Za-z][A-Za-z0-9 _.'-]{0,40}):\s+(.+)$/;
+  let speaker = voiceSpeaker;
+  const first = speakerRe.exec(cleaned[0]!);
+  if (first) {
+    const colonSpeaker = first[1]!.trim();
+    if (!speaker) speaker = colonSpeaker;
+    if (speaker.toLowerCase() === colonSpeaker.toLowerCase()) {
+      cleaned[0] = first[2]!.trim();
+    }
+  }
+  if (!speaker) return { speaker: '', lines: cleaned.filter(Boolean) };
+  const normalized = cleaned
+    .map((line) => {
+      const match = speakerRe.exec(line);
+      if (match && match[1]!.trim().toLowerCase() === speaker.toLowerCase()) return match[2]!.trim();
+      return line;
+    })
+    .filter(Boolean);
+  return { speaker, lines: normalized };
+}
+
+/**
+ * Parse a deterministic `.srt` or `.vtt` sidecar transcript into rows with
+ * speaker, text and millisecond timestamps. Supports VTT voice spans (`<v Name>`),
+ * colon-prefixed speakers (`P1: …`), cue identifiers, NOTE/STYLE/REGION blocks
+ * and common inline tags/entities.
+ */
+export function parseTimedTranscriptText(
+  format: TimedTranscriptFormat,
+  text: string,
+): DatasetTable {
+  const clean = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  if (!clean.trim()) throw new DatasetParseError('The transcript is empty.');
+  const blocks = clean
+    .replace(/\r\n?/g, '\n')
+    .split(/\n\s*\n/)
+    .map((block) => block.split('\n'))
+    .filter((lines) => lines.some((line) => line.trim() !== ''));
+  const segments: TimedTranscriptSegment[] = [];
+  for (let blockIndex = 0; blockIndex < blocks.length; blockIndex += 1) {
+    const lines = blocks[blockIndex]!;
+    const firstLine = lines[0]!.trim();
+    if (format === 'vtt') {
+      if (/^WEBVTT(?:\s|$)/.test(firstLine)) continue;
+      if (/^(NOTE|STYLE|REGION)(?:\s|$)/.test(firstLine)) continue;
+    }
+    let timingIndex = -1;
+    let timing: { startMs: number; endMs: number } | null = null;
+    for (let i = 0; i < Math.min(lines.length, 2); i += 1) {
+      const parsed = parseTimingLine(lines[i]!.trim(), format);
+      if (parsed) {
+        timingIndex = i;
+        timing = parsed;
+        break;
+      }
+    }
+    if (!timing || timingIndex < 0) {
+      if (format === 'vtt' && /^WEBVTT(?:\s|$)/.test(firstLine)) continue;
+      throw new DatasetParseError(
+        `Cue ${blockIndex + 1} in the .${format} transcript has no valid timing line.`,
+      );
+    }
+    if (timing.endMs <= timing.startMs) {
+      throw new DatasetParseError(
+        `Cue ${blockIndex + 1} ends before it starts (${timing.startMs}–${timing.endMs} ms).`,
+      );
+    }
+    const parsedText = cueTextLines(lines.slice(timingIndex + 1));
+    const textValue = parsedText.lines.join('\n').trim();
+    if (!textValue) continue;
+    segments.push({
+      ...(parsedText.speaker ? { speaker: parsedText.speaker } : {}),
+      text: textValue,
+      startMs: timing.startMs,
+      endMs: timing.endMs,
+    });
+  }
+  return timedTranscriptTable(segments);
+}
+
 export async function parseDatasetFile(
   format: DatasetFileFormat,
   bytes: Uint8Array,
+  fileName = '',
 ): Promise<ParsedDatasetFile> {
   if (bytes.byteLength === 0) throw new DatasetParseError('The file is empty.');
   if (bytes.byteLength > DATASET_MAX_BYTES) {
     throw new DatasetParseError('Datasets can be at most 10 MB.');
   }
-  const mime = MIME_BY_FORMAT[format];
+  const mime = mimeForFile(format, fileName);
   if (format === 'csv') return { kind: 'tabular', format, mime, table: parseCsv(bytes) };
   if (format === 'xlsx') return { kind: 'tabular', format, mime, table: await parseXlsx(bytes) };
   if (format === 'docx') {
     const text = await extractDocxText(bytes);
     return { kind: 'transcript', format, mime, table: parseTranscriptText(text) };
+  }
+  if (format === 'srt' || format === 'vtt') {
+    const text = new TextDecoder().decode(bytes);
+    return { kind: 'transcript', format, mime, table: parseTimedTranscriptText(format, text) };
+  }
+  if (format === 'audio' || format === 'video') {
+    return { kind: 'media', format, mime };
   }
   const text = new TextDecoder().decode(bytes);
   return { kind: 'transcript', format, mime, table: parseTranscriptText(text) };

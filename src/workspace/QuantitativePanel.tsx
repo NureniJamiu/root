@@ -17,11 +17,12 @@ import { showError, showSuccess } from '../app/Toasts';
 import { canvasActions, promoteAnalysisFinding, useCanvasStore } from '../data';
 import {
   ANALYSIS_TECHNIQUES,
+  POWER_TESTS,
   QUANTITATIVE_TECHNIQUES,
   evaluateAnalysisGate,
   techniqueAvailability,
 } from '../lib/analysis-methods';
-import type { AnalysisColumnRole, QuantitativeTechnique } from '../lib/analysis-methods';
+import type { AnalysisColumnRole, PowerTest, QuantitativeTechnique } from '../lib/analysis-methods';
 import type { AnalysisResult, AnalysisResultSummary, AnalysisTool } from '../lib/analysis-store';
 import type { DataSetSummary, DatasetDetail, DatasetVersionDetail } from './api';
 import {
@@ -111,6 +112,11 @@ export function QuantitativePanel({
   const [columnRoles, setColumnRoles] = useState<Record<string, AnalysisColumnRole | ''>>({});
   const [techniqueNodeId, setTechniqueNodeId] = useState('');
   const [alpha, setAlpha] = useState('0.05');
+  const [factorLabels, setFactorLabels] = useState<Record<string, string>>({});
+  const [efaFactors, setEfaFactors] = useState('');
+  const [powerTest, setPowerTest] = useState<PowerTest>('two-sample-t');
+  const [powerEffect, setPowerEffect] = useState('0.5');
+  const [powerTarget, setPowerTarget] = useState('0.8');
 
   // External import form.
   const [importTitle, setImportTitle] = useState('');
@@ -235,9 +241,73 @@ export function QuantitativePanel({
     () =>
       Object.entries(columnRoles)
         .filter((entry): entry is [string, AnalysisColumnRole] => entry[1] !== '')
-        .map(([column, role]) => ({ column, role })),
-    [columnRoles],
+        .map(([column, role]) => ({
+          column,
+          role,
+          ...(spec.requiresFactors && (factorLabels[column] ?? '').trim()
+            ? { factor: (factorLabels[column] ?? '').trim() }
+            : {}),
+        })),
+    [columnRoles, spec.requiresFactors, factorLabels],
   );
+
+  const runOptions = useMemo(() => {
+    const parsedAlpha = Number(alpha);
+    const options: {
+      alpha?: number;
+      factors?: number;
+      powerTest?: PowerTest;
+      effectSize?: number;
+      targetPower?: number;
+    } = {};
+    if (Number.isFinite(parsedAlpha)) options.alpha = parsedAlpha;
+    if (spec.optionFields?.includes('factors') && efaFactors.trim() !== '') {
+      const parsed = Number(efaFactors);
+      if (Number.isFinite(parsed)) options.factors = parsed;
+    }
+    if (spec.optionFields?.includes('power')) {
+      options.powerTest = powerTest;
+      const effect = Number(powerEffect);
+      if (Number.isFinite(effect)) options.effectSize = effect;
+      const target = Number(powerTarget);
+      if (Number.isFinite(target)) options.targetPower = target;
+    }
+    return options;
+  }, [alpha, spec.optionFields, efaFactors, powerTest, powerEffect, powerTarget]);
+
+  const columnSummary = useMemo(() => {
+    if (!version || selectedColumns.length === 0) return undefined;
+    const out: Record<string, { distinct: number }> = {};
+    for (const { column } of selectedColumns) {
+      const distinct = new Set<string>();
+      for (const row of version.table.rows) {
+        const value = (row[column] ?? '').trim();
+        if (value !== '') distinct.add(value);
+      }
+      out[column] = { distinct: distinct.size };
+    }
+    return out;
+  }, [version, selectedColumns]);
+
+  const groupCounts = useMemo(() => {
+    if (!version) return undefined;
+    const groupColumn = selectedColumns.find((c) => c.role === 'group')?.column;
+    if (!groupColumn) return undefined;
+    const outcomeColumn = selectedColumns.find((c) => c.role === 'outcome')?.column;
+    const counts: Record<string, number> = {};
+    for (const row of version.table.rows) {
+      const group = (row[groupColumn] ?? '').trim();
+      if (group === '') continue;
+      if (
+        outcomeColumn &&
+        ((row[outcomeColumn] ?? '').trim() === '' || !Number.isFinite(Number(row[outcomeColumn])))
+      ) {
+        continue;
+      }
+      counts[group] = (counts[group] ?? 0) + 1;
+    }
+    return counts;
+  }, [version, selectedColumns]);
 
   const gate = useMemo(() => {
     if (!detail || !version) return null;
@@ -249,8 +319,11 @@ export function QuantitativePanel({
       columns: selectedColumns,
       analysisTechniqueNodeId: techniqueNodeId || null,
       rowCount: version.rowCount,
+      ...(columnSummary ? { columnSummary } : {}),
+      ...(groupCounts ? { groupCounts } : {}),
+      options: runOptions,
     });
-  }, [canvas, detail, version, technique, selectedColumns, techniqueNodeId]);
+  }, [canvas, detail, version, technique, selectedColumns, techniqueNodeId, columnSummary, groupCounts, runOptions]);
 
   const promotedFinding = useMemo(() => {
     if (!selectedAnalysis) return null;
@@ -266,14 +339,13 @@ export function QuantitativePanel({
     setBusy('run');
     setError(null);
     try {
-      const parsedAlpha = Number(alpha);
       const result = await runAnalysis(projectId, {
         datasetId: detail.id,
         versionNumber: version.versionNumber,
         technique,
         columns: selectedColumns,
         ...(techniqueNodeId ? { analysisTechniqueNodeId: techniqueNodeId } : {}),
-        ...(Number.isFinite(parsedAlpha) ? { alpha: parsedAlpha } : {}),
+        ...runOptions,
       });
       await refreshAnalyses();
       setSelectedAnalysisId(result.id);
@@ -443,6 +515,8 @@ export function QuantitativePanel({
                 onChange={(e) => {
                   setTechnique(e.target.value as QuantitativeTechnique);
                   setColumnRoles({});
+                  setFactorLabels({});
+                  setEfaFactors('');
                 }}
                 className={INPUT}
                 data-testid="analysis-technique-select"
@@ -493,6 +567,70 @@ export function QuantitativePanel({
           <p className="m-0 font-sans text-[11px] text-ink-3">
             {spec.description} Requires {spec.minN}+ rows.
           </p>
+          {spec.optionFields?.includes('factors') && (
+            <label className="flex flex-col gap-1 max-w-[220px]">
+              <span className="font-sans text-[11.5px] text-ink-strong">
+                Factors to extract <span className="text-ink-3">(optional; Kaiser criterion if blank)</span>
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                step={1}
+                value={efaFactors}
+                onChange={(e) => setEfaFactors(e.target.value)}
+                className={INPUT}
+                data-testid="analysis-factors-input"
+              />
+            </label>
+          )}
+          {spec.optionFields?.includes('power') && (
+            <div className="grid grid-cols-3 gap-2" data-testid="analysis-power-options">
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="font-sans text-[11.5px] text-ink-strong">Power test</span>
+                <select
+                  value={powerTest}
+                  onChange={(e) => setPowerTest(e.target.value as PowerTest)}
+                  className={INPUT}
+                  data-testid="analysis-power-test"
+                >
+                  {(Object.keys(POWER_TESTS) as PowerTest[]).map((id) => (
+                    <option key={id} value={id}>
+                      {POWER_TESTS[id]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="font-sans text-[11.5px] text-ink-strong">
+                  Planned effect size (d or r)
+                </span>
+                <input
+                  type="number"
+                  min={0.01}
+                  max={5}
+                  step={0.01}
+                  value={powerEffect}
+                  onChange={(e) => setPowerEffect(e.target.value)}
+                  className={INPUT}
+                  data-testid="analysis-power-effect"
+                />
+              </label>
+              <label className="flex flex-col gap-1 min-w-0">
+                <span className="font-sans text-[11.5px] text-ink-strong">Target power</span>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={0.999}
+                  step={0.01}
+                  value={powerTarget}
+                  onChange={(e) => setPowerTarget(e.target.value)}
+                  className={INPUT}
+                  data-testid="analysis-power-target"
+                />
+              </label>
+            </div>
+          )}
           {availability && !availability[technique].available && (
             <span className="font-sans text-[11.5px] text-warning" data-testid="analysis-technique-unavailable">
               {availability[technique].reason}
@@ -514,25 +652,41 @@ export function QuantitativePanel({
                       {col.inferredType} · {bound?.title.trim() || 'unmapped'}
                     </span>
                   </div>
-                  <select
-                    value={columnRoles[col.name] ?? ''}
-                    onChange={(e) =>
-                      setColumnRoles((prev) => ({
-                        ...prev,
-                        [col.name]: e.target.value as AnalysisColumnRole | '',
-                      }))
-                    }
-                    className={INPUT}
-                    data-testid={`analysis-column-role-${col.name}`}
-                    aria-label={`Role for column ${col.name}`}
-                  >
-                    <option value="">Not used</option>
-                    {roleOptions.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <select
+                      value={columnRoles[col.name] ?? ''}
+                      onChange={(e) =>
+                        setColumnRoles((prev) => ({
+                          ...prev,
+                          [col.name]: e.target.value as AnalysisColumnRole | '',
+                        }))
+                      }
+                      className={`${INPUT} flex-1`}
+                      data-testid={`analysis-column-role-${col.name}`}
+                      aria-label={`Role for column ${col.name}`}
+                    >
+                      <option value="">Not used</option>
+                      {roleOptions.map((role) => (
+                        <option key={role} value={role}>
+                          {role}
+                        </option>
+                      ))}
+                    </select>
+                    {spec.requiresFactors && columnRoles[col.name] && (
+                      <input
+                        type="text"
+                        value={factorLabels[col.name] ?? ''}
+                        onChange={(e) =>
+                          setFactorLabels((prev) => ({ ...prev, [col.name]: e.target.value }))
+                        }
+                        placeholder="Factor"
+                        maxLength={40}
+                        className={`${INPUT} w-[110px]`}
+                        data-testid={`analysis-column-factor-${col.name}`}
+                        aria-label={`Factor label for column ${col.name}`}
+                      />
+                    )}
+                  </div>
                 </div>
               );
             })}

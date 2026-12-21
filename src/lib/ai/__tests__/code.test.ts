@@ -47,7 +47,7 @@ function span(rowIndex: number, phrase: string) {
 
 describe('ai.code validator', () => {
   it('keeps only exact spans and drops duplicates, unknown rows and altered quotes', () => {
-    const rows = LINES.map((text, rowIndex) => ({ rowIndex, line: null, speaker: null, text }));
+    const rows = LINES.map((text, rowIndex) => ({ rowIndex, line: null, speaker: null, text, startMs: null, endMs: null }));
     const valid = span(1, 'lose track');
     const out = validateCodeOutput(
       {

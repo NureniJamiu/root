@@ -44,6 +44,10 @@ export const FEATURES = [
   'ai.interpret',
   /** Propose span-anchored candidate codes for a transcript. */
   'ai.code',
+  /** Transcribe and diarize an audio or video upload into timestamped segments. */
+  'ai.transcribe',
+  /** Translate a natural-language dataset question into an inspectable analysis plan. */
+  'ai.query',
   /** Write speaker notes for a walkthrough. */
   'ai.script',
   /** Caption card images and read the text in them. */
@@ -66,7 +70,7 @@ export interface PlanDefinition {
 export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
   free: {
     label: 'Free',
-    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.extract', 'ai.methodology', 'ai.interpret', 'ai.code', 'ai.script', 'ai.describe'],
+    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.extract', 'ai.methodology', 'ai.interpret', 'ai.code', 'ai.transcribe', 'ai.query', 'ai.script', 'ai.describe'],
     monthlyActions: 30,
   },
   pro: {
@@ -82,6 +86,8 @@ export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
       'ai.methodology',
       'ai.interpret',
       'ai.code',
+      'ai.transcribe',
+      'ai.query',
       'ai.script',
       'ai.describe',
       'ai.draft',
@@ -124,6 +130,8 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   'ai.methodology': 'Methodology proposal',
   'ai.interpret': 'Compare with literature',
   'ai.code': 'Code a transcript',
+  'ai.transcribe': 'Transcribe media',
+  'ai.query': 'Ask a dataset',
   'ai.script': 'Walkthrough script',
   'ai.describe': 'Describe images',
   'models.premium': 'Premium models',

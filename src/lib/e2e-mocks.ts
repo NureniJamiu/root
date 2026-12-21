@@ -359,7 +359,106 @@ function buildCodeResponse(promptText: string): unknown {
   };
 }
 
+function buildQueryPlanResponse(promptText: string): unknown {
+  const openTag = '<dataset-columns>';
+  const open = promptText.lastIndexOf(openTag);
+  const close = open >= 0 ? promptText.indexOf('</dataset-columns>', open + openTag.length) : -1;
+  const block = open >= 0 ? promptText.slice(open + openTag.length, close >= 0 ? close : undefined) : '';
+  const columns: Array<{ name: string; inferredType?: string; measurementLevel?: string }> = [];
+  try {
+    const parsed = JSON.parse(block.trim()) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string') {
+          const row = item as { name: string; inferredType?: unknown; measurementLevel?: unknown };
+          columns.push({
+            name: row.name,
+            ...(typeof row.inferredType === 'string' ? { inferredType: row.inferredType } : {}),
+            ...(typeof row.measurementLevel === 'string' ? { measurementLevel: row.measurementLevel } : {}),
+          });
+        }
+      }
+    }
+  } catch {
+    /* ignore malformed mock columns */
+  }
+  const queryOpen = promptText.lastIndexOf('<untrusted-query>');
+  const queryClose = queryOpen >= 0 ? promptText.indexOf('</untrusted-query>', queryOpen) : -1;
+  const query =
+    queryOpen >= 0
+      ? promptText.slice(queryOpen + '<untrusted-query>'.length, queryClose >= 0 ? queryClose : undefined).trim()
+      : '';
+  const numeric = columns.filter(
+    (c) =>
+      c.inferredType === 'numeric' ||
+      c.measurementLevel === 'interval' ||
+      c.measurementLevel === 'ratio',
+  );
+  const categorical = columns.filter((c) => !numeric.includes(c));
+
+  if (/correlat|associat/i.test(query) && numeric.length >= 2) {
+    return {
+      technique: 'pearson',
+      columns: numeric.slice(0, 2).map((c) => ({ column: c.name, role: 'variable' })),
+      rationale: 'A Pearson correlation summarizes the linear association between the two numeric variables.',
+      cautions: ['Correlation does not establish causation.'],
+    };
+  }
+  if (/describ|summar|mean|average/i.test(query) && numeric.length >= 1) {
+    return {
+      technique: 'descriptives',
+      columns: numeric.map((c) => ({ column: c.name, role: 'variable' })),
+      rationale: 'Descriptive statistics summarize the numeric variables in this dataset version.',
+      cautions: [],
+    };
+  }
+  const grouping =
+    categorical.find(
+      (c) => c.measurementLevel === 'nominal' || c.measurementLevel === 'ordinal',
+    ) ?? categorical[0];
+  if (numeric.length >= 1 && grouping) {
+    return {
+      technique: 'welch-t',
+      title: 'Compare trust scores across team groups',
+      columns: [
+        { column: numeric[0]!.name, role: 'outcome' },
+        { column: grouping.name, role: 'group' },
+      ],
+      alpha: 0.05,
+      rationale:
+        'A Welch independent-samples t-test compares the mean of the numeric outcome across the two groups without assuming equal variance.',
+      cautions: [
+        'Check group sizes and variance assumptions; the Welch test is robust when group sizes differ.',
+      ],
+    };
+  }
+  return {
+    technique: 'descriptives',
+    columns: numeric.slice(0, 1).map((c) => ({ column: c.name, role: 'variable' })),
+    rationale: 'Only descriptive statistics are proposed because no eligible grouping variable was found.',
+    cautions: ['No matching grouping variable was found in this dataset version.'],
+  };
+}
+
+function buildTranscribeResponse(promptText: string): unknown {
+  const title = /^Dataset:\s*(.+)$/m.exec(promptText)?.[1]?.trim() || 'Media upload';
+  return {
+    summary: `Mock transcript of ${title} with two speakers.`,
+    segments: [
+      { speaker: 'Speaker 1', text: 'Welcome to the session.', startMs: 0, endMs: 2400 },
+      { speaker: 'Speaker 2', text: 'Thanks. Let us walk through the checklist.', startMs: 2500, endMs: 5400 },
+      { speaker: 'Speaker 1', text: 'The checklist helps when shifts change.', startMs: 5500, endMs: 8700 },
+    ],
+  };
+}
+
 function buildFallbackJson(promptText: string): unknown {
+  if (/<media-metadata>/.test(promptText)) {
+    return buildTranscribeResponse(promptText);
+  }
+  if (/<dataset-columns>/.test(promptText)) {
+    return buildQueryPlanResponse(promptText);
+  }
   if (/<untrusted-transcript>/.test(promptText)) {
     return buildCodeResponse(promptText);
   }

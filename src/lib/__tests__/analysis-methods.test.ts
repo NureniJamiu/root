@@ -219,6 +219,265 @@ describe('evaluateAnalysisGate', () => {
     if (!familyMismatch.ok) expect(familyMismatch.reasons.join(' ')).toMatch(/declares "parametric-comparison"/);
   });
 
+  describe('advanced quantitative modeling', () => {
+    const advancedCanvas = () =>
+      canvas([
+        node('approach', 'approach', { paradigm: 'quantitative' }),
+        node('ybin', 'variable', { measurementLevel: 'nominal', role: 'dependent' }),
+        node('yord', 'variable', { measurementLevel: 'ordinal', role: 'dependent' }),
+        node('x', 'variable', { measurementLevel: 'ratio', role: 'independent' }),
+        node('z', 'variable', { measurementLevel: 'interval', role: 'independent' }),
+        node('m', 'variable', { measurementLevel: 'ratio', role: 'independent' }),
+        node('i1', 'variable', { measurementLevel: 'interval' }),
+        node('i2', 'variable', { measurementLevel: 'interval' }),
+        node('i3', 'variable', { measurementLevel: 'interval' }),
+        node('i4', 'variable', { measurementLevel: 'interval' }),
+        node('grp', 'variable', { measurementLevel: 'nominal' }),
+      ]);
+
+    const advancedColumns = [
+      { name: 'ybin', variableNodeId: 'ybin', inferredType: 'text' as const },
+      { name: 'yord', variableNodeId: 'yord', inferredType: 'numeric' as const },
+      { name: 'x', variableNodeId: 'x', inferredType: 'numeric' as const },
+      { name: 'z', variableNodeId: 'z', inferredType: 'numeric' as const },
+      { name: 'm', variableNodeId: 'm', inferredType: 'numeric' as const },
+      { name: 'i1', variableNodeId: 'i1', inferredType: 'numeric' as const },
+      { name: 'i2', variableNodeId: 'i2', inferredType: 'numeric' as const },
+      { name: 'i3', variableNodeId: 'i3', inferredType: 'numeric' as const },
+      { name: 'i4', variableNodeId: 'i4', inferredType: 'numeric' as const },
+      { name: 'grp', variableNodeId: 'grp', inferredType: 'text' as const },
+    ];
+
+    it('requires a binary outcome for logistic regression and ordinal levels for ordinal regression', () => {
+      const threeLevels = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'logistic-regression',
+        columns: [
+          { column: 'ybin', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+        ],
+        rowCount: 30,
+        columnSummary: { ybin: { distinct: 3 } },
+      });
+      expect(threeLevels.ok).toBe(false);
+      if (!threeLevels.ok) expect(threeLevels.reasons.join(' ')).toMatch(/2 distinct non-empty values/);
+
+      const binary = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'logistic-regression',
+        columns: [
+          { column: 'ybin', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+        ],
+        rowCount: 30,
+        columnSummary: { ybin: { distinct: 2 } },
+      });
+      expect(binary.ok).toBe(true);
+
+      const ordinalWrongLevel = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'ordinal-regression',
+        columns: [
+          { column: 'ybin', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+        ],
+        rowCount: 40,
+        columnSummary: { ybin: { distinct: 3 } },
+      });
+      expect(ordinalWrongLevel.ok).toBe(false);
+      if (!ordinalWrongLevel.ok) expect(ordinalWrongLevel.reasons.join(' ')).toMatch(/ordinal/);
+
+      const ordinalOk = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'ordinal-regression',
+        columns: [
+          { column: 'yord', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+        ],
+        rowCount: 40,
+        columnSummary: { yord: { distinct: 3 } },
+      });
+      expect(ordinalOk.ok).toBe(true);
+    });
+
+    it('validates moderation and mediation roles', () => {
+      const missingModerator = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'moderation',
+        columns: [
+          { column: 'yord', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+        ],
+        rowCount: 30,
+      });
+      expect(missingModerator.ok).toBe(false);
+      if (!missingModerator.ok) expect(missingModerator.reasons.join(' ')).toMatch(/moderator/);
+
+      const mediation = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'mediation',
+        columns: [
+          { column: 'yord', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+          { column: 'm', role: 'mediator' },
+        ],
+        rowCount: 30,
+      });
+      expect(mediation.ok).toBe(true);
+    });
+
+    it('requires factor labels for CFA and SEM and at least two items per factor', () => {
+      const missingLabels = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'cfa',
+        columns: [
+          { column: 'i1', role: 'item' },
+          { column: 'i2', role: 'item' },
+          { column: 'i3', role: 'item' },
+          { column: 'i4', role: 'item' },
+        ],
+        rowCount: 40,
+      });
+      expect(missingLabels.ok).toBe(false);
+      if (!missingLabels.ok) expect(missingLabels.reasons.join(' ')).toMatch(/factor label/);
+
+      const singletonFactor = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'cfa',
+        columns: [
+          { column: 'i1', role: 'item', factor: 'A' },
+          { column: 'i2', role: 'item', factor: 'A' },
+          { column: 'i3', role: 'item', factor: 'B' },
+          { column: 'i4', role: 'item', factor: 'C' },
+        ],
+        rowCount: 40,
+      });
+      expect(singletonFactor.ok).toBe(false);
+      if (!singletonFactor.ok) {
+        expect(singletonFactor.reasons.join(' ')).toMatch(/Factor "B" needs at least two items/);
+        expect(singletonFactor.reasons.join(' ')).toMatch(/Factor "C" needs at least two items/);
+      }
+
+      const splitOutcome = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'sem',
+        columns: [
+          { column: 'i1', role: 'outcome', factor: 'A' },
+          { column: 'i2', role: 'outcome', factor: 'B' },
+          { column: 'i3', role: 'predictor', factor: 'C' },
+          { column: 'i4', role: 'predictor', factor: 'C' },
+        ],
+        rowCount: 40,
+      });
+      expect(splitOutcome.ok).toBe(false);
+      if (!splitOutcome.ok) expect(splitOutcome.reasons.join(' ')).toMatch(/single outcome factor|one outcome factor/);
+    });
+
+    it('requires at least three clusters for mixed-effects models', () => {
+      const tooFew = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'mixed-effects',
+        columns: [
+          { column: 'm', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+          { column: 'grp', role: 'group' },
+        ],
+        rowCount: 20,
+        groupCounts: { A: 10, B: 10 },
+      });
+      expect(tooFew.ok).toBe(false);
+      if (!tooFew.ok) expect(tooFew.reasons.join(' ')).toMatch(/at least three clusters/);
+
+      const ok = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'mixed-effects',
+        columns: [
+          { column: 'm', role: 'outcome' },
+          { column: 'x', role: 'predictor' },
+          { column: 'grp', role: 'group' },
+        ],
+        rowCount: 20,
+        groupCounts: { A: 6, B: 7, C: 7 },
+      });
+      expect(ok.ok).toBe(true);
+    });
+
+    it('validates EFA factor counts and power planning options', () => {
+      const tooManyFactors = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'efa',
+        columns: [
+          { column: 'i1', role: 'item' },
+          { column: 'i2', role: 'item' },
+          { column: 'i3', role: 'item' },
+          { column: 'i4', role: 'item' },
+        ],
+        rowCount: 40,
+        options: { alpha: 0.05, factors: 5 },
+      });
+      expect(tooManyFactors.ok).toBe(false);
+      if (!tooManyFactors.ok) expect(tooManyFactors.reasons.join(' ')).toMatch(/Cannot extract 5 factors from 4 items/);
+
+      const missingPower = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'power',
+        columns: [],
+        rowCount: 40,
+      });
+      expect(missingPower.ok).toBe(false);
+      if (!missingPower.ok) expect(missingPower.reasons.join(' ')).toMatch(/power test/i);
+
+      const badEffect = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'power',
+        columns: [],
+        rowCount: 40,
+        options: { powerTest: 'correlation', effectSize: 1.2, targetPower: 0.8 },
+      });
+      expect(badEffect.ok).toBe(false);
+      if (!badEffect.ok) expect(badEffect.reasons.join(' ')).toMatch(/Pearson r/);
+
+      const powerOk = evaluateAnalysisGate({
+        canvas: advancedCanvas(),
+        datasetKind: 'tabular',
+        datasetColumns: advancedColumns,
+        technique: 'power',
+        columns: [],
+        rowCount: 40,
+        options: { powerTest: 'two-sample-t', effectSize: 0.5, targetPower: 0.8 },
+      });
+      expect(powerOk.ok).toBe(true);
+    });
+  });
+
   it('refuses transcript datasets for quantitative tests', () => {
     const result = evaluateAnalysisGate({
       canvas: quantBase(),
@@ -243,5 +502,9 @@ describe('techniqueAvailability', () => {
     expect(availability['welch-t'].available).toBe(true);
     expect(availability.pearson.available).toBe(false);
     expect(availability['chi-square'].available).toBe(false);
+    expect(availability['logistic-regression'].available).toBe(true);
+    expect(availability.mediation.available).toBe(false);
+    expect(availability.efa.available).toBe(false);
+    expect(availability.power.available).toBe(true);
   });
 });

@@ -5,6 +5,8 @@
  *   POST   /api/projects/:pid/datasets              upload immutable source + version 1
  *   GET    /api/projects/:pid/datasets/:id          detail, columns, versions
  *   GET    /api/projects/:pid/datasets/:id/source   original upload bytes
+ *   GET    /api/projects/:pid/datasets/:id/media    inline, range-capable media stream
+ *   POST   /api/projects/:pid/datasets/:id/transcript import an .srt/.vtt transcript sidecar
  *   PUT    /api/projects/:pid/datasets/:id/columns  column → Variable mapping
  *   GET    /api/projects/:pid/datasets/:id/versions/:version
  *   POST   /api/projects/:pid/datasets/:id/versions derive a working copy
@@ -69,6 +71,38 @@ function decodeBase64(input: string): Uint8Array {
 
 function safeFileName(name: string): string {
   return name.replace(/[\r\n"\\/]+/g, '_').slice(0, 255) || 'dataset';
+}
+
+function parseByteRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | 'invalid' | null {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match) return 'invalid';
+  if (size <= 0) return 'invalid';
+  const startRaw = match[1] ?? '';
+  const endRaw = match[2] ?? '';
+  if (startRaw === '' && endRaw === '') return 'invalid';
+  let start: number;
+  let end: number;
+  if (startRaw === '') {
+    const suffix = Number(endRaw);
+    if (!Number.isInteger(suffix) || suffix <= 0) return 'invalid';
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(startRaw);
+    if (!Number.isInteger(start) || start < 0 || start >= size) return 'invalid';
+    if (endRaw === '') {
+      end = size - 1;
+    } else {
+      end = Number(endRaw);
+      if (!Number.isInteger(end) || end < start) return 'invalid';
+      end = Math.min(end, size - 1);
+    }
+  }
+  return { start, end };
 }
 
 export function createDatasetRouter(options: DatasetRouterOptions): express.Router {
@@ -162,6 +196,77 @@ export function createDatasetRouter(options: DatasetRouterOptions): express.Rout
       return res.send(Buffer.from(source.bytes));
     } catch (error) {
       return sendError(res, error, 'Failed to download the original file');
+    }
+  });
+
+  router.get('/:id/media', async (req, res) => {
+    try {
+      const source = await store.readSource(ownerOf(res), param(req, 'pid'), param(req, 'id'));
+      const total = source.bytes.byteLength;
+      const range = parseByteRange(req.headers.range, total);
+      res.setHeader('Content-Type', source.mime);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader(
+        'Content-Disposition',
+        `inline; filename="${safeFileName(source.fileName)}"; filename*=UTF-8''${encodeURIComponent(source.fileName)}`,
+      );
+      res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+      if (range === 'invalid') {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`);
+        return res.end();
+      }
+      if (range) {
+        const length = range.end - range.start + 1;
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${total}`);
+        res.setHeader('Content-Length', String(length));
+        return res.end(Buffer.from(source.bytes.subarray(range.start, range.end + 1)));
+      }
+      res.status(200);
+      res.setHeader('Content-Length', String(total));
+      return res.end(Buffer.from(source.bytes));
+    } catch (error) {
+      return sendError(res, error, 'Failed to stream the media file');
+    }
+  });
+
+  router.post('/:id/transcript', uploadJson, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof body.fileBase64 !== 'string') {
+        return res.status(400).json({ error: 'Choose an .srt or .vtt transcript file.' });
+      }
+      if (body.fileBase64.length > Math.ceil(DATASET_MAX_BYTES / 3) * 4 + 1024) {
+        return res.status(413).json({ error: 'Transcript files can be at most 10 MB.', code: 'too-large' });
+      }
+      const bytes = decodeBase64(body.fileBase64);
+      const fileName = typeof body.fileName === 'string' ? body.fileName : '';
+      const version = await store.importTranscriptSidecar(
+        ownerOf(res),
+        param(req, 'pid'),
+        param(req, 'id'),
+        actorOf(res),
+        { fileName, bytes },
+      );
+      const dataset = await store.get(ownerOf(res), param(req, 'pid'), param(req, 'id'));
+      const timed = version.table.rows.filter((r) => (r.startMs ?? '') !== '' && (r.endMs ?? '') !== '')
+        .length;
+      await record(req, res, {
+        action: 'dataset.transcript-imported',
+        objectKind: 'dataset',
+        objectId: dataset.id,
+        summary: `Imported transcript sidecar “${fileName}” as version ${version.versionNumber} of “${dataset.title}”`,
+        metadata: {
+          version: version.versionNumber,
+          fileName,
+          rows: version.rowCount,
+          timedRows: timed,
+          source: 'sidecar',
+        },
+      });
+      return res.status(201).json(version);
+    } catch (error) {
+      return sendError(res, error, 'Failed to import the transcript sidecar');
     }
   });
 

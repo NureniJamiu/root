@@ -39,7 +39,7 @@ function canvasJson() {
   });
 }
 
-async function start(options: { runner?: AnalysisRunner } = {}) {
+async function start(options: { runner?: AnalysisRunner; csv?: string } = {}) {
   const sql = memorySql();
   await sql.run(
     "INSERT INTO project (id, userId, title, canvas, nodeCount, createdAt, updatedAt) VALUES ('p1', 'owner', 'Course study', ?, 6, '', '')",
@@ -49,7 +49,7 @@ async function start(options: { runner?: AnalysisRunner } = {}) {
   const dataset = await datasets.create('owner', 'p1', 'actor', {
     title: 'Scores',
     fileName: 'scores.csv',
-    bytes: new TextEncoder().encode(CSV),
+    bytes: new TextEncoder().encode(options.csv ?? CSV),
     instrumentNodeId: 'inst',
     objectiveNodeIds: ['obj1'],
   });
@@ -142,7 +142,7 @@ describe('/api/projects/:pid/analyses', () => {
       source: 'native',
       tool: 'python-phase1',
       datasetVersionNumber: 1,
-      scriptVersion: 'root-python-phase1-1',
+      scriptVersion: 'root-python-phase2-1',
     });
     expect(result.dataSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(result.script).toContain(result.dataSha256);
@@ -185,9 +185,114 @@ describe('/api/projects/:pid/analyses', () => {
     expect(body.reasons.join(' ')).toMatch(/nominal/);
 
     const badTechnique = await call('/run', {
-      body: { datasetId, technique: 'logistic-regression', columns: [{ column: 'score', role: 'variable' }] },
+      body: { datasetId, technique: 'not-a-real-test', columns: [{ column: 'score', role: 'variable' }] },
     });
     expect(badTechnique.status).toBe(400);
+  });
+
+  it('plans power with no selected columns and stores its options in the script', async () => {
+    const { call, datasetId } = await start();
+    const res = await call('/run', {
+      body: {
+        datasetId,
+        technique: 'power',
+        columns: [],
+        powerTest: 'two-sample-t',
+        effectSize: 0.5,
+        targetPower: 0.8,
+      },
+    });
+    expect(res.status).toBe(201);
+    const result = (await res.json()) as {
+      technique: string;
+      script: string;
+      parameters: Record<string, unknown>;
+      result: { statistics: Array<{ id: string; value: number | string | null }> };
+    };
+    expect(result.technique).toBe('power');
+    expect(result.script).toContain('two-sample-t');
+    expect(result.parameters).toMatchObject({ powerTest: 'two-sample-t', effectSize: 0.5, targetPower: 0.8 });
+    const required = result.result.statistics.find((s) => s.id === 'required_total')?.value;
+    expect(required).toBeGreaterThan(100);
+    expect(required).toBeLessThan(150);
+  });
+
+  it('stores accepted conversational plan provenance in result parameters', async () => {
+    const { call, datasetId } = await start();
+    const res = await call('/run', {
+      body: {
+        datasetId,
+        technique: 'welch-t',
+        columns: [
+          { column: 'score', role: 'outcome' },
+          { column: 'group', role: 'group' },
+        ],
+        conversational: {
+          query: 'Compare trust scores across team groups',
+          rationale: 'Welch test compares group means without equal variance.',
+          cautions: ['Check group sizes.'],
+        },
+      },
+    });
+    expect(res.status).toBe(201);
+    const result = (await res.json()) as {
+      parameters: { conversational?: unknown };
+      script: string;
+    };
+    expect(result.parameters.conversational).toEqual({
+      query: 'Compare trust scores across team groups',
+      rationale: 'Welch test compares group means without equal variance.',
+      cautions: ['Check group sizes.'],
+    });
+    expect(result.script).toContain('welch-t');
+  });
+
+  it('runs binary logistic regression through the API', async () => {
+    const rows = ['score,group'];
+    for (const score of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+      rows.push(`${score},low`);
+    }
+    for (const score of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
+      rows.push(`${score},high`);
+    }
+    const { call, datasetId } = await start({ csv: `${rows.join('\n')}\n` });
+    const res = await call('/run', {
+      body: {
+        datasetId,
+        technique: 'logistic-regression',
+        columns: [
+          { column: 'group', role: 'outcome' },
+          { column: 'score', role: 'predictor' },
+        ],
+      },
+    });
+    expect(res.status).toBe(201);
+    const result = (await res.json()) as {
+      technique: string;
+      family: string;
+      result: { statistics: Array<{ id: string; value: number | string | null }> };
+    };
+    expect(result.technique).toBe('logistic-regression');
+    expect(result.family).toBe('advanced-modeling');
+    const accuracy = result.result.statistics.find((s) => s.id === 'accuracy')?.value as number;
+    expect(accuracy).toBeGreaterThan(0.5);
+  });
+
+  it('refuses logistic regression when the outcome is not binary or the sample is too small', async () => {
+    const { call, datasetId } = await start();
+    const refused = await call('/run', {
+      body: {
+        datasetId,
+        technique: 'logistic-regression',
+        columns: [
+          { column: 'group', role: 'outcome' },
+          { column: 'score', role: 'predictor' },
+        ],
+      },
+    });
+    expect(refused.status).toBe(422);
+    const body = (await refused.json()) as { reasons: string[] };
+    expect(body.reasons.join(' ')).toMatch(/at least 20 rows/);
   });
 
   it('imports external R/SPSS/Python results with artifacts and provenance', async () => {
