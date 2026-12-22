@@ -14,8 +14,13 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  // Flakes are fixed or quarantined with an owner, not hidden by retries
+  // (see docs/TESTING.md). Set E2E_RETRIES=1 only when triaging a flake.
+  retries: Number(process.env.E2E_RETRIES ?? 0),
+  workers: Number(process.env.E2E_WORKERS ?? (process.env.CI ? 1 : 4)),
+  // Give canvas loads and browser-side PDF extraction headroom under load.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   reporter: 'list',
   use: {
     baseURL: APP_URL,

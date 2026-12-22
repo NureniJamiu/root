@@ -272,9 +272,11 @@ export function ProtocolPanel({
     setError(null);
     try {
       const updated = await setProtocolConditions(projectId, detail.id, next);
-      await applyDetail(updated);
+      // Reset the draft before publishing the new detail: the row can render
+      // immediately, and someone may start typing the next condition then.
       setConditionName('');
       setConditionPlannedN('');
+      await applyDetail(updated);
       showSuccess(`Added condition “${name}”.`, { key: 'protocol-condition' });
     } catch (err) {
       const message = messageOf(err, 'Failed to save the protocol conditions');
@@ -346,11 +348,13 @@ export function ProtocolPanel({
         outcome,
         ...(trialNotes.trim() ? { notes: trialNotes.trim() } : {}),
       });
-      await applyDetail(updated);
+      // Reset the draft before publishing the new detail so the next log
+      // entry cannot be wiped by this handler finishing.
       setSubjectCode('');
       setTrialOutcome('');
       setTrialNotes('');
       setTrialIndex('1');
+      await applyDetail(updated);
       showSuccess(`Logged ${subject} · ${condition} (trial ${idx}).`, { key: 'protocol-trial' });
     } catch (err) {
       const message = messageOf(err, 'Failed to log the trial');

@@ -28,11 +28,11 @@ export async function deleteAllProjects(page: Page): Promise<void> {
 
 export async function openDashboard(page: Page): Promise<void> {
   await page.goto('/dashboard');
-  await expect(page.getByTestId('canvas-view')).toBeVisible();
+  await expect(page.getByTestId('canvas-view')).toBeVisible({ timeout: 30_000 });
   await page.waitForFunction(
     () => (window as unknown as { __ROOT_INITIALIZED__?: boolean }).__ROOT_INITIALIZED__ === true,
     undefined,
-    { timeout: 15_000 },
+    { timeout: 30_000 },
   );
 }
 
@@ -44,6 +44,23 @@ export async function addIdea(page: Page): Promise<void> {
 /** Wait until the inspector's save indicator says everything is on the server. */
 export async function waitForSaved(page: Page): Promise<void> {
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10_000 });
+}
+
+/**
+ * Save a dataset's column mapping and wait until the server has committed it
+ * and the workspace has finished reloading. Other tabs fetch the dataset
+ * version on mount, so switching tabs while the PUT is still in flight can
+ * leave them looking at the unmapped columns.
+ */
+export async function saveDatasetMapping(page: Page): Promise<void> {
+  const saved = page.waitForResponse((response) => {
+    const { pathname } = new URL(response.url());
+    return response.request().method() === 'PUT' && /\/datasets\/[^/]+\/columns$/.test(pathname);
+  });
+  await page.getByTestId('dataset-mapping-save').click();
+  const response = await saved;
+  expect(response.ok(), `mapping save failed: ${response.status()}`).toBeTruthy();
+  await expect(page.getByTestId('dataset-mapping-save')).toBeEnabled();
 }
 
 export const test = base.extend<{ dashboard: Page }>({

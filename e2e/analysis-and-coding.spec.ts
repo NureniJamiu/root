@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 
 import type { Page } from '@playwright/test';
 
-import { addIdea, expect, openDashboard, test, waitForSaved } from './fixtures';
+import { addIdea, expect, openDashboard, saveDatasetMapping, test, waitForSaved } from './fixtures';
 
 const allowance = { used: 1, limit: 1000, resetsAt: '2099-01-01T00:00:00.000Z' };
 
@@ -186,7 +186,7 @@ test('run a gated quantitative test, inspect its script, import external results
 
   await page.getByTestId('dataset-mapping-select-score').selectOption(await nodeId(page, 'Trust score'));
   await page.getByTestId('dataset-mapping-select-group').selectOption(await nodeId(page, 'Team group'));
-  await page.getByTestId('dataset-mapping-save').click();
+  await saveDatasetMapping(page);
   await expect(page.getByTestId('dataset-quality-pending-count')).toContainText('pending');
 
   // Run the methodology-gated Welch t-test.
@@ -316,7 +316,7 @@ test('ask a dataset in natural language, inspect the validated plan and run it a
 
   await page.getByTestId('dataset-mapping-select-score').selectOption(await nodeId(page, 'Trust score'));
   await page.getByTestId('dataset-mapping-select-group').selectOption(await nodeId(page, 'Team group'));
-  await page.getByTestId('dataset-mapping-save').click();
+  await saveDatasetMapping(page);
   await expect(page.getByTestId('dataset-quality-pending-count')).toContainText('pending');
 
   // Ask the dataset in natural language: the model proposes a plan, the server validates it.

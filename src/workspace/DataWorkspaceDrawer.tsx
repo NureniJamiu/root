@@ -183,6 +183,7 @@ export function DataWorkspaceDrawer({
   const [transformValue, setTransformValue] = useState('');
 
   const loadSeq = useRef(0);
+  const detailSeq = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -235,10 +236,13 @@ export function DataWorkspaceDrawer({
 
   const loadDetail = useCallback(
     async (datasetId: string, preferVersion?: number) => {
+      const seq = detailSeq.current + 1;
+      detailSeq.current = seq;
       setDetailLoading(true);
       setError(null);
       try {
         const next = await getDataset(projectId, datasetId);
+        if (detailSeq.current !== seq) return;
         setDetail(next);
         setMapping(emptyMapping(next.columns));
         const requested =
@@ -247,12 +251,13 @@ export function DataWorkspaceDrawer({
             : next.latestVersion ?? next.versions[next.versions.length - 1]?.versionNumber ?? null;
         setVersionNumber(requested);
       } catch (err) {
+        if (detailSeq.current !== seq) return;
         setDetail(null);
         setVersion(null);
         setVersionNumber(null);
         setError(messageOf(err, 'Failed to load the dataset'));
       } finally {
-        setDetailLoading(false);
+        if (detailSeq.current === seq) setDetailLoading(false);
       }
     },
     [projectId],
@@ -260,6 +265,7 @@ export function DataWorkspaceDrawer({
 
   useEffect(() => {
     if (!open || !selectedId) {
+      detailSeq.current += 1;
       setDetail(null);
       setVersion(null);
       setVersionNumber(null);
@@ -360,11 +366,14 @@ export function DataWorkspaceDrawer({
       setFile(null);
       setObjectiveIds([]);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      // Let the selectedId effect fetch the canonical detail once. Setting an
+      // optimistic copy here races that fetch, which resets the mapping choices
+      // in the meantime and can save an empty column mapping.
+      setDetail(null);
+      setVersion(null);
+      setVersionNumber(null);
+      setMapping({});
       await refreshDatasets(created.id);
-      setSelectedId(created.id);
-      setDetail(created);
-      setMapping(emptyMapping(created.columns));
-      setVersionNumber(created.latestVersion);
       setSidecarFile(null);
       setTranscribeGuidance('');
     } catch (err) {
