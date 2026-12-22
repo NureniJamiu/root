@@ -1,5 +1,6 @@
 import type { Canvas } from '../data';
 import type { ProjectItem, ProjectRole, TrashedProjectItem } from '../layout';
+import type { ProjectGrantInput } from './collaboration-api';
 
 export interface ProjectDetail {
   id: string;
@@ -10,6 +11,8 @@ export interface ProjectDetail {
   updatedAt: string;
   /** The signed-in person's role; absent on older servers, meaning owner. */
   role?: ProjectRole;
+  readonly scopeKind?: 'project' | 'objects';
+  readonly grants?: readonly ProjectGrantInput[];
 }
 
 const API_BASE = '/api/projects';

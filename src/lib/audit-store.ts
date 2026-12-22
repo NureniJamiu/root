@@ -21,7 +21,7 @@ import type { BlobStore } from './blob-store';
 import { stmt } from './sql';
 import type { Sql, SqlStatement } from './sql';
 
-export type ActorKind = 'researcher' | 'supervisor' | 'ai' | 'system';
+export type ActorKind = 'researcher' | 'editor' | 'viewer' | 'supervisor' | 'ai' | 'system';
 
 export interface ChangeEvent {
   readonly id: string;

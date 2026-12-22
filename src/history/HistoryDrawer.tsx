@@ -16,6 +16,8 @@ import type { HistoryFeed } from './api';
 
 const ACTOR_LABEL: Record<HistoryActor, string> = {
   researcher: 'Owner',
+  editor: 'Editor',
+  viewer: 'Viewer',
   supervisor: 'Supervisor',
   ai: 'AI',
   system: 'System',
@@ -41,6 +43,8 @@ const ACTION_LABEL: Record<string, string> = {
   'comment.deleted': 'Deleted feedback',
   'member.invited': 'Invited a collaborator',
   'member.joined': 'A collaborator joined',
+  'member.role-changed': 'Changed a collaborator role',
+  'member.grants-updated': 'Updated document sharing',
   'member.removed': 'Removed a collaborator',
   'member.invite-revoked': 'Revoked an invitation',
 };
@@ -256,6 +260,8 @@ export function HistoryDrawer({ projectId, onClose }: HistoryDrawerProps): JSX.E
               >
                 <option value="">Anyone</option>
                 <option value="researcher">Owner</option>
+                <option value="editor">Editor</option>
+                <option value="viewer">Viewer</option>
                 <option value="supervisor">Supervisor</option>
                 <option value="ai">AI</option>
                 <option value="system">System</option>

@@ -27,7 +27,7 @@ async function seedProject(sql: Sql, deletedAt: string | null = null): Promise<v
 async function addMember(
   sql: Sql,
   userId: string,
-  role: 'supervisor' | 'viewer',
+  role: 'editor' | 'reviewer' | 'supervisor' | 'viewer',
   scopeKind: 'project' | 'objects' = 'project',
 ): Promise<void> {
   await sql.run(
@@ -46,7 +46,7 @@ async function addGrant(
   sql: Sql,
   userId: string,
   objectId: string,
-  capability: 'view' | 'comment' = 'comment',
+  capability: 'view' | 'comment' | 'edit' = 'comment',
   objectKind: 'node' | 'document' | 'library-entry' = 'node',
 ): Promise<void> {
   await sql.run(
@@ -90,6 +90,72 @@ describe('resolveAccess', () => {
     expect(access!.can('comment', { kind: 'node', id: 'node-1' })).toBe(true);
     expect(access!.can('comment')).toBe(true);
     expect(access!.can('edit')).toBe(false);
+    expect(access!.can('manage')).toBe(false);
+  });
+
+
+  it('gives a project-scoped editor view, comment and edit, never manage', async () => {
+    await addMember(sql, 'editor-1', 'editor');
+    const access = await resolveAccess(sql, 'editor-1', PROJECT);
+    expect(access).not.toBeNull();
+    expect(access!.role).toBe('editor');
+    expect(access!.can('view')).toBe(true);
+    expect(access!.can('comment', { kind: 'node', id: 'node-1' })).toBe(true);
+    expect(access!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(true);
+    expect(access!.can('edit')).toBe(true);
+    expect(access!.can('manage')).toBe(false);
+  });
+
+  it('treats reviewer and legacy supervisor as equivalent comment-only roles', async () => {
+    await addMember(sql, 'reviewer-1', 'reviewer');
+    const reviewer = await resolveAccess(sql, 'reviewer-1', PROJECT);
+    expect(reviewer!.role).toBe('reviewer');
+    expect(reviewer!.can('comment', { kind: 'node', id: 'node-1' })).toBe(true);
+    expect(reviewer!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(false);
+    expect(reviewer!.can('edit')).toBe(false);
+    expect(reviewer!.can('manage')).toBe(false);
+
+    await addMember(sql, 'supervisor-1', 'supervisor');
+    const supervisor = await resolveAccess(sql, 'supervisor-1', PROJECT);
+    expect(supervisor!.role).toBe('supervisor');
+    expect(supervisor!.can('comment', { kind: 'node', id: 'node-1' })).toBe(true);
+    expect(supervisor!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(false);
+  });
+
+  it('lets an object-scoped editor edit and comment only on granted documents', async () => {
+    await addMember(sql, 'editor-1', 'editor', 'objects');
+    await addGrant(sql, 'editor-1', 'doc-1', 'edit', 'document');
+    await addGrant(sql, 'editor-1', 'objective-1', 'comment', 'node');
+    const access = await resolveAccess(sql, 'editor-1', PROJECT);
+    expect(access!.scopeKind).toBe('objects');
+    expect(access!.grants).toHaveLength(2);
+    expect(access!.can('view')).toBe(true);
+    // An edit grant is enough to edit and comment on that document.
+    expect(access!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(true);
+    expect(access!.can('comment', { kind: 'document', id: 'doc-1' })).toBe(true);
+    expect(access!.can('edit', { kind: 'document', id: 'doc-2' })).toBe(false);
+    expect(access!.can('edit', { kind: 'node', id: 'objective-1' })).toBe(false);
+    expect(access!.can('comment', { kind: 'node', id: 'objective-1' })).toBe(true);
+    expect(access!.can('edit')).toBe(false);
+    expect(access!.can('comment')).toBe(false);
+    expect(access!.can('manage')).toBe(false);
+  });
+
+  it('does not let a comment grant become an edit grant', async () => {
+    await addMember(sql, 'editor-1', 'editor', 'objects');
+    await addGrant(sql, 'editor-1', 'doc-1', 'comment', 'document');
+    const access = await resolveAccess(sql, 'editor-1', PROJECT);
+    expect(access!.can('comment', { kind: 'document', id: 'doc-1' })).toBe(true);
+    expect(access!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(false);
+  });
+
+  it('keeps viewer read-only even when an edit grant exists', async () => {
+    await addMember(sql, VIEWER, 'viewer', 'objects');
+    await addGrant(sql, VIEWER, 'doc-1', 'edit', 'document');
+    const access = await resolveAccess(sql, VIEWER, PROJECT);
+    expect(access!.can('view')).toBe(true);
+    expect(access!.can('comment', { kind: 'document', id: 'doc-1' })).toBe(false);
+    expect(access!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(false);
     expect(access!.can('manage')).toBe(false);
   });
 

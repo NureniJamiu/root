@@ -293,6 +293,8 @@ export function AppShell(): JSX.Element {
     projects,
     activeProjectId,
     activeRole,
+    activeScopeKind,
+    activeGrants,
     isLoading,
     saveStatus,
     createProject,
@@ -308,6 +310,34 @@ export function AppShell(): JSX.Element {
     });
 
   const isOwner = activeRole === 'owner';
+  const canEditProject = isOwner || (activeRole === 'editor' && activeScopeKind === 'project');
+  const canCommentRole =
+    isOwner || activeRole === 'editor' || activeRole === 'reviewer' || activeRole === 'supervisor';
+
+  /** Whether a collaborator has an object grant that permits `capability`. */
+  const hasObjectGrant = (kind: 'node' | 'document' | 'library-entry', id: string, capability: 'view' | 'comment' | 'edit'): boolean =>
+    activeGrants.some(
+      (grant) =>
+        grant.objectKind === kind &&
+        grant.objectId === id &&
+        (grant.capability === capability ||
+          (capability === 'comment' && grant.capability === 'edit') ||
+          capability === 'view'),
+    );
+
+  /** Project-scoped editors may edit every document; object-scoped editors only granted documents. */
+  const canEditDocument = (id: string): boolean => {
+    if (canEditProject) return true;
+    if (activeRole !== 'editor') return false;
+    return hasObjectGrant('document', id, 'edit');
+  };
+
+  const canCommentTarget = (kind: 'node' | 'document' | 'library-entry', id: string): boolean => {
+    if (!canCommentRole) return false;
+    if (isOwner || activeScopeKind === 'project') return true;
+    return hasObjectGrant(kind, id, 'comment');
+  };
+
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -321,6 +351,7 @@ export function AppShell(): JSX.Element {
 
   const docs = useDocuments(activeProjectId);
   const { open: openDocument, create: createDocument, active: activeDocument } = docs;
+  const canEditActiveDocument = activeDocument ? canEditDocument(activeDocument.id) : canEditProject;
 
   /** Make sure the document column is on screen. */
   const showDocuments = useCallback(() => {
@@ -1037,13 +1068,13 @@ export function AppShell(): JSX.Element {
         return;
       }
       if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (isReady) {
+        if (isReady && canEditProject) {
           e.preventDefault();
           handleAddIdea();
         }
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+      if (canEditProject && (e.metaKey || e.ctrlKey) && !e.altKey) {
         const key = e.key.toLowerCase();
         if (key === 'z') {
           e.preventDefault();
@@ -1057,7 +1088,7 @@ export function AppShell(): JSX.Element {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleAddIdea, isReady, viewMode]);
+  }, [handleAddIdea, isReady, viewMode, canEditProject]);
 
   // The canvas changes width with the view: keep the selected idea (or everything) in sight.
   const firstViewRef = useRef(true);
@@ -1104,8 +1135,13 @@ export function AppShell(): JSX.Element {
             documents={docs.documents}
             activeDocumentId={showDocs ? activeDocument?.id ?? null : null}
             onOpenDocument={handleOpenDocument}
-            onNewDocument={isReady && isOwner ? handleNewDocument : undefined}
-            onDeleteDocument={isOwner ? (id) => void docs.remove(id) : undefined}
+            onNewDocument={isReady && canEditProject ? handleNewDocument : undefined}
+            onDeleteDocument={
+              isOwner || canEditProject || (activeRole === 'editor' && activeScopeKind === 'objects')
+                ? (id) => void docs.remove(id)
+                : undefined
+            }
+            canDeleteDocument={canEditDocument}
             viewMode={viewMode}
             onSelectView={setViewMode}
             canUseLibrary={isOwner}
@@ -1133,7 +1169,7 @@ export function AppShell(): JSX.Element {
             <AppHeader
             title={canvas.title || 'Untitled Project'}
             titleMaxLength={CANVAS_TITLE_MAX}
-            onTitleChange={(title) => canvasActions.setTitle(title)}
+            onTitleChange={canEditProject ? (title) => canvasActions.setTitle(title) : () => undefined}
             onAddNode={handleAddIdea}
             addNodeDisabled={!isReady}
             addNodeHint={
@@ -1151,7 +1187,7 @@ export function AppShell(): JSX.Element {
             saveStatus={saveStatus}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
-            readOnly={!isOwner}
+            readOnly={!canEditProject}
             shareSlot={
               isOwner ? (
                 <Button
@@ -1159,7 +1195,7 @@ export function AppShell(): JSX.Element {
                   variant="secondary"
                   onClick={() => setIsShareOpen(true)}
                   className="h-8 text-[12px]"
-                  title="Invite a supervisor or viewer"
+                  title="Invite editors, reviewers or viewers"
                   icon={<ShareIcon className="w-3.5 h-3.5" />}
                   data-testid="btn-share"
                 >
@@ -1250,8 +1286,14 @@ export function AppShell(): JSX.Element {
               data-testid="shared-role-banner"
             >
               <span className="font-sans text-[11.5px] font-medium text-muted">Shared</span>
-              <span className="font-sans text-[13px]">
-                Reviewing as {activeRole} — this project is read-only.
+              <span className="font-sans text-[13px]" data-testid="shared-role-message">
+                {activeRole === 'editor'
+                  ? activeScopeKind === 'objects'
+                    ? 'Editing as editor — you can change shared documents and leave feedback.'
+                    : 'Editing as editor — you can change the canvas, documents and leave feedback.'
+                  : activeRole === 'viewer'
+                    ? 'Viewing as viewer — this project is read-only.'
+                    : `Reviewing as ${activeRole} — you can leave feedback but cannot edit.`}
               </span>
             </div>
           )}
@@ -1288,7 +1330,7 @@ export function AppShell(): JSX.Element {
                 focusTypes={focusTypes}
                 onAiCancel={aiActions.cancel}
                 onRequestPassagePrompt={handleRequestPassagePrompt}
-                readOnly={!isOwner}
+                readOnly={!canEditProject}
               />
 
               {isReady && isOwner && canvas.workspace?.intake && (
@@ -1304,7 +1346,7 @@ export function AppShell(): JSX.Element {
                 />
               )}
 
-              {isReady && isOwner && canvas.nodes.length === 0 && !aiBusy && (
+              {isReady && canEditProject && canvas.nodes.length === 0 && !aiBusy && (
                 aiEnabled ? (
                   <StartFromTopic key={activeProjectId ?? 'empty'} onMapTopic={handleMapTopic} />
                 ) : (
@@ -1373,7 +1415,7 @@ export function AppShell(): JSX.Element {
                     }
                     isDraftingWithAi={draftingWithAi}
                     onClosePane={() => setViewMode('canvas')}
-                    readOnly={!isOwner}
+                    readOnly={!canEditActiveDocument}
                   />
                 </div>
               </>
@@ -1387,12 +1429,12 @@ export function AppShell(): JSX.Element {
               aria-hidden={!isInspectorOpen || !showCanvas}
             >
               <NodeInspectorRail
-                onOpenEditor={isOwner ? (id) => canvasActions.openEditor(id) : undefined}
+                onOpenEditor={canEditProject ? (id) => canvasActions.openEditor(id) : undefined}
                 onAddChild={(id) => toolbarCallbacks.onAddChild(id)}
                 dragInfo={dragInfo}
                 onOpenDocumentAt={handleOpenDocumentAt}
-                onInsertInDocument={isOwner && showDocs && activeDocument ? handleInsertInDocument : undefined}
-                onDraftFromBranch={isOwner && isReady ? handleDraftFromBranch : undefined}
+                onInsertInDocument={canEditActiveDocument && showDocs && activeDocument ? handleInsertInDocument : undefined}
+                onDraftFromBranch={canEditProject && isReady ? handleDraftFromBranch : undefined}
                 onDraftWithAi={isOwner && isReady && aiEnabled ? (id) => void handleDraftWithAi(id) : undefined}
                 isDraftingWithAi={draftingWithAi}
                 onResearchWithAi={
@@ -1406,9 +1448,11 @@ export function AppShell(): JSX.Element {
                 onRequestPassagePrompt={isOwner && isReady ? handleRequestPassagePrompt : undefined}
                 onOpenPassageAnchor={isReady ? handleOpenPassageAnchor : undefined}
                 onCompareWithLiterature={isOwner && isReady ? (id) => openInterpretation(id) : undefined}
-                readOnly={!isOwner}
+                readOnly={!canEditProject}
                 projectId={activeProjectId}
-                canComment={isOwner || activeRole === 'supervisor'}
+                canComment={
+                  selectedNodeId ? canCommentTarget('node', selectedNodeId) : canCommentRole
+                }
                 isOwner={isOwner}
               />
             </div>
@@ -1523,7 +1567,7 @@ export function AppShell(): JSX.Element {
             key={`data:${activeProjectId}`}
             open={isDataWorkspaceOpen}
             projectId={activeProjectId}
-            canEdit={isOwner}
+            canEdit={canEditProject}
             aiAvailable={aiEnabled && codeAllowed}
             transcribeAiAvailable={aiEnabled && transcribeAllowed}
             queryAiAvailable={aiEnabled && queryAllowed}

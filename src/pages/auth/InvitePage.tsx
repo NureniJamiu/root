@@ -17,7 +17,19 @@ import { acceptInvite, fetchInvite } from '../../lib/collaboration-api';
 import type { InvitePreview } from '../../lib/collaboration-api';
 import { AuthLayout } from './AuthLayout';
 
-const ROLE_LABEL = { supervisor: 'supervisor', viewer: 'viewer' } as const;
+const ROLE_LABEL = {
+  editor: 'editor',
+  reviewer: 'reviewer',
+  supervisor: 'supervisor',
+  viewer: 'viewer',
+} as const;
+
+const ROLE_ACCESS: Record<keyof typeof ROLE_LABEL, string> = {
+  editor: 'You can read the project, edit its canvas and shared documents, and leave feedback.',
+  reviewer: 'You can read the project and leave feedback on the research objects shared with you.',
+  supervisor: 'You can read the project and leave feedback on the research objects shared with you.',
+  viewer: 'You can read the project without making changes.',
+};
 
 export function InvitePage(): JSX.Element {
   const { navigate } = useRouter();
@@ -193,8 +205,7 @@ export function InvitePage(): JSX.Element {
     <AuthLayout title="Join the Project" subtitle={preview.projectTitle}>
       <div className="flex flex-col gap-4" data-testid="invite-accept">
         <p className="m-0 text-sm text-ink-2 font-sans">
-          You have been invited as a <strong>{ROLE_LABEL[preview.role]}</strong>. You will be able to read the canvas
-          and documents; a supervisor can also leave feedback on research objects.
+          You have been invited as a <strong>{ROLE_LABEL[preview.role]}</strong>. {ROLE_ACCESS[preview.role]}
         </p>
         {error && (
           <p className="m-0 text-xs text-danger font-sans" role="alert">

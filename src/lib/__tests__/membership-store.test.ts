@@ -171,6 +171,121 @@ describe('membership store', () => {
     expect(access!.can('comment', { kind: 'node', id: 'finding-1' })).toBe(false);
   });
 
+
+  it('accepts an editor invitation and stores per-document edit grants', async () => {
+    const created = await store.createInvite({
+      projectId: PROJECT,
+      email: 'supervisor@example.com',
+      role: 'editor',
+      scopeKind: 'objects',
+      scope: [{ objectKind: 'document', objectId: 'doc-1', capability: 'edit' }],
+      invitedBy: OWNER,
+    });
+    const accepted = await store.acceptInvite(created.token, {
+      id: SUPERVISOR,
+      email: 'supervisor@example.com',
+    });
+    expect(accepted).toEqual({ ok: true, projectId: PROJECT, role: 'editor' });
+
+    const access = await resolveAccess(sql, SUPERVISOR, PROJECT);
+    expect(access!.role).toBe('editor');
+    expect(access!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(true);
+    expect(access!.can('edit', { kind: 'document', id: 'doc-2' })).toBe(false);
+
+    const grants = await store.listGrants(PROJECT);
+    expect(grants).toHaveLength(1);
+    expect(grants[0]).toMatchObject({
+      userId: SUPERVISOR,
+      objectKind: 'document',
+      objectId: 'doc-1',
+      capability: 'edit',
+    });
+  });
+
+  it('changes a member role and records the previous role', async () => {
+    const created = await store.createInvite({
+      projectId: PROJECT,
+      email: 'supervisor@example.com',
+      role: 'reviewer',
+      invitedBy: OWNER,
+    });
+    await store.acceptInvite(created.token, { id: SUPERVISOR, email: 'supervisor@example.com' });
+
+    await expect(store.updateMemberRole(PROJECT, SUPERVISOR, 'editor')).resolves.toEqual({
+      userId: SUPERVISOR,
+      role: 'editor',
+      previousRole: 'reviewer',
+    });
+    expect((await resolveAccess(sql, SUPERVISOR, PROJECT))!.can('edit')).toBe(true);
+
+    await expect(store.updateMemberRole(PROJECT, 'missing', 'viewer')).resolves.toBeNull();
+    await expect(
+      store.updateMemberRole(PROJECT, SUPERVISOR, 'owner' as never),
+    ).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('rejects malformed grants, non-member grants and edit grants on non-documents', async () => {
+    const created = await store.createInvite({
+      projectId: PROJECT,
+      email: 'supervisor@example.com',
+      role: 'editor',
+      scopeKind: 'objects',
+      scope: [{ objectKind: 'node', objectId: 'node-1', capability: 'view' }],
+      invitedBy: OWNER,
+    });
+    await store.acceptInvite(created.token, { id: SUPERVISOR, email: 'supervisor@example.com' });
+
+    await expect(
+      store.replaceGrants({
+        projectId: PROJECT,
+        userId: SUPERVISOR,
+        grants: [{ objectKind: 'node', objectId: 'node-1', capability: 'edit' }],
+        grantedBy: OWNER,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid' });
+    await expect(
+      store.replaceGrants({
+        projectId: PROJECT,
+        userId: STRANGER,
+        grants: [{ objectKind: 'document', objectId: 'doc-1', capability: 'view' }],
+        grantedBy: OWNER,
+      }),
+    ).rejects.toMatchObject({ status: 404, code: 'not-found' });
+
+    await store.replaceGrants({
+      projectId: PROJECT,
+      userId: SUPERVISOR,
+      grants: [{ objectKind: 'document', objectId: 'doc-1', capability: 'edit' }],
+      grantedBy: OWNER,
+    });
+    const access = await resolveAccess(sql, SUPERVISOR, PROJECT);
+    expect(access!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(true);
+
+    // Replacing grants removes the ones left out.
+    await store.replaceGrants({
+      projectId: PROJECT,
+      userId: SUPERVISOR,
+      grants: [{ objectKind: 'document', objectId: 'doc-2', capability: 'view' }],
+      grantedBy: OWNER,
+    });
+    const after = await resolveAccess(sql, SUPERVISOR, PROJECT);
+    expect(after!.can('edit', { kind: 'document', id: 'doc-1' })).toBe(false);
+    expect(after!.grants).toEqual([
+      { objectKind: 'document', objectId: 'doc-2', capability: 'view' },
+    ]);
+  });
+
+  it('refuses to create an invitation with an unknown role', async () => {
+    await expect(
+      store.createInvite({
+        projectId: PROJECT,
+        email: 'supervisor@example.com',
+        role: 'owner' as never,
+        invitedBy: OWNER,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid' });
+  });
+
   it('rejects a duplicate or malformed invitation', async () => {
     await store.createInvite({
       projectId: PROJECT,

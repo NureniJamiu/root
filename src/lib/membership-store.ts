@@ -12,7 +12,8 @@
 
 import crypto from 'node:crypto';
 
-import type { MemberRole, ObjectKind, ScopeKind } from './access';
+import { isGrantCapability, isMemberRole, isObjectKind } from './access';
+import type { GrantCapability, MemberRole, ObjectKind, ScopeKind } from './access';
 import { stmt } from './sql';
 import type { Sql, SqlStatement } from './sql';
 
@@ -42,7 +43,13 @@ export interface ProjectInvite {
 export interface ObjectGrantInput {
   readonly objectKind: ObjectKind;
   readonly objectId: string;
-  readonly capability: 'view' | 'comment';
+  readonly capability: GrantCapability;
+}
+
+export interface ProjectGrant extends ObjectGrantInput {
+  readonly userId: string;
+  readonly grantedBy: string;
+  readonly createdAt: string;
 }
 
 export interface CreatedInvite {
@@ -61,8 +68,8 @@ export type AcceptResult =
 
 export class MembershipError extends Error {
   constructor(
-    readonly status: 400 | 403 | 409,
-    readonly code: 'invalid' | 'exists' | 'forbidden',
+    readonly status: 400 | 403 | 404 | 409,
+    readonly code: 'invalid' | 'exists' | 'forbidden' | 'not-found',
     message: string,
   ) {
     super(message);
@@ -83,6 +90,31 @@ const DEFAULT_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function hashInviteToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function validateGrant(grant: unknown): ObjectGrantInput {
+  const item = grant as Partial<ObjectGrantInput> | null;
+  if (
+    !item ||
+    !isObjectKind(item.objectKind) ||
+    typeof item.objectId !== 'string' ||
+    item.objectId.trim() === '' ||
+    !isGrantCapability(item.capability)
+  ) {
+    throw new MembershipError(400, 'invalid', 'Choose a valid object and capability for each grant.');
+  }
+  if (item.capability === 'edit' && item.objectKind !== 'document') {
+    throw new MembershipError(400, 'invalid', 'Edit grants are available only for documents.');
+  }
+  return {
+    objectKind: item.objectKind,
+    objectId: item.objectId,
+    capability: item.capability,
+  };
+}
+
+function validateGrants(grants: readonly unknown[]): ObjectGrantInput[] {
+  return grants.map(validateGrant);
 }
 
 function inviteRow(row: {
@@ -209,13 +241,14 @@ export function createMembershipStore(sql: Sql, options: MembershipStoreOptions 
       throw new MembershipError(400, 'invalid', 'Give the email address of the person you want to invite.');
     }
     const role = input.role;
-    if (role !== 'supervisor' && role !== 'viewer') {
-      throw new MembershipError(400, 'invalid', 'Choose the supervisor or viewer role.');
+    if (!isMemberRole(role)) {
+      throw new MembershipError(400, 'invalid', 'Choose the editor, reviewer or viewer role.');
     }
     const scopeKind: ScopeKind = input.scopeKind === 'objects' ? 'objects' : 'project';
     if (scopeKind === 'objects' && (!input.scope || input.scope.length === 0)) {
       throw new MembershipError(400, 'invalid', 'Choose at least one object for an object-scoped invitation.');
     }
+    const scope = scopeKind === 'objects' ? validateGrants(input.scope ?? []) : [];
 
     const existing = await sql.first<{ userId: string }>(
       `SELECT m.userId FROM project_member m
@@ -264,7 +297,7 @@ export function createMembershipStore(sql: Sql, options: MembershipStoreOptions 
         hashInviteToken(token),
         input.invitedBy,
         expiresAt,
-        scopeKind === 'objects' ? JSON.stringify(input.scope ?? []) : null,
+        scopeKind === 'objects' ? JSON.stringify(scope) : null,
         at,
       ),
     ]);
@@ -345,7 +378,8 @@ export function createMembershipStore(sql: Sql, options: MembershipStoreOptions 
             grant &&
             (grant.objectKind === 'node' || grant.objectKind === 'document' || grant.objectKind === 'library-entry') &&
             typeof grant.objectId === 'string' &&
-            (grant.capability === 'view' || grant.capability === 'comment')
+            isGrantCapability(grant.capability) &&
+            !(grant.capability === 'edit' && grant.objectKind !== 'document')
           ) {
             writes.push(
               stmt(
@@ -380,6 +414,39 @@ export function createMembershipStore(sql: Sql, options: MembershipStoreOptions 
     return results[results.length - 1]!.changes > 0;
   }
 
+  /** All object grants of a project, for the owner's sharing dialog. */
+  async function listGrants(projectId: string): Promise<ProjectGrant[]> {
+    return sql.all<ProjectGrant>(
+      `SELECT userId, objectKind, objectId, capability, grantedBy, createdAt
+         FROM object_grant WHERE projectId = ? ORDER BY userId, objectKind, objectId, capability`,
+      projectId,
+    );
+  }
+
+  /** Change an existing member's project role. Returns null when they are not a member. */
+  async function updateMemberRole(
+    projectId: string,
+    userId: string,
+    role: MemberRole,
+  ): Promise<{ readonly userId: string; readonly role: MemberRole; readonly previousRole: MemberRole } | null> {
+    if (!isMemberRole(role)) {
+      throw new MembershipError(400, 'invalid', 'Choose the editor, reviewer or viewer role.');
+    }
+    const existing = await sql.first<{ role: string }>(
+      'SELECT role FROM project_member WHERE projectId = ? AND userId = ?',
+      projectId,
+      userId,
+    );
+    if (!existing) return null;
+    await sql.run(
+      'UPDATE project_member SET role = ? WHERE projectId = ? AND userId = ?',
+      role,
+      projectId,
+      userId,
+    );
+    return { userId, role, previousRole: existing.role as MemberRole };
+  }
+
   /** Replace one member's object grants, for the owner's grant editor. */
   async function replaceGrants(input: {
     projectId: string;
@@ -387,11 +454,18 @@ export function createMembershipStore(sql: Sql, options: MembershipStoreOptions 
     grants: readonly ObjectGrantInput[];
     grantedBy: string;
   }): Promise<void> {
+    const member = await sql.first<{ role: string }>(
+      'SELECT role FROM project_member WHERE projectId = ? AND userId = ?',
+      input.projectId,
+      input.userId,
+    );
+    if (!member) throw new MembershipError(404, 'not-found', 'Member not found');
+    const grants = validateGrants(input.grants);
     const at = now();
     const writes: SqlStatement[] = [
       stmt('DELETE FROM object_grant WHERE projectId = ? AND userId = ?', input.projectId, input.userId),
     ];
-    for (const grant of input.grants) {
+    for (const grant of grants) {
       writes.push(
         stmt(
           `INSERT OR IGNORE INTO object_grant
@@ -483,6 +557,8 @@ export function createMembershipStore(sql: Sql, options: MembershipStoreOptions 
     revokeInvite,
     acceptInvite,
     removeMember,
+    updateMemberRole,
+    listGrants,
     replaceGrants,
     previewInvite,
     removeProjectStatements,

@@ -1,6 +1,6 @@
 /** Client for the owner-only project history and version restore. */
 
-export type HistoryActor = 'researcher' | 'supervisor' | 'ai' | 'system';
+export type HistoryActor = 'researcher' | 'editor' | 'viewer' | 'supervisor' | 'ai' | 'system';
 
 export interface ChangeEvent {
   readonly id: string;
