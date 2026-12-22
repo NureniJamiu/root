@@ -156,7 +156,16 @@ let pdfjs: Promise<PdfJs> | null = null;
  * VM — including a vitest `@vitest-environment node` run — and on workerd.
  */
 async function loadPdfjs(): Promise<PdfJs> {
-  pdfjs ??= import('pdfjs-dist/legacy/build/pdf.mjs') as Promise<PdfJs>;
+  pdfjs ??= (async () => {
+    // pdf.js's fake-worker loader does a runtime `import(this.workerSrc)` when
+    // it detects a Node-like environment, which workerd cannot resolve from a
+    // bundled Worker. Importing the worker module here registers
+    // `globalThis.pdfjsWorker`, which pdf.js prefers over that dynamic import.
+    // Both imports stay lazy so the pure builders and the browser reader never
+    // pull the server parser in.
+    await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+    return (await import('pdfjs-dist/legacy/build/pdf.mjs')) as PdfJs;
+  })();
   return pdfjs;
 }
 

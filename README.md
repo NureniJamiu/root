@@ -45,12 +45,15 @@ Plans and limits live in `src/lib/ai/plans.ts` (Free: 30 AI actions a month, no 
 ```bash
 npm run lint
 npm run typecheck
-npm run test:run            # unit tests (Vitest)
+npm run test:run            # unit tests (Vitest), including provider contract tests
 npx playwright install chromium   # once
 npm run e2e                 # end-to-end tests on their own ports and database
+npm run build && npm run test:worker   # Worker runtime: D1 + R2 + Cron
 ```
 
-CI runs all of these on every pull request (`.github/workflows/ci.yml`).
+CI runs all of these on every pull request (`.github/workflows/ci.yml`). The
+flake policy, retry rules and quarantine process are in
+[`docs/TESTING.md`](docs/TESTING.md).
 
 ## Deploy
 

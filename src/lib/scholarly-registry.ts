@@ -45,8 +45,11 @@ import type { PublicationMetadata } from './library-store';
 
 const USER_AGENT = 'Root/1.0 (research assistant; https://github.com/NureniJamiu/root)';
 
+/** The default OpenAlex API origin; `OPENALEX_BASE_URL` overrides it for gateways and tests. */
+const OPENALEX_API_ORIGIN = 'https://api.openalex.org';
+
 /** The OpenAlex works endpoint. */
-const OPENALEX_WORKS = 'https://api.openalex.org/works';
+const OPENALEX_WORKS = `${OPENALEX_API_ORIGIN}/works`;
 
 /** The fields requested from OpenAlex, enough to build Publication_Metadata. */
 const OPENALEX_SELECT =
@@ -244,6 +247,8 @@ export function recordFromWork(work: OpenAlexWork): RegistryRecord | null {
 export interface RegistryEnv {
   readonly openAlexKey: string | null;
   readonly openAlexEmail: string | null;
+  /** Optional API origin override (no trailing slash), for a proxy or contract-test endpoint. */
+  readonly openAlexBaseUrl?: string;
 }
 
 /**
@@ -253,10 +258,16 @@ export interface RegistryEnv {
  * both research and the library.
  */
 export function readRegistryEnv(env: Record<string, string | undefined>): RegistryEnv {
+  const base = env.OPENALEX_BASE_URL?.trim().replace(/\/+$/, '');
   return {
     openAlexKey: env.OPENALEX_API_KEY?.trim() || null,
     openAlexEmail: env.OPENALEX_EMAIL?.trim() || null,
+    ...(base ? { openAlexBaseUrl: base } : {}),
   };
+}
+
+function worksUrl(env: RegistryEnv): string {
+  return env.openAlexBaseUrl ? `${env.openAlexBaseUrl}/works` : OPENALEX_WORKS;
 }
 
 /** Options for one lookup: the per-attempt timeout, attempts, and a signal. */
@@ -366,7 +377,7 @@ export function createScholarlyRegistry(
       const params = withCommonParams(new URLSearchParams(), env);
       params.set('filter', `doi:https://doi.org/${normalised}`);
       params.set('per_page', '1');
-      const url = `${OPENALEX_WORKS}?${params}`;
+      const url = `${worksUrl(env)}?${params}`;
       const result = await fetchWorks(fetchImpl, url, resolved(opts, LOOKUP_TIMEOUT_MS));
       if ('error' in result) return { outcome: 'unreachable', reason: result.error };
       const work = result[0];
@@ -380,7 +391,7 @@ export function createScholarlyRegistry(
       const params = withCommonParams(new URLSearchParams(), env);
       params.set('filter', `title.search:${title}`);
       params.set('per_page', '25');
-      const url = `${OPENALEX_WORKS}?${params}`;
+      const url = `${worksUrl(env)}?${params}`;
       const result = await fetchWorks(fetchImpl, url, resolved(opts, LOOKUP_TIMEOUT_MS));
       if ('error' in result) return { outcome: 'unreachable', reason: result.error };
       const matches = result
@@ -397,7 +408,7 @@ export function createScholarlyRegistry(
       const params = withCommonParams(new URLSearchParams(), env);
       params.set('search', trimmed);
       params.set('per_page', String(SEARCH_RESULT_LIMIT));
-      const url = `${OPENALEX_WORKS}?${params}`;
+      const url = `${worksUrl(env)}?${params}`;
       const result = await fetchWorks(fetchImpl, url, resolved(opts, LOOKUP_TIMEOUT_MS));
       if ('error' in result) return { outcome: 'unreachable', reason: result.error };
       const records = result

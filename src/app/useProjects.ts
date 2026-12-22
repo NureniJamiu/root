@@ -327,8 +327,11 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
 
   const selectProject = useCallback(
     async (id: string) => {
-      if (id === loadedRef.current.id) return;
+      // Advance the sequence even when the person re-selects the project that
+      // is already on screen: that cancels any switch still in flight, so the
+      // older response cannot replace the canvas after this click.
       const seq = ++switchSeqRef.current;
+      if (id === loadedRef.current.id) return;
       // The current project keeps being saved by the queue while we fetch.
       const loaded = await loadCanvasFor(id);
       if (seq !== switchSeqRef.current || !loaded) return; // superseded, or failed

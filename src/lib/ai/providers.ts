@@ -19,6 +19,10 @@ export interface AiEnv extends ModelEnv {
   readonly appKeys: Partial<Record<AiProvider, string>>;
   /** Where Ollama listens, when it is set up. */
   readonly ollamaBaseUrl: string | undefined;
+  /** Optional provider endpoint overrides (local gateways, contract test doubles). */
+  readonly googleBaseUrl?: string | undefined;
+  readonly anthropicBaseUrl?: string | undefined;
+  readonly openrouterBaseUrl?: string | undefined;
   /** Default model for fast work (map, expand, rewrite), as `provider:model`. */
   readonly defaultModelId: string | undefined;
   /** Default model for longer writing (drafts). */
@@ -51,6 +55,9 @@ function nonEmpty(value: string | undefined): string | undefined {
 
 export function readAiEnv(env: Record<string, string | undefined>): AiEnv {
   const ollamaBaseUrl = nonEmpty(env.OLLAMA_BASE_URL);
+  const googleBaseUrl = nonEmpty(env.GOOGLE_GENERATIVE_AI_BASE_URL);
+  const anthropicBaseUrl = nonEmpty(env.ANTHROPIC_BASE_URL);
+  const openrouterBaseUrl = nonEmpty(env.OPENROUTER_BASE_URL);
   const appKeys: Partial<Record<AiProvider, string>> = {};
   const google = nonEmpty(env.GOOGLE_GENERATIVE_AI_API_KEY);
   const anthropic = nonEmpty(env.ANTHROPIC_API_KEY);
@@ -63,6 +70,9 @@ export function readAiEnv(env: Record<string, string | undefined>): AiEnv {
   return {
     appKeys,
     ollamaBaseUrl,
+    ...(googleBaseUrl ? { googleBaseUrl } : {}),
+    ...(anthropicBaseUrl ? { anthropicBaseUrl } : {}),
+    ...(openrouterBaseUrl ? { openrouterBaseUrl } : {}),
     openrouterModel: nonEmpty(env.OPENROUTER_MODEL),
     ollamaModel: nonEmpty(env.OLLAMA_MODEL),
     defaultModelId: nonEmpty(env.AI_DEFAULT_MODEL) ?? 'google:gemini-3.8-flash',
@@ -88,13 +98,19 @@ export function embeddingModelFor(modelId: string, apiKey: string): EmbeddingMod
 export function languageModelFor(model: AiModel, apiKey: string, env: AiEnv): LanguageModel {
   switch (model.provider) {
     case 'google':
-      return createGoogle({ apiKey })(model.model);
+      return createGoogle({
+        apiKey,
+        ...(env.googleBaseUrl ? { baseURL: env.googleBaseUrl } : {}),
+      })(model.model);
     case 'anthropic':
-      return createAnthropic({ apiKey })(model.model);
+      return createAnthropic({
+        apiKey,
+        ...(env.anthropicBaseUrl ? { baseURL: env.anthropicBaseUrl } : {}),
+      })(model.model);
     case 'openrouter':
       return createOpenAICompatible({
         name: 'openrouter',
-        baseURL: OPENROUTER_BASE_URL,
+        baseURL: env.openrouterBaseUrl ?? OPENROUTER_BASE_URL,
         apiKey,
         supportsStructuredOutputs: true,
         headers: { 'X-Title': 'Root' },

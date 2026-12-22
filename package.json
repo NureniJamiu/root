@@ -17,6 +17,7 @@
     "lint": "eslint . --ext .ts,.tsx",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:worker": "vitest run --config vitest.worker.config.ts",
     "e2e": "playwright test",
     "cf:dev": "npm run build && wrangler d1 migrations apply root-db --local && wrangler dev",
     "cf:deploy": "npm run build && wrangler d1 migrations apply root-db --remote && wrangler deploy"

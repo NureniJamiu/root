@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 
 import type { Locator, Page } from '@playwright/test';
 
-import { addIdea, expect, openDashboard, test, waitForSaved } from './fixtures';
+import { addIdea, expect, openDashboard, saveDatasetMapping, test, waitForSaved } from './fixtures';
 
 const cards = (page: Page) => page.locator('[data-testid^="node-card-"]');
 const cardTitled = (page: Page, title: string) => cards(page).filter({ hasText: title });
@@ -116,7 +116,7 @@ test('upload an immutable dataset, map columns, review flags and derive a transf
 
   // 3. Map `trust` to the Variable; deterministic rules flag 9 and the missing value.
   await page.getByTestId('dataset-mapping-select-trust').selectOption(varId);
-  await page.getByTestId('dataset-mapping-save').click();
+  await saveDatasetMapping(page);
   await expect(page.getByTestId('dataset-quality-pending-count')).toContainText('pending');
 
   const outOfRange = page.locator('[data-testid^="dataset-flag-"][data-flag-code="out-of-range"]');
