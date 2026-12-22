@@ -39,6 +39,7 @@ import { createProtocolStore } from './protocol-store';
 import { unavailableAnalysisRunner } from './analysis-methods';
 import type { AnalysisRunner } from './analysis-methods';
 import { createFormattingStore, FormattingError } from './formatting-store';
+import { createSubmissionStore, SubmissionError } from './submission-store';
 import {
   createLibraryRouter,
   createProjectInclusionsRouter,
@@ -206,6 +207,7 @@ export async function createApp({
 
   const library = createLibraryStore(sql, blobs ?? sqliteBlobStore(sql));
   const formatting = createFormattingStore(sql, blobs ?? sqliteBlobStore(sql));
+  const submissions = createSubmissionStore(sql);
   const projects = createProjectStore(sql, blobs, {
     // Deleting a project clears its Project_Inclusions in the same batch; the
     // Library_Entries themselves survive (the library is per user, shared).
@@ -1071,6 +1073,59 @@ export async function createApp({
       return res.json({ success: true, id: param(req, 'id') });
     } catch (error) {
       return sendFormattingError(res, error, 'Failed to delete formatting profile');
+    }
+  });
+
+  function sendSubmissionError(res: express.Response, error: unknown, fallback: string): express.Response {
+    if (error instanceof SubmissionError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    console.error(fallback, error);
+    return res.status(500).json({ error: fallback });
+  }
+
+  app.get('/api/projects/:pid/documents/:id/submissions', requireProject('view'), async (req, res) => {
+    try {
+      return res.json(
+        await submissions.list(res.locals.userId, param(req, 'pid'), param(req, 'id')),
+      );
+    } catch (error) {
+      return sendSubmissionError(res, error, 'Failed to list submission packages');
+    }
+  });
+
+  app.post('/api/projects/:pid/documents/:id/submissions', requireProject('edit'), documentJson, async (req, res) => {
+    try {
+      const record = await submissions.create(
+        res.locals.userId,
+        param(req, 'pid'),
+        param(req, 'id'),
+        req.body,
+      );
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+        action: 'submission.created',
+        objectKind: 'document',
+        objectId: param(req, 'id'),
+        summary: `Prepared submission package v${record.version} for ${record.venue}`,
+      });
+      return res.status(201).json(record);
+    } catch (error) {
+      return sendSubmissionError(res, error, 'Failed to record submission package');
+    }
+  });
+
+  app.get('/api/projects/:pid/documents/:id/submissions/:submissionId', requireProject('view'), async (req, res) => {
+    try {
+      const record = await submissions.get(
+        res.locals.userId,
+        param(req, 'pid'),
+        param(req, 'id'),
+        param(req, 'submissionId'),
+      );
+      if (!record) return res.status(404).json({ error: 'Submission package not found' });
+      return res.json(record);
+    } catch (error) {
+      return sendSubmissionError(res, error, 'Failed to load submission package');
     }
   });
 

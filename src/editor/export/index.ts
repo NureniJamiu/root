@@ -14,9 +14,9 @@ import type { PublicationMetadataInput } from '../../lib/citation';
 import { useLibraryStore } from '../../library';
 
 import { documentToBibtex } from './bibtex';
-import type { LoadedImage } from './docx';
 import { rulesToPdfLayout } from '../formattingProfile';
 import type { FormattingRules } from '../formattingProfile';
+import { loadExportImage } from './loadImage';
 import { documentToMarkdown } from './markdown';
 import type { CitationMode, LibraryCitationEntry } from './notes';
 
@@ -29,9 +29,6 @@ const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx',
 
 /** Thrown when there is nothing to export; its message is meant for the reader. */
 export class NothingToExport extends Error {}
-
-/** Widest an image is placed in a Word page, in pixels (about the text width). */
-const DOCX_IMAGE_MAX_WIDTH = 600;
 
 function canvasIdeas(): Map<string, Node> {
   return new Map(useCanvasStore.getState().canvas.nodes.map((n) => [n.id, n]));
@@ -72,23 +69,6 @@ export function exportFileName(title: string, format: ExportFormat): string {
   return `${base}.${EXTENSIONS[format]}`;
 }
 
-/** Fetch an image and redraw it as a PNG Word can show, scaled to the page. */
-async function loadImage(src: string): Promise<LoadedImage | null> {
-  const response = await fetch(src, { credentials: 'include' });
-  if (!response.ok) return null;
-  const bitmap = await createImageBitmap(await response.blob());
-  const scale = Math.min(1, DOCX_IMAGE_MAX_WIDTH / bitmap.width);
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-  return png ? { data: await png.arrayBuffer(), type: 'png', width, height } : null;
-}
-
 function save(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -124,7 +104,7 @@ export async function exportDocument(
       content: doc.content,
       ideas,
       library,
-      loadImage,
+      loadImage: loadExportImage,
       citations,
       ...(formatting ? { layout: rulesToPdfLayout(formatting) } : {}),
     });
@@ -135,7 +115,7 @@ export async function exportDocument(
       content: doc.content,
       ideas,
       library,
-      loadImage,
+      loadImage: loadExportImage,
       citations,
       formatting,
     });

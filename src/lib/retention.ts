@@ -154,6 +154,7 @@ export function createRetentionStore(sql: Sql, options: RetentionOptions = {}) {
       stmt('DELETE FROM ingestion_job WHERE userId = ?', userId),
       stmt('DELETE FROM library_entry WHERE userId = ?', userId),
       stmt('DELETE FROM document WHERE userId = ?', userId),
+      stmt('DELETE FROM submission_package WHERE userId = ?', userId),
       stmt('DELETE FROM "user" WHERE id = ?', userId),
     ];
   }
