@@ -582,3 +582,140 @@ async function seedNode(
   };
   return detail.canvas.nodes[0]!.id;
 }
+
+describe('document version history and range comments over HTTP', () => {
+  it('lists, diffs and restores versions as new revisions with edit permissions', async () => {
+    const { call } = await startApp();
+    const { projectId, docA } = await seedProject(call);
+    await accept(call, EDITOR, await invite(call, projectId, EDITOR, 'editor'));
+    await accept(call, REVIEWER, await invite(call, projectId, REVIEWER, 'reviewer'));
+
+    const paragraph = (value: string) => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: value }] }],
+    });
+    const saved = await call(OWNER, `/api/projects/${projectId}/documents/${docA}`, {
+      method: 'PUT',
+      body: JSON.stringify({ title: 'Versioned', content: paragraph('Original text'), baseRevision: 1 }),
+    });
+    expect(saved.status).toBe(200);
+
+    const list = await call(REVIEWER, `/api/projects/${projectId}/documents/${docA}/versions`);
+    expect(list.status).toBe(200);
+    const versions = (await list.json()) as Array<{ version: number; title: string }>;
+    expect(versions.map((v) => v.version)).toEqual([2, 1]);
+
+    const diff = await call(REVIEWER, `/api/projects/${projectId}/documents/${docA}/versions/diff?from=1&to=2`);
+    expect(diff.status).toBe(200);
+    expect(await diff.json()).toMatchObject({ fromVersion: 1, toVersion: 2, added: 1, removed: 0 });
+
+    expect(
+      (
+        await call(REVIEWER, `/api/projects/${projectId}/documents/${docA}/versions/1/restore`, {
+          method: 'POST',
+          body: JSON.stringify({ baseRevision: 2 }),
+        })
+      ).status,
+    ).toBe(403);
+
+    const restored = await call(EDITOR, `/api/projects/${projectId}/documents/${docA}/versions/1/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ baseRevision: 2 }),
+    });
+    expect(restored.status).toBe(200);
+    const restoredDoc = (await restored.json()) as { revision: number; title: string; content: { content: Array<{ content: Array<{ text: string }> }> } };
+    expect(restoredDoc.revision).toBe(3);
+    expect(restoredDoc.title).toBe('Document A');
+    expect(JSON.stringify(restoredDoc.content)).not.toContain('Original text');
+
+    const after = (await (await call(OWNER, `/api/projects/${projectId}/documents/${docA}/versions`)).json()) as Array<{
+      version: number;
+      restoredFromVersion: number | null;
+    }>;
+    expect(after.map((v) => v.version)).toEqual([3, 2, 1]);
+    expect(after[0]).toMatchObject({ version: 3, restoredFromVersion: 1 });
+
+    // A stale baseRevision is refused with a conflict and does not add a version.
+    const stale = await call(OWNER, `/api/projects/${projectId}/documents/${docA}/versions/2/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ baseRevision: 2 }),
+    });
+    expect(stale.status).toBe(409);
+    expect(((await stale.json()) as { current?: { revision: number } }).current?.revision).toBe(3);
+  });
+
+  it('anchors comments to document ranges with suggestions, threading and resolve/reopen', async () => {
+    const { call } = await startApp();
+    const { projectId, docA } = await seedProject(call);
+    await accept(call, REVIEWER, await invite(call, projectId, REVIEWER, 'reviewer'));
+    await accept(call, VIEWER, await invite(call, projectId, VIEWER, 'viewer'));
+
+    const create = await call(REVIEWER, `/api/projects/${projectId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        objectKind: 'document',
+        objectId: docA,
+        body: 'Please cite a source here.',
+        anchorStart: 4,
+        anchorEnd: 18,
+        anchorQuote: 'opening phrase',
+        suggestion: 'Revised opening phrase',
+      }),
+    });
+    expect(create.status).toBe(201);
+    const root = (await create.json()) as { id: string; anchorStart: number; anchorEnd: number; suggestion: string };
+    expect(root).toMatchObject({ anchorStart: 4, anchorEnd: 18, suggestion: 'Revised opening phrase' });
+
+    const reply = await call(OWNER, `/api/projects/${projectId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        objectKind: 'document',
+        objectId: docA,
+        parentId: root.id,
+        body: 'Added the citation.',
+      }),
+    });
+    expect(reply.status).toBe(201);
+
+    expect(
+      (
+        await call(VIEWER, `/api/projects/${projectId}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({ objectKind: 'document', objectId: docA, body: 'Not allowed' }),
+        })
+      ).status,
+    ).toBe(403);
+
+    const badRange = await call(REVIEWER, `/api/projects/${projectId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        objectKind: 'document',
+        objectId: docA,
+        body: 'Bad range',
+        anchorStart: 20,
+        anchorEnd: 10,
+      }),
+    });
+    expect(badRange.status).toBe(400);
+
+    const resolved = await call(REVIEWER, `/api/projects/${projectId}/comments/${root.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'resolved' }),
+    });
+    expect(resolved.status).toBe(200);
+    expect(await resolved.json()).toMatchObject({ status: 'resolved' });
+
+    const reopened = await call(REVIEWER, `/api/projects/${projectId}/comments/${root.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'open' }),
+    });
+    expect(reopened.status).toBe(200);
+    expect(await reopened.json()).toMatchObject({ status: 'open' });
+
+    const feed = (await (await call(OWNER, `/api/projects/${projectId}/comments`)).json()) as {
+      comments: Array<{ id: string; parentId: string | null; anchorQuote: string | null }>;
+    };
+    expect(feed.comments.filter((c) => c.anchorQuote === 'opening phrase')).toHaveLength(1);
+    expect(feed.comments.some((c) => c.parentId === root.id)).toBe(true);
+  });
+});

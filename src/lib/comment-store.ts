@@ -41,6 +41,12 @@ export interface ObjectComment {
   readonly deletedAt: string | null;
   readonly deletedBy: string | null;
   readonly deletedByName: string;
+  /** Anchored text range, when the comment is tied to a selection in a document. */
+  readonly anchorStart: number | null;
+  readonly anchorEnd: number | null;
+  readonly anchorQuote: string | null;
+  /** Optional suggested replacement text attached to a document comment. */
+  readonly suggestion: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -71,6 +77,10 @@ export interface CommentRow {
   deletedAt: string | null;
   deletedBy: string | null;
   deletedByName: string | null;
+  anchorStart: number | null;
+  anchorEnd: number | null;
+  anchorQuote: string | null;
+  suggestion: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,6 +120,10 @@ function toComment(row: CommentRow): ObjectComment {
     deletedAt: row.deletedAt,
     deletedBy: row.deletedBy,
     deletedByName: row.deletedByName ?? '',
+    anchorStart: row.anchorStart,
+    anchorEnd: row.anchorEnd,
+    anchorQuote: row.anchorQuote,
+    suggestion: row.suggestion,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -120,6 +134,7 @@ const SELECT = `
          u.name AS authorName, u.email AS authorEmail,
          c.body, c.objectFingerprint, c.objectSnapshot, c.status,
          c.resolvedBy, c.resolvedAt, c.deletedAt, c.deletedBy,
+         c.anchorStart, c.anchorEnd, c.anchorQuote, c.suggestion,
          d.name AS deletedByName, c.createdAt, c.updatedAt
     FROM object_comment c
     LEFT JOIN "user" u ON u.id = c.authorId
@@ -133,6 +148,10 @@ export interface CreateCommentInput {
   readonly fingerprint: string;
   readonly snapshot: CommentObjectSnapshot;
   readonly parentId?: string | null;
+  readonly anchorStart?: number | null;
+  readonly anchorEnd?: number | null;
+  readonly anchorQuote?: string | null;
+  readonly suggestion?: string | null;
 }
 
 export interface CommentStoreOptions {
@@ -183,6 +202,10 @@ export function createCommentStore(sql: Sql, options: CommentStoreOptions = {}) 
       const body = input.body.trim();
       if (!body) throw new CommentError(400, 'invalid', 'Write a comment first.');
       if (body.length > 10_000) throw new CommentError(400, 'invalid', 'Comments are limited to 10,000 characters.');
+      let anchorStart: number | null = null;
+      let anchorEnd: number | null = null;
+      let anchorQuote: string | null = null;
+      let suggestion: string | null = null;
       if (input.parentId) {
         const parent = await get(input.projectId, input.parentId);
         if (!parent || parent.deletedAt !== null) {
@@ -192,14 +215,41 @@ export function createCommentStore(sql: Sql, options: CommentStoreOptions = {}) 
         if (parent.objectKind !== input.object.kind || parent.objectId !== input.object.id) {
           throw new CommentError(400, 'invalid', 'A reply must stay on the same object.');
         }
+      } else {
+        const rawStart = input.anchorStart;
+        const rawEnd = input.anchorEnd;
+        if (rawStart !== undefined && rawStart !== null || rawEnd !== undefined && rawEnd !== null) {
+          if (
+            typeof rawStart !== 'number' ||
+            typeof rawEnd !== 'number' ||
+            !Number.isInteger(rawStart) ||
+            !Number.isInteger(rawEnd) ||
+            rawStart < 0 ||
+            rawEnd <= rawStart
+          ) {
+            throw new CommentError(400, 'invalid', 'Choose a non-empty text range for an anchored comment.');
+          }
+          anchorStart = rawStart;
+          anchorEnd = rawEnd;
+          if (typeof input.anchorQuote === 'string' && input.anchorQuote.trim()) {
+            anchorQuote = input.anchorQuote.trim().slice(0, 4000);
+          }
+        }
+        if (typeof input.suggestion === 'string' && input.suggestion.trim()) {
+          if (input.suggestion.length > 10_000) {
+            throw new CommentError(400, 'invalid', 'Suggestions are limited to 10,000 characters.');
+          }
+          suggestion = input.suggestion;
+        }
       }
       const id = crypto.randomUUID();
       const at = now();
       await sql.run(
         `INSERT INTO object_comment
            (id, projectId, objectKind, objectId, parentId, authorId, body,
-            objectFingerprint, objectSnapshot, status, resolvedBy, resolvedAt, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, NULL, ?, ?)`,
+            objectFingerprint, objectSnapshot, status, resolvedBy, resolvedAt,
+            anchorStart, anchorEnd, anchorQuote, suggestion, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, NULL, ?, ?, ?, ?, ?, ?)`,
         id,
         input.projectId,
         input.object.kind,
@@ -209,6 +259,10 @@ export function createCommentStore(sql: Sql, options: CommentStoreOptions = {}) 
         body,
         input.fingerprint,
         JSON.stringify(input.snapshot),
+        anchorStart,
+        anchorEnd,
+        anchorQuote,
+        suggestion,
         at,
         at,
       );

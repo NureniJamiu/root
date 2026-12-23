@@ -34,6 +34,12 @@ export interface ObjectComment {
   readonly deletedAt: string | null;
   readonly deletedBy: string | null;
   readonly deletedByName: string;
+  /** Anchored text range for document comments. */
+  readonly anchorStart: number | null;
+  readonly anchorEnd: number | null;
+  readonly anchorQuote: string | null;
+  /** Optional suggested replacement for the anchored text. */
+  readonly suggestion: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -83,6 +89,10 @@ export interface NewComment {
   readonly objectId: string;
   readonly body: string;
   readonly parentId?: string | null;
+  readonly anchorStart?: number | null;
+  readonly anchorEnd?: number | null;
+  readonly anchorQuote?: string | null;
+  readonly suggestion?: string | null;
 }
 
 export async function postComment(

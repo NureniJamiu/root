@@ -463,6 +463,10 @@ CREATE TABLE IF NOT EXISTS "object_comment" (
   "resolvedAt"        TEXT,
   "deletedAt"         TEXT,                        -- tombstone: body withheld, replies kept
   "deletedBy"         TEXT,
+  "anchorStart"       INTEGER,                     -- text range anchor start (ProseMirror position)
+  "anchorEnd"         INTEGER,                     -- text range anchor end
+  "anchorQuote"       TEXT,                        -- quoted text the anchor pointed at
+  "suggestion"        TEXT,                        -- optional proposed replacement text
   "createdAt"         TEXT NOT NULL,
   "updatedAt"         TEXT NOT NULL
 );
@@ -508,6 +512,25 @@ CREATE TABLE IF NOT EXISTS "document_snapshot" (
   PRIMARY KEY ("documentId", "version")
 );
 CREATE INDEX IF NOT EXISTS "idx_document_snapshot_document" ON "document_snapshot" ("documentId", "createdAt" DESC);
+
+-- Version history for research documents. Restoring an old version copies it
+-- into a new document revision and appends a new row here; rows are never changed.
+CREATE TABLE IF NOT EXISTS "document_version" (
+  "id"                 TEXT PRIMARY KEY NOT NULL,
+  "documentId"         TEXT NOT NULL,
+  "projectId"          TEXT NOT NULL,
+  "version"            INTEGER NOT NULL,
+  "title"              TEXT NOT NULL,
+  "content"            TEXT NOT NULL,
+  "structure"          TEXT,
+  "wordCount"          INTEGER NOT NULL DEFAULT 0,
+  "authorId"           TEXT NOT NULL,
+  "summary"            TEXT NOT NULL DEFAULT '',
+  "restoredFromVersion" INTEGER,
+  "createdAt"          TEXT NOT NULL,
+  UNIQUE ("documentId", "version")
+);
+CREATE INDEX IF NOT EXISTS "idx_document_version_document" ON "document_version" ("documentId", "version" DESC);
 
 CREATE TABLE IF NOT EXISTS "project_seen" (
   "projectId"  TEXT NOT NULL,
@@ -801,6 +824,10 @@ function migrateLocalSchema(db: Database.Database): void {
   addMissingColumn(db, 'ai_usage', 'projectId', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedAt', 'TEXT');
   addMissingColumn(db, 'object_comment', 'deletedBy', 'TEXT');
+  addMissingColumn(db, 'object_comment', 'anchorStart', 'INTEGER');
+  addMissingColumn(db, 'object_comment', 'anchorEnd', 'INTEGER');
+  addMissingColumn(db, 'object_comment', 'anchorQuote', 'TEXT');
+  addMissingColumn(db, 'object_comment', 'suggestion', 'TEXT');
   addMissingColumn(db, 'qualitative_theme', 'contrastingPerspective', "TEXT NOT NULL DEFAULT ''");
   addMissingColumn(db, 'qualitative_theme', 'negativeCaseCodeIds', "TEXT NOT NULL DEFAULT '[]'");
   addMissingColumn(db, 'qualitative_code', 'startMs', 'INTEGER');
