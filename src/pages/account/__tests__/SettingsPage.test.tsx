@@ -108,8 +108,14 @@ describe('SettingsPage', () => {
     expect(screen.getByTestId('billing-section')).toHaveTextContent('Pro adds drafting');
     expect(screen.getByTestId('billing-upgrade')).toBeInTheDocument();
 
+    expect(screen.getByTestId('settings-panel-billing')).toHaveTextContent(/30 days by default/);
+
     fireEvent.click(screen.getByTestId('ai-privacy-link'));
     expect(mocks.navigate).toHaveBeenCalledWith('/privacy');
+    fireEvent.click(screen.getByTestId('ai-retention-policy-link'));
+    expect(mocks.navigate).toHaveBeenCalledWith('/retention');
+    fireEvent.click(screen.getByTestId('research-data-guide-link'));
+    expect(mocks.navigate).toHaveBeenCalledWith('/research-data');
 
     fireEvent.click(screen.getByTestId('settings-tab-general'));
     expect(window.location.search).toBe('');

@@ -16,6 +16,12 @@ const LandingPage = lazy(() => import('../pages/public/LandingPage').then((m) =>
 const AboutPage = lazy(() => import('../pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 const PricingPage = lazy(() => import('../pages/public/PricingPage').then((m) => ({ default: m.PricingPage })));
 const PrivacyPage = lazy(() => import('../pages/public/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import('../pages/public/TermsPage').then((m) => ({ default: m.TermsPage })));
+const DpaPage = lazy(() => import('../pages/public/DpaPage').then((m) => ({ default: m.DpaPage })));
+const ResearchDataPage = lazy(() =>
+  import('../pages/public/ResearchDataPage').then((m) => ({ default: m.ResearchDataPage })),
+);
+const RetentionPage = lazy(() => import('../pages/public/RetentionPage').then((m) => ({ default: m.RetentionPage })));
 // Academy pages share the public shell's editorial type and landing styles.
 const AcademyPage = lazy(() => import('../pages/learn/AcademyPage').then((m) => ({ default: m.AcademyPage })));
 const LessonPage = lazy(() => import('../pages/learn/LessonPage').then((m) => ({ default: m.LessonPage })));
@@ -39,6 +45,14 @@ function Route(): JSX.Element {
       return <PricingPage />;
     case '/privacy':
       return <PrivacyPage />;
+    case '/terms':
+      return <TermsPage />;
+    case '/dpa':
+      return <DpaPage />;
+    case '/research-data':
+      return <ResearchDataPage />;
+    case '/retention':
+      return <RetentionPage />;
     case '/learn':
       return <AcademyPage />;
     case '/auth/login':

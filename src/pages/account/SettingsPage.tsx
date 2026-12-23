@@ -154,16 +154,35 @@ function BillingPanel(): JSX.Element {
 
       <SettingsSection title="Your data">
         <p className="m-0 font-sans text-[13px] leading-[19px] text-ink-read">
-          Download a project any time from its Export menu, or erase your account from the privacy page.
+          Projects in Trash stay restorable for 30 days by default, then are purged automatically. Download a
+          project any time from its Export menu, or erase your account from the privacy page.
         </p>
-        <button
-          type="button"
-          onClick={() => navigate('/privacy')}
-          className="self-start font-sans text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
-          data-testid="ai-privacy-link"
-        >
-          Read the privacy page
-        </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button
+            type="button"
+            onClick={() => navigate('/privacy')}
+            className="font-sans text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
+            data-testid="ai-privacy-link"
+          >
+            Read the privacy page
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/retention')}
+            className="font-sans text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
+            data-testid="ai-retention-policy-link"
+          >
+            Retention policy
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/research-data')}
+            className="font-sans text-[13px] text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors cursor-pointer bg-transparent border-0 p-0"
+            data-testid="research-data-guide-link"
+          >
+            Research-data guidance
+          </button>
+        </div>
       </SettingsSection>
     </div>
   );

@@ -59,6 +59,14 @@ const BLOCKS: readonly Block[] = [
   },
 ];
 
+const LEGAL_LINKS: readonly { readonly label: string; readonly to: AppRoute; readonly testId: string }[] = [
+  { label: 'Terms', to: '/terms', testId: 'footer-terms' },
+  { label: 'Privacy', to: '/privacy', testId: 'footer-privacy' },
+  { label: 'DPA & subprocessors', to: '/dpa', testId: 'footer-dpa' },
+  { label: 'Research data', to: '/research-data', testId: 'footer-research-data' },
+  { label: 'Retention', to: '/retention', testId: 'footer-retention' },
+];
+
 export function SiteFooter(): JSX.Element {
   const { navigate } = useRouter();
 
@@ -134,22 +142,29 @@ export function SiteFooter(): JSX.Element {
       </div>
 
       {/* Legal line */}
-      <div className="border-t border-rule px-5 md:px-7 py-5 grid grid-cols-2 md:grid-cols-4 gap-y-3 gap-x-6 font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
-        <span className="text-ink">©{new Date().getFullYear()} Root</span>
-        <span>Research, mapped and sourced</span>
-        <span className="md:text-center">Set in EB Garamond &amp; JetBrains Mono</span>
-        <a
-          href="/privacy"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate('/privacy');
-            window.scrollTo(0, 0);
-          }}
-          className="md:text-right text-ink hover:underline"
-          data-testid="footer-privacy"
-        >
-          Privacy
-        </a>
+      <div className="border-t border-rule px-5 md:px-7 py-5 flex flex-col gap-4 font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-y-3 gap-x-6">
+          <span className="text-ink">©{new Date().getFullYear()} Root</span>
+          <span>Research, mapped and sourced</span>
+          <span className="md:text-right">Set in EB Garamond &amp; JetBrains Mono</span>
+        </div>
+        <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-rule">
+          {LEGAL_LINKS.map((link) => (
+            <a
+              key={link.to}
+              href={link.to}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate(link.to);
+                window.scrollTo(0, 0);
+              }}
+              className="text-ink hover:underline"
+              data-testid={link.testId}
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
       </div>
     </footer>
   );

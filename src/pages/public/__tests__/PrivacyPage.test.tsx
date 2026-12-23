@@ -16,6 +16,7 @@ beforeEach(() => {
   navigate.mockReset();
   eraseAccount.mockReset();
   auth.value = null;
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
 });
 
 describe('PrivacyPage', () => {
@@ -25,6 +26,20 @@ describe('PrivacyPage', () => {
     expect(screen.getByRole('heading', { name: 'What the AI sees' })).toBeInTheDocument();
     expect(screen.getByText(/does not store the prompt or the answer/i)).toBeInTheDocument();
     expect(screen.queryByTestId('account-erasure')).toBeNull();
+  });
+
+  it('links to the retention policy, DPA and research-data guidance', () => {
+    render(<PrivacyPage />);
+    const retention = screen.getByTestId('privacy-retention-link');
+    expect(retention).toHaveAttribute('href', '/retention');
+    expect(screen.getByRole('link', { name: 'Data Processing Agreement and subprocessor list' })).toHaveAttribute(
+      'href',
+      '/dpa',
+    );
+    expect(screen.getByRole('link', { name: 'research-data guidance' })).toHaveAttribute('href', '/research-data');
+
+    fireEvent.click(retention);
+    expect(navigate).toHaveBeenCalledWith('/retention');
   });
 
   it('offers account erasure to a signed-in person only after the phrase is typed', async () => {

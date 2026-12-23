@@ -98,6 +98,34 @@ export function RegisterPage(): JSX.Element {
           Create Account
         </Button>
 
+        <p className="text-center text-[11px] leading-[16px] font-sans text-muted m-0" data-testid="register-legal">
+          By creating an account you agree to the{' '}
+          <a
+            href="/terms"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/terms');
+              window.scrollTo(0, 0);
+            }}
+            className="text-topic hover:underline"
+          >
+            Terms of Service
+          </a>{' '}
+          and acknowledge the{' '}
+          <a
+            href="/privacy"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/privacy');
+              window.scrollTo(0, 0);
+            }}
+            className="text-topic hover:underline"
+          >
+            Privacy Policy
+          </a>
+          .
+        </p>
+
         <div className="text-center pt-2 border-t border-sunken">
           <span className="text-[12.5px] font-sans text-muted">Already registered? </span>
           <button

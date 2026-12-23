@@ -1,7 +1,35 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 
+import { useRouter } from '../../routing';
+import type { AppRoute } from '../../routing/routes';
 import { PublicHeader } from './PublicHeader';
 import { SiteFooter } from './landing/SiteFooter';
+
+export const PUBLIC_LINK =
+  'font-serif text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors';
+
+/** An in-app link inside public editorial copy. */
+export function PublicRouteLink({
+  to,
+  children,
+  testId,
+}: {
+  readonly to: AppRoute;
+  readonly children: ReactNode;
+  readonly testId?: string;
+}): JSX.Element {
+  const { navigate } = useRouter();
+  const follow = (event: MouseEvent<HTMLAnchorElement>): void => {
+    event.preventDefault();
+    navigate(to);
+    window.scrollTo(0, 0);
+  };
+  return (
+    <a href={to} onClick={follow} className={PUBLIC_LINK} data-testid={testId}>
+      {children}
+    </a>
+  );
+}
 
 interface StaticPublicPageProps {
   /** Small mono label above the title. */

@@ -4,3 +4,7 @@ export * from './StaticPublicPage';
 export * from './AboutPage';
 export * from './PricingPage';
 export * from './PrivacyPage';
+export * from './TermsPage';
+export * from './DpaPage';
+export * from './ResearchDataPage';
+export * from './RetentionPage';

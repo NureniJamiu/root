@@ -7,6 +7,10 @@ export type AppRoute =
   | '/about'
   | '/pricing'
   | '/privacy'
+  | '/terms'
+  | '/dpa'
+  | '/research-data'
+  | '/retention'
   | '/learn'
   | `/learn/${string}`
   | '/auth/login'
@@ -46,6 +50,19 @@ export function matchRoute(pathname: string): AppRoute {
       return '/pricing';
     case '/privacy':
       return '/privacy';
+    case '/terms':
+    case '/terms-of-service':
+      return '/terms';
+    case '/dpa':
+    case '/subprocessors':
+    case '/data-processing-agreement':
+      return '/dpa';
+    case '/research-data':
+    case '/research-guidance':
+      return '/research-data';
+    case '/retention':
+    case '/retention-policy':
+      return '/retention';
     case '/auth/login':
     case '/login':
       return '/auth/login';

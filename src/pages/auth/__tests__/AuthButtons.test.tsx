@@ -7,8 +7,9 @@ import { RegisterPage } from '../RegisterPage';
 
 const signIn = vi.fn<(email: string, password: string) => Promise<void>>();
 const signUp = vi.fn();
+const navigate = vi.hoisted(() => vi.fn());
 
-vi.mock('../../../routing', () => ({ useRouter: () => ({ navigate: vi.fn() }) }));
+vi.mock('../../../routing', () => ({ useRouter: () => ({ navigate }) }));
 vi.mock('../../../auth', () => ({ useAuth: () => ({ signIn }) }));
 vi.mock('../../../lib/auth-client', () => ({ authClient: { signUp: { email: (...args: unknown[]) => signUp(...args) } } }));
 
@@ -31,6 +32,8 @@ function fill(label: RegExp, value: string) {
 beforeEach(() => {
   signIn.mockReset();
   signUp.mockReset();
+  navigate.mockReset();
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
 });
 
 describe('Button loading', () => {
@@ -92,5 +95,19 @@ describe('RegisterPage', () => {
     expect(await screen.findByText('User already exists')).toBeInTheDocument();
     expect(button).toBeEnabled();
     expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('links to the Terms of Service and Privacy Policy from sign-up', () => {
+    render(<RegisterPage />);
+
+    const terms = screen.getByRole('link', { name: 'Terms of Service' });
+    expect(terms).toHaveAttribute('href', '/terms');
+    fireEvent.click(terms);
+    expect(navigate).toHaveBeenCalledWith('/terms');
+
+    const privacy = screen.getByRole('link', { name: 'Privacy Policy' });
+    expect(privacy).toHaveAttribute('href', '/privacy');
+    fireEvent.click(privacy);
+    expect(navigate).toHaveBeenCalledWith('/privacy');
   });
 });
