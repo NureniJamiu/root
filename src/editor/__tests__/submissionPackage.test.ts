@@ -440,3 +440,54 @@ describe('buildSubmissionPackage', () => {
     expect(titlePdf.text).toContain('Keywords: sleep, memory');
   });
 });
+
+test('submission packages export only accepted tracked changes', async () => {
+  const attrs = {
+    changeId: 'sub-1',
+    kind: 'replace',
+    authorId: 'u1',
+    authorName: 'Ada',
+    timestamp: TS,
+  };
+  const tracked: JSONContent = {
+    type: 'doc',
+    content: [
+      {
+        type: 'heading',
+        attrs: { level: 1, id: 'intro-h' },
+        content: [{ type: 'text', text: 'Introduction' }],
+      },
+      {
+        type: 'paragraph',
+        attrs: { id: 'intro-p' },
+        content: [
+          { type: 'text', text: 'The ' },
+          { type: 'text', text: 'superseded', marks: [{ type: 'trackedDelete', attrs }] },
+          { type: 'text', text: 'accepted', marks: [{ type: 'trackedInsert', attrs }] },
+          { type: 'text', text: ' claim.' },
+        ],
+      },
+    ],
+  };
+  const pkg = await buildSubmissionPackage({
+    projectId: '20000000-0000-4000-8000-000000000001',
+    documentId: '30000000-0000-4000-8000-000000000001',
+    title: 'Tracked manuscript',
+    content: tracked,
+    structure: { kind: 'freeform', sections: [], regions: [], formattingProfileId: null },
+    ideas: new Map(),
+    library: new Map(),
+    rules,
+    venue: 'Journal of Sleep Research',
+    authors,
+    keywords: ['sleep'],
+    version: 1,
+    documentRevision: 1,
+    contentHash: 'abcdef0123456789',
+    generatedAt: '2026-01-02T03:04:05.000Z',
+  });
+  expect(JSON.stringify(pkg.manuscript)).toContain('"accepted"');
+  expect(JSON.stringify(pkg.manuscript)).toContain('" claim."');
+  expect(JSON.stringify(pkg.manuscript)).not.toContain('superseded');
+  expect(JSON.stringify(pkg.manuscript)).not.toContain('trackedInsert');
+});

@@ -29,6 +29,7 @@ import {
   fetchDocument,
   fetchDocuments,
   fetchProjectDocumentRegions,
+  restoreDocumentVersionApi,
   updateDocumentApi,
 } from '../lib/documents-api';
 import type { DocumentDetail, DocumentSummary } from '../lib/documents-api';
@@ -98,6 +99,8 @@ export interface UseDocuments {
   readonly replaceContentAndStructure: (content: JSONContent, structure: DocumentStructure) => void;
   readonly remove: (id: string) => Promise<boolean>;
   readonly resolveConflict: (choice: 'stored' | 'mine') => void;
+  /** Restore an earlier snapshot as a new revision (history is never overwritten). */
+  readonly restoreVersion: (version: number) => Promise<{ readonly ok: boolean; readonly message?: string }>;
   /** Send pending edits now. */
   readonly flush: () => Promise<void>;
   /** The open document as it stands, unsaved edits included (for export). */
@@ -334,6 +337,58 @@ export function useDocuments(projectId: string): UseDocuments {
     [scheduleSave],
   );
 
+  const restoreVersion = useCallback(
+    async (version: number): Promise<{ readonly ok: boolean; readonly message?: string }> => {
+      const pid = projectRef.current;
+      const latest = latestRef.current;
+      if (!pid || !latest) return { ok: false, message: 'No document is open.' };
+      await queue.flush();
+      const result = await restoreDocumentVersionApi(
+        pid,
+        latest.id,
+        version,
+        revisionsRef.current.get(latest.id) ?? 1,
+      );
+      if (!result.ok) {
+        if (result.status === 409 && result.current) {
+          setConflict({
+            documentId: latest.id,
+            stored: result.current,
+            mine: {
+              projectId: pid,
+              title: latest.title,
+              content: latest.content,
+              structure: latest.structure,
+            },
+          });
+        }
+        return { ok: false, message: result.message };
+      }
+      show(result.detail);
+      docLinksActions.setDocumentLinks(latest.id, linkedIdeas(result.detail.content));
+      docLinksActions.setDocumentRegions(latest.id, storedRegionsOf(latest.id, result.detail.structure));
+      docLinksActions.setTitle(latest.id, result.detail.title);
+      setDocuments((list) =>
+        list.map((d) =>
+          d.id === result.detail.id
+            ? {
+                id: result.detail.id,
+                projectId: result.detail.projectId,
+                title: result.detail.title,
+                wordCount: result.detail.wordCount,
+                revision: result.detail.revision,
+                ...(result.detail.schemaVersion !== undefined ? { schemaVersion: result.detail.schemaVersion } : {}),
+                createdAt: result.detail.createdAt,
+                updatedAt: result.detail.updatedAt,
+              }
+            : d,
+        ),
+      );
+      return { ok: true };
+    },
+    [queue, show],
+  );
+
   const replaceContentAndStructure = useCallback(
     (content: JSONContent, structure: DocumentStructure) => {
       const latest = latestRef.current;
@@ -455,6 +510,7 @@ export function useDocuments(projectId: string): UseDocuments {
     replaceContentAndStructure,
     remove,
     resolveConflict,
+    restoreVersion,
     flush,
     current,
   };

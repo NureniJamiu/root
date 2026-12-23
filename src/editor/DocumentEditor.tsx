@@ -22,6 +22,7 @@ import { BubbleMenu } from '@tiptap/react/menus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { useOptionalAuth } from '../auth';
 import { useCanvasStore } from '../data';
 import { useLibraryStore } from '../library';
 import { IDEA_DRAG_MIME } from '../nodes';
@@ -29,6 +30,8 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 import { AiRewritePanel, REWRITE_LABELS, readSelection } from './aiRewrite';
 import type { RewriteJob } from './aiRewrite';
+import { DocumentCommentsPanel } from './DocumentCommentsPanel';
+import type { CommentSelectionAnchor } from './DocumentCommentsPanel';
 import { placeCursorAfterBlock, revealBlockInDocument, setActiveEditor } from './bridge';
 import { useDocumentEditorServices } from './context';
 import { IMAGE_MIME_TYPES, editorExtensions, uploadAndInsert } from './editorExtensions';
@@ -41,6 +44,17 @@ import {
 import type { DocumentSyncReport, RegionDiffPreview } from './reverseSync';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF, isAllowedHref } from './schema';
 import { SectionDiffModal, SectionSyncPanel } from './SectionSyncPanel';
+import { TrackedChangesPanel } from './TrackedChangesPanel';
+import {
+  acceptAllTrackedChanges,
+  acceptTrackedChange,
+  collectTrackedChanges,
+  markTrackedDelete,
+  rejectAllTrackedChanges,
+  rejectTrackedChange,
+  suggestTrackedReplacement,
+} from './trackedChanges';
+import type { TrackedAuthor, TrackedChange } from './trackedChanges';
 import { buildSectionBlocks, emptyDocumentStructure, sectionWordCounts } from './structure';
 import type { AnchoredRegion, DocumentSection, DocumentStructure } from './structure';
 import { REWRITE_ACTIONS } from '../lib/ai/contracts';
@@ -50,6 +64,7 @@ import './editor.css';
 
 export interface DocumentEditorProps {
   readonly documentId: string;
+  readonly projectId?: string;
   readonly initialContent: JSONContent;
   readonly structure?: DocumentStructure;
   /** Called with the full document after every change. */
@@ -59,6 +74,9 @@ export interface DocumentEditorProps {
   readonly showOutline: boolean;
   /** Viewing a shared project: show the text, but no toolbar, drops or edits. */
   readonly readOnly?: boolean;
+  /** Reviewers and collaborators with comment permission can add range comments. */
+  readonly canComment?: boolean;
+  readonly isOwner?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -230,7 +248,21 @@ function LinkForm({ editor, onDone }: { readonly editor: Editor; readonly onDone
 /* Toolbar                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function Toolbar({ editor, onPickImage }: { readonly editor: Editor; readonly onPickImage: () => void }): JSX.Element {
+function Toolbar({
+  editor,
+  onPickImage,
+  trackChangesEnabled,
+  onToggleTrackChanges,
+  commentsOpen,
+  onToggleComments,
+}: {
+  readonly editor: Editor;
+  readonly onPickImage: () => void;
+  readonly trackChangesEnabled: boolean;
+  readonly onToggleTrackChanges: () => void;
+  readonly commentsOpen: boolean;
+  readonly onToggleComments: () => void;
+}): JSX.Element {
   const [linkOpen, setLinkOpen] = useState(false);
   const [confirmingDeleteTable, setConfirmingDeleteTable] = useState(false);
   const state = useEditorState({
@@ -358,6 +390,23 @@ function Toolbar({ editor, onPickImage }: { readonly editor: Editor; readonly on
       >
         @ Cite
       </ToolButton>
+      <span className="doc-tool-sep" />
+      <ToolButton
+        label={trackChangesEnabled ? 'Track changes on' : 'Track changes off'}
+        active={trackChangesEnabled}
+        onClick={onToggleTrackChanges}
+        testId="doc-tool-track"
+      >
+        Track {trackChangesEnabled ? 'on' : 'off'}
+      </ToolButton>
+      <ToolButton
+        label="Comments on this document"
+        active={commentsOpen}
+        onClick={onToggleComments}
+        testId="doc-tool-comments"
+      >
+        Comments
+      </ToolButton>
 
       {confirmingDeleteTable && (
         <ConfirmDialog
@@ -390,13 +439,41 @@ interface RewriteRequestState {
 function SelectionBubble({
   editor,
   onRewrite,
+  author,
+  onCommentSelection,
 }: {
   readonly editor: Editor;
   readonly onRewrite: (request: RewriteRequestState) => void;
+  readonly author: TrackedAuthor;
+  readonly onCommentSelection: (anchor: CommentSelectionAnchor) => void;
 }): JSX.Element {
   const services = useDocumentEditorServices();
   const [linkOpen, setLinkOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceText, setReplaceText] = useState('');
+
+  const suggestDelete = (): void => {
+    const { from, to } = editor.state.selection;
+    markTrackedDelete(editor, author, { from, to });
+  };
+
+  const applyReplace = (): void => {
+    const { from, to } = editor.state.selection;
+    const attrs = suggestTrackedReplacement(editor, author, from, to, replaceText);
+    if (attrs) {
+      setReplaceOpen(false);
+      setReplaceText('');
+    }
+  };
+
+  const commentSelection = (): void => {
+    const { from, to } = editor.state.selection;
+    const quote = editor.state.doc.textBetween(from, to, ' ', ' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
+    if (!quote) return;
+    setReplaceOpen(false);
+    onCommentSelection({ from, to, quote });
+  };
 
   const startRewrite = (action: RewriteAction): void => {
     const read = readSelection(editor);
@@ -453,6 +530,29 @@ function SelectionBubble({
     >
       {linkOpen ? (
         <LinkForm editor={editor} onDone={() => setLinkOpen(false)} />
+      ) : replaceOpen ? (
+        <form
+          className="doc-link-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            applyReplace();
+          }}
+        >
+          <input
+            value={replaceText}
+            onChange={(e) => setReplaceText(e.target.value)}
+            placeholder="Replacement text"
+            aria-label="Replacement text"
+            data-testid="doc-replace-input"
+            autoFocus
+          />
+          <button type="submit" disabled={!replaceText.trim()} data-testid="doc-suggest-replace-apply">
+            Suggest
+          </button>
+          <ToolButton label="Cancel" onClick={() => setReplaceOpen(false)}>
+            ✕
+          </ToolButton>
+        </form>
       ) : aiOpen ? (
         <>
           {services.captureIdeas && (
@@ -511,6 +611,37 @@ function SelectionBubble({
             data-testid="doc-make-idea"
           >
             + Make idea
+          </button>
+          <span className="doc-tool-sep" />
+          <button
+            type="button"
+            className="doc-bubble-idea"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={suggestDelete}
+            title="Suggest deleting the selected text as a tracked change"
+            data-testid="doc-suggest-delete"
+          >
+            Suggest delete
+          </button>
+          <button
+            type="button"
+            className="doc-bubble-idea"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setReplaceOpen(true)}
+            title="Suggest replacing the selected text as a tracked change"
+            data-testid="doc-suggest-replace"
+          >
+            Replace
+          </button>
+          <button
+            type="button"
+            className="doc-bubble-idea"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={commentSelection}
+            title="Comment on the selected text, with an optional suggestion"
+            data-testid="doc-comment-selection"
+          >
+            Comment
           </button>
           {(services.rewrite || services.captureIdeas) && (
             <button
@@ -652,6 +783,7 @@ function sameOutline(a: OutlineItem[] | null, b: OutlineItem[] | null): boolean 
 
 export default function DocumentEditor({
   documentId,
+  projectId,
   initialContent,
   structure = emptyDocumentStructure(),
   onChange,
@@ -659,8 +791,11 @@ export default function DocumentEditor({
   onReplaceDocument,
   showOutline,
   readOnly = false,
+  canComment = !readOnly,
+  isOwner = false,
 }: DocumentEditorProps): JSX.Element {
   const services = useDocumentEditorServices();
+  const auth = useOptionalAuth();
   const servicesRef = useRef(services);
   servicesRef.current = services;
   const onChangeRef = useRef(onChange);
@@ -668,7 +803,21 @@ export default function DocumentEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [rewrite, setRewrite] = useState<RewriteRequestState | null>(null);
   const [diffPreview, setDiffPreview] = useState<RegionDiffPreview | null>(null);
+  const [trackChangesEnabled, setTrackChangesEnabled] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentAnchor, setCommentAnchor] = useState<CommentSelectionAnchor | null>(null);
   const pickImage = useCallback(() => fileInputRef.current?.click(), []);
+  const author = useMemo<TrackedAuthor>(
+    () => ({
+      id: auth?.user?.id ?? 'local',
+      name: auth?.user?.name || auth?.user?.email || 'You',
+    }),
+    [auth?.user?.id, auth?.user?.name, auth?.user?.email],
+  );
+  const authorRef = useRef(author);
+  authorRef.current = author;
+  const trackingRef = useRef(trackChangesEnabled);
+  trackingRef.current = trackChangesEnabled;
 
   const canvas = useCanvasStore((s) => s.canvas);
   const libActiveProjectId = useLibraryStore((s) => s.activeProjectId);
@@ -684,7 +833,18 @@ export default function DocumentEditor({
     return ids;
   }, [libActiveProjectId, libInclusions]);
 
-  const extensions = useMemo(() => editorExtensions({ services: () => servicesRef.current, pickImage }), [pickImage]);
+  const extensions = useMemo(
+    () =>
+      editorExtensions({
+        services: () => servicesRef.current,
+        pickImage,
+        trackChanges: {
+          isEnabled: () => trackingRef.current,
+          getAuthor: () => authorRef.current,
+        },
+      }),
+    [pickImage],
+  );
 
   const editor = useEditor(
     {
@@ -786,6 +946,50 @@ export default function DocumentEditor({
     selector: ({ editor: e }) => (e ? e.getJSON() : initialContent),
   }) ?? initialContent;
 
+  const trackedChanges: TrackedChange[] = useMemo(() => collectTrackedChanges(liveDocJson), [liveDocJson]);
+
+  const applyResolved = useCallback(
+    (next: JSONContent) => {
+      if (!editor) return;
+      editor.commands.setContent(next);
+      onChangeRef.current(next);
+    },
+    [editor],
+  );
+
+  const handleAcceptChange = useCallback(
+    (id: string) => applyResolved(acceptTrackedChange(editor?.getJSON() ?? liveDocJson, id)),
+    [applyResolved, editor, liveDocJson],
+  );
+  const handleRejectChange = useCallback(
+    (id: string) => applyResolved(rejectTrackedChange(editor?.getJSON() ?? liveDocJson, id)),
+    [applyResolved, editor, liveDocJson],
+  );
+  const handleAcceptAll = useCallback(
+    () => applyResolved(acceptAllTrackedChanges(editor?.getJSON() ?? liveDocJson)),
+    [applyResolved, editor, liveDocJson],
+  );
+  const handleRejectAll = useCallback(
+    () => applyResolved(rejectAllTrackedChanges(editor?.getJSON() ?? liveDocJson)),
+    [applyResolved, editor, liveDocJson],
+  );
+
+  const handleCommentSelection = useCallback((anchor: CommentSelectionAnchor) => {
+    setCommentAnchor(anchor);
+    setCommentsOpen(true);
+  }, []);
+
+  const handleFocusAnchor = useCallback(
+    (anchor: { readonly from: number; readonly to: number }) => {
+      if (!editor) return;
+      const max = editor.state.doc.content.size;
+      const from = Math.max(0, Math.min(anchor.from, max));
+      const to = Math.max(from, Math.min(anchor.to, max));
+      editor.chain().focus().setTextSelection({ from, to }).run();
+    },
+    [editor],
+  );
+
   const syncReport = useMemo(
     () => computeDocumentSync(canvas, liveDocJson, structure, acceptedLibraryEntryIds),
     [acceptedLibraryEntryIds, canvas, liveDocJson, structure],
@@ -845,7 +1049,39 @@ export default function DocumentEditor({
 
   return (
     <div className={`doc-editor ${showOutline ? 'has-outline' : ''}`}>
-      {!readOnly && <Toolbar editor={editor} onPickImage={pickImage} />}
+      {!readOnly ? (
+        <Toolbar
+          editor={editor}
+          onPickImage={pickImage}
+          trackChangesEnabled={trackChangesEnabled}
+          onToggleTrackChanges={() => setTrackChangesEnabled((v) => !v)}
+          commentsOpen={commentsOpen}
+          onToggleComments={() => setCommentsOpen((v) => !v)}
+        />
+      ) : (
+        projectId &&
+        canComment && (
+          <div className="doc-toolbar" role="toolbar" aria-label="Review" data-testid="doc-toolbar-readonly">
+            <ToolButton
+              label="Comments on this document"
+              active={commentsOpen}
+              onClick={() => setCommentsOpen((v) => !v)}
+              testId="doc-tool-comments"
+            >
+              Comments
+            </ToolButton>
+          </div>
+        )
+      )}
+      {!readOnly && trackedChanges.length > 0 && (
+        <TrackedChangesPanel
+          changes={trackedChanges}
+          onAccept={handleAcceptChange}
+          onReject={handleRejectChange}
+          onAcceptAll={handleAcceptAll}
+          onRejectAll={handleRejectAll}
+        />
+      )}
       {!readOnly && (
         <SectionSyncPanel
           report={syncReport}
@@ -869,6 +1105,18 @@ export default function DocumentEditor({
         <div className="doc-page">
           <EditorContent editor={editor} />
         </div>
+        {commentsOpen && projectId && (
+          <DocumentCommentsPanel
+            projectId={projectId}
+            documentId={documentId}
+            canComment={canComment}
+            isOwner={isOwner}
+            selectionAnchor={commentAnchor}
+            onClearSelectionAnchor={() => setCommentAnchor(null)}
+            onFocusAnchor={handleFocusAnchor}
+            onClose={() => setCommentsOpen(false)}
+          />
+        )}
       </div>
       {diffPreview && (
         <SectionDiffModal
@@ -887,7 +1135,14 @@ export default function DocumentEditor({
           onClose={() => setRewrite(null)}
         />
       )}
-      {!readOnly && <SelectionBubble editor={editor} onRewrite={setRewrite} />}
+      {!readOnly && (
+        <SelectionBubble
+          editor={editor}
+          onRewrite={setRewrite}
+          author={author}
+          onCommentSelection={handleCommentSelection}
+        />
+      )}
       <input
         ref={fileInputRef}
         type="file"

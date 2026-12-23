@@ -140,3 +140,33 @@ describe('documentToPdf', () => {
     expect(out.text).toContain('Retention');
   });
 });
+
+describe('tracked changes in PDF export', () => {
+  test('exports only accepted changes', async () => {
+    const attrs = {
+      changeId: 'c1',
+      kind: 'replace',
+      authorId: 'u1',
+      authorName: 'Ada',
+      timestamp: TS,
+    };
+    const content: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'The ' },
+            { type: 'text', text: 'discarded', marks: [{ type: 'trackedDelete', attrs }] },
+            { type: 'text', text: 'accepted', marks: [{ type: 'trackedInsert', attrs }] },
+            { type: 'text', text: ' wording.' },
+          ],
+        },
+      ],
+    };
+    const out = await readPdfText(await documentToPdf({ title: 'Tracked', content, ideas }));
+    expect(out.text).toContain('accepted');
+    expect(out.text).toContain('wording.');
+    expect(out.text).not.toContain('discarded');
+  });
+});

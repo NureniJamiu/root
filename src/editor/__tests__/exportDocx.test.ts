@@ -47,3 +47,32 @@ test('mentions become Word footnotes with the idea and its sources', async () =>
   expect(body).toContain('[Image: Chart]');
   expect(notes).toContain('Annual wins 3 to 1 (Finding). Survey of 400 buyers. https://example.com/report');
 });
+
+test('DOCX export keeps accepted tracked changes and drops rejected ones', async () => {
+  const attrs = {
+    changeId: 'c1',
+    kind: 'replace',
+    authorId: 'u1',
+    authorName: 'Ada',
+    timestamp: '2026-01-01T00:00:00.000Z',
+  };
+  const content: JSONContent = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'The ' },
+          { type: 'text', text: 'old', marks: [{ type: 'trackedDelete', attrs }] },
+          { type: 'text', text: 'new', marks: [{ type: 'trackedInsert', attrs }] },
+          { type: 'text', text: ' wording.' },
+        ],
+      },
+    ],
+  };
+  const { body } = await unzip(await documentToDocx({ title: 'Tracked', content, ideas }));
+  expect(body).toContain('The ');
+  expect(body).toContain('new');
+  expect(body).toContain('wording.');
+  expect(body).not.toContain('old');
+});

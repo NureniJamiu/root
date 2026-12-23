@@ -36,6 +36,7 @@ import type { IParagraphOptions, ParagraphChild } from 'docx';
 
 import type { Node } from '../../data';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
+import { resolveTrackedChanges } from '../trackedChanges';
 
 import type { Run } from '../../lib/citation';
 
@@ -305,7 +306,7 @@ class DocxWriter {
 /** The document as a .docx file. */
 export async function documentToDocx({
   title,
-  content,
+  content: rawContent,
   ideas,
   library = new Map(),
   loadImage = async () => null,
@@ -316,6 +317,8 @@ export async function documentToDocx({
   headerText = null,
   footerText = null,
 }: DocxExportInput): Promise<Blob> {
+  // Only accepted tracked changes leave the app.
+  const content = resolveTrackedChanges(rawContent, 'accepted');
   const writer = new DocxWriter(ideas, library, loadImage, citations);
   const body = await writer.blocks(content.content);
   if (citations !== 'notes') {

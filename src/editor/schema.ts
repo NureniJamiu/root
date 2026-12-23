@@ -10,7 +10,7 @@
  * shape of a saved document.
  */
 
-import { getSchema, Node, mergeAttributes } from '@tiptap/core';
+import { getSchema, Mark, Node, mergeAttributes } from '@tiptap/core';
 import type { AnyExtension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -134,6 +134,62 @@ export const SourceRef = Node.create({
   },
 });
 
+/** Mark names used for tracked insertions and deletions. */
+export const TRACKED_INSERT = 'trackedInsert';
+export const TRACKED_DELETE = 'trackedDelete';
+
+function trackedMarkExtension(name: typeof TRACKED_INSERT | typeof TRACKED_DELETE, tag: 'ins' | 'del') {
+  const className = name === TRACKED_INSERT ? 'tracked-insert' : 'tracked-delete';
+  return Mark.create({
+    name,
+    inclusive: false,
+    addAttributes() {
+      return {
+        changeId: { default: null },
+        kind: { default: name === TRACKED_INSERT ? 'insert' : 'delete' },
+        authorId: { default: null },
+        authorName: { default: '' },
+        timestamp: { default: null },
+      };
+    },
+    parseHTML() {
+      return [
+        {
+          tag: `${tag}[data-tracked-change]`,
+          getAttrs: (element) => ({
+            changeId: element.getAttribute('data-change-id'),
+            kind: element.getAttribute('data-change-kind') ?? (name === TRACKED_INSERT ? 'insert' : 'delete'),
+            authorId: element.getAttribute('data-author-id'),
+            authorName: element.getAttribute('data-author-name') ?? '',
+            timestamp: element.getAttribute('data-timestamp'),
+          }),
+        },
+      ];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return [
+        tag,
+        mergeAttributes(HTMLAttributes, {
+          'data-tracked-change': name === TRACKED_INSERT ? 'insert' : 'delete',
+          'data-change-id': HTMLAttributes.changeId,
+          'data-change-kind': HTMLAttributes.kind,
+          'data-author-id': HTMLAttributes.authorId,
+          'data-author-name': HTMLAttributes.authorName,
+          'data-timestamp': HTMLAttributes.timestamp,
+          class: className,
+        }),
+        0,
+      ];
+    },
+  });
+}
+
+/** A tracked insertion authored by a collaborator or the researcher. */
+export const TrackedInsert = trackedMarkExtension(TRACKED_INSERT, 'ins');
+
+/** A tracked deletion (kept in the document until resolved). */
+export const TrackedDelete = trackedMarkExtension(TRACKED_DELETE, 'del');
+
 /**
  * The extensions that define what a document may contain. The browser passes
  * its own `ideaRef` / `ideaCard` / `sourceRef` (the same nodes plus menus and node views).
@@ -158,6 +214,8 @@ export function schemaExtensions(
     overrides.ideaRef ?? IdeaRef,
     overrides.ideaCard ?? IdeaCard,
     overrides.sourceRef ?? SourceRef,
+    TrackedInsert,
+    TrackedDelete,
     UniqueID.configure({ types: BLOCK_ID_TYPES }),
   ];
 }
