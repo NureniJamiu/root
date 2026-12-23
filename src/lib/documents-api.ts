@@ -2,6 +2,7 @@ import type { JSONContent } from '@tiptap/core';
 
 import { DOCUMENT_SCHEMA_VERSION, emptyDocumentStructure } from '../editor/structure';
 import type { DocumentStructure } from '../editor/structure';
+import type { VersionDiff } from './version-diff';
 
 /** A document as listed in the sidebar. */
 export interface DocumentSummary {
@@ -16,6 +17,25 @@ export interface DocumentSummary {
 }
 
 export interface DocumentDetail extends DocumentSummary {
+  readonly content: JSONContent;
+  readonly structure: DocumentStructure;
+}
+
+export interface DocumentVersionSummary {
+  readonly id: string;
+  readonly documentId: string;
+  readonly projectId: string;
+  readonly version: number;
+  readonly title: string;
+  readonly wordCount: number;
+  readonly authorId: string;
+  readonly authorName: string;
+  readonly summary: string;
+  readonly restoredFromVersion: number | null;
+  readonly createdAt: string;
+}
+
+export interface DocumentVersionDetail extends DocumentVersionSummary {
   readonly content: JSONContent;
   readonly structure: DocumentStructure;
 }
@@ -125,6 +145,79 @@ export async function updateDocumentApi(
     };
   } catch (err) {
     console.warn(`updateDocument(${id}) failed:`, err);
+    return { ok: false, status: 0, message: 'Could not reach the server' };
+  }
+}
+
+export function fetchDocumentVersions(
+  projectId: string,
+  documentId: string,
+): Promise<DocumentVersionSummary[] | null> {
+  return getJson<DocumentVersionSummary[]>(
+    `${base(projectId)}/documents/${encodeURIComponent(documentId)}/versions`,
+  );
+}
+
+export function fetchDocumentVersion(
+  projectId: string,
+  documentId: string,
+  version: number,
+): Promise<DocumentVersionDetail | null> {
+  return getJson<DocumentVersionDetail>(
+    `${base(projectId)}/documents/${encodeURIComponent(documentId)}/versions/${version}`,
+  );
+}
+
+export function fetchDocumentVersionDiff(
+  projectId: string,
+  documentId: string,
+  from: number,
+  to: number,
+): Promise<VersionDiff | null> {
+  return getJson<VersionDiff>(
+    `${base(projectId)}/documents/${encodeURIComponent(documentId)}/versions/diff?from=${from}&to=${to}`,
+  );
+}
+
+export type RestoreVersionResult =
+  | { readonly ok: true; readonly detail: DocumentDetail }
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly code?: string;
+      readonly message: string;
+      readonly current?: DocumentDetail;
+    };
+
+export async function restoreDocumentVersionApi(
+  projectId: string,
+  documentId: string,
+  version: number,
+  baseRevision?: number,
+): Promise<RestoreVersionResult> {
+  try {
+    const res = await fetch(
+      `${base(projectId)}/documents/${encodeURIComponent(documentId)}/versions/${version}/restore`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(baseRevision !== undefined ? { baseRevision } : {}),
+      },
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.ok) {
+      const detail = body as unknown as DocumentDetail;
+      return { ok: true, detail: { ...detail, structure: detail.structure ?? emptyDocumentStructure() } };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      ...(typeof body.code === 'string' ? { code: body.code } : {}),
+      message: typeof body.error === 'string' ? body.error : `Restore failed (${res.status})`,
+      ...(body.current ? { current: body.current as DocumentDetail } : {}),
+    };
+  } catch {
     return { ok: false, status: 0, message: 'Could not reach the server' };
   }
 }

@@ -23,6 +23,7 @@ import { parseName } from '../../lib/citation';
 import type { FormattingRules } from '../formattingProfile';
 import { rulesToPdfLayout } from '../formattingProfile';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF, countWords } from '../links';
+import { resolveTrackedChanges } from '../trackedChanges';
 import type { DocumentStructure } from '../structure';
 import { collectHeadingSpanBlocks, stableHash } from '../structure';
 import type { LoadedImage } from './docx';
@@ -349,9 +350,11 @@ function citationMode(style: CitationStyle | undefined): CitationMode {
 
 /** Build the ZIP and return it with the parts a caller may want to preview. */
 export async function buildSubmissionPackage(input: SubmissionPackageInput): Promise<SubmissionPackage> {
+  // Only accepted tracked changes leave the app in submission files too.
+  const content = resolveTrackedChanges(input.content, 'accepted');
   const coverLetter = input.coverLetter?.trim() ? input.coverLetter : defaultCoverLetter(input);
   const manuscript = anonymiseManuscript({
-    content: input.content,
+    content,
     structure: input.structure,
     authors: input.authors,
     ideas: input.ideas,

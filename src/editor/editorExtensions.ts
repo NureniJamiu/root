@@ -17,7 +17,7 @@ import type { AnyExtension, Editor, Range } from '@tiptap/core';
 import FileHandler from '@tiptap/extension-file-handler';
 import Typography from '@tiptap/extension-typography';
 import { CharacterCount, Placeholder } from '@tiptap/extensions';
-import { PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import Suggestion from '@tiptap/suggestion';
 import { createElement } from 'react';
@@ -33,6 +33,8 @@ import { IdeaCardView, IdeaRefView, SourceRefView, formatLibraryChipLabel } from
 import { popupRenderer } from './suggestionMenu';
 import type { MenuItem } from './suggestionMenu';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF, IdeaCard, IdeaRef, SourceRef, schemaExtensions } from './schema';
+import { newTrackedChangeAttrs } from './trackedChanges';
+import type { TrackedAuthor } from './trackedChanges';
 
 export const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
@@ -236,6 +238,86 @@ const SlashCommand = Extension.create<{ pickImage: () => void }>({
 });
 
 /* -------------------------------------------------------------------------- */
+/* Track changes while typing                                                 */
+/* -------------------------------------------------------------------------- */
+
+export const TrackChanges = Extension.create<{
+  readonly isEnabled: () => boolean;
+  readonly getAuthor: () => TrackedAuthor;
+}>({
+  name: 'trackChanges',
+  addOptions() {
+    return {
+      isEnabled: () => false,
+      getAuthor: () => ({ id: 'unknown', name: 'Unknown' }),
+    };
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('trackChangesInput'),
+        props: {
+          handleTextInput: (view, from, to, text) => {
+            if (!this.options.isEnabled()) return false;
+            const { state } = view;
+            const $from = state.doc.resolve(from);
+            if ($from.parent.type.spec.code) return false;
+            const attrs = newTrackedChangeAttrs(this.options.getAuthor(), from === to ? 'insert' : 'replace');
+            const insertMark = state.schema.marks.trackedInsert?.create(attrs);
+            if (!insertMark) return false;
+            const baseMarks = state.storedMarks ?? $from.marks();
+            const marks = insertMark.addToSet(baseMarks);
+            if (from === to) {
+              const tr = state.tr.replaceWith(from, to, state.schema.text(text, marks));
+              view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+            const deleteMark = state.schema.marks.trackedDelete?.create({ ...attrs, kind: 'replace' });
+            if (!deleteMark) return false;
+            let tr = state.tr.addMark(from, to, deleteMark);
+            tr = tr.insert(to, state.schema.text(text, marks));
+            tr = tr.setSelection(TextSelection.create(tr.doc, to + text.length));
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          },
+          handleKeyDown: (view, event) => {
+            if (!this.options.isEnabled()) return false;
+            if (event.key !== 'Backspace' && event.key !== 'Delete') return false;
+            if (event.metaKey || event.ctrlKey || event.altKey) return false;
+            const { state } = view;
+            const { from, to, empty } = state.selection;
+            const $from = state.doc.resolve(from);
+            if ($from.parent.type.spec.code) return false;
+            if (!$from.parent.inlineContent) return false;
+            let start = from;
+            let end = to;
+            if (empty) {
+              if (event.key === 'Backspace') {
+                if (from <= $from.start()) return false;
+                start = from - 1;
+                end = from;
+              } else {
+                if (to >= $from.end()) return false;
+                start = to;
+                end = to + 1;
+              }
+            }
+            if (start >= end) return false;
+            const attrs = newTrackedChangeAttrs(this.options.getAuthor(), 'delete');
+            const deleteMark = state.schema.marks.trackedDelete?.create(attrs);
+            if (!deleteMark) return false;
+            const tr = state.tr.addMark(start, end, deleteMark);
+            tr.setSelection(TextSelection.create(tr.doc, start));
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/* -------------------------------------------------------------------------- */
 /* Assembly                                                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -243,6 +325,11 @@ export interface EditorExtensionOptions {
   readonly services: () => DocumentEditorServices;
   /** Open the file picker for an image. */
   readonly pickImage: () => void;
+  /** Whether typing/deleting records tracked changes, and who is authoring them. */
+  readonly trackChanges?: {
+    readonly isEnabled: () => boolean;
+    readonly getAuthor: () => TrackedAuthor;
+  };
 }
 
 export async function uploadAndInsert(
@@ -260,9 +347,15 @@ export async function uploadAndInsert(
   }
 }
 
-export function editorExtensions({ services, pickImage }: EditorExtensionOptions): AnyExtension[] {
+export function editorExtensions({ services, pickImage, trackChanges }: EditorExtensionOptions): AnyExtension[] {
   return [
     ...schemaExtensions({ ideaRef: EditorIdeaRef, ideaCard: EditorIdeaCard, sourceRef: EditorSourceRef }),
+    TrackChanges.configure(
+      trackChanges ?? {
+        isEnabled: () => false,
+        getAuthor: () => ({ id: 'unknown', name: 'Unknown' }),
+      },
+    ),
     Placeholder.configure({
       placeholder: ({ node, pos }) => {
         if (node.type.name === 'heading') return `Heading ${node.attrs.level as number}`;

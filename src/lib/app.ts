@@ -963,6 +963,10 @@ export async function createApp({
         fingerprint: resolved.fingerprint,
         snapshot: resolved.snapshot,
         parentId: typeof body.parentId === 'string' ? body.parentId : null,
+        anchorStart: typeof body.anchorStart === 'number' ? body.anchorStart : null,
+        anchorEnd: typeof body.anchorEnd === 'number' ? body.anchorEnd : null,
+        anchorQuote: typeof body.anchorQuote === 'string' ? body.anchorQuote : null,
+        suggestion: typeof body.suggestion === 'string' ? body.suggestion : null,
       });
       await recordAudit(access.projectId, res.locals.actorId as string, actorKindForRole(access.role), {
         action: 'comment.created',
@@ -1118,7 +1122,9 @@ export async function createApp({
 
   app.post('/api/projects/:pid/documents', requireProject('edit'), documentJson, async (req, res) => {
     try {
-      const document = await documents.create(res.locals.userId, param(req, 'pid'), req.body);
+      const document = await documents.create(res.locals.userId, param(req, 'pid'), req.body, {
+        actorId: res.locals.actorId as string,
+      });
       await recordAudit(param(req, 'pid'), res.locals.actorId as string, actorKindForRole(accessOf(res)!.role), {
         action: 'document.created',
         objectKind: 'document',
@@ -1148,7 +1154,9 @@ export async function createApp({
     documentJson,
     async (req, res) => {
     try {
-      const document = await documents.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body);
+      const document = await documents.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body, {
+        actorId: res.locals.actorId as string,
+      });
       await recordAudit(param(req, 'pid'), res.locals.actorId as string, actorKindForRole(accessOf(res)!.role), {
         action: 'document.edited',
         objectKind: 'document',
@@ -1182,6 +1190,76 @@ export async function createApp({
       return sendDocumentError(res, error, 'Failed to delete document');
     }
   },
+  );
+
+  app.get('/api/projects/:pid/documents/:id/versions', requireProject('view'), async (req, res) => {
+    try {
+      return res.json(await documents.listVersions(res.locals.userId, param(req, 'pid'), param(req, 'id')));
+    } catch (error) {
+      return sendDocumentError(res, error, 'Failed to list document versions');
+    }
+  });
+
+  app.get('/api/projects/:pid/documents/:id/versions/diff', requireProject('view'), async (req, res) => {
+    try {
+      const from = Number(query(req, 'from'));
+      const to = Number(query(req, 'to'));
+      if (!Number.isInteger(from) || from < 1 || !Number.isInteger(to) || to < 1) {
+        return res.status(400).json({ error: 'from and to must be version numbers' });
+      }
+      return res.json(await documents.diffVersions(res.locals.userId, param(req, 'pid'), param(req, 'id'), from, to));
+    } catch (error) {
+      return sendDocumentError(res, error, 'Failed to diff document versions');
+    }
+  });
+
+  app.get('/api/projects/:pid/documents/:id/versions/:version', requireProject('view'), async (req, res) => {
+    try {
+      const version = Number(param(req, 'version'));
+      if (!Number.isInteger(version) || version < 1) {
+        return res.status(400).json({ error: 'version must be a positive number' });
+      }
+      const detail = await documents.getVersion(res.locals.userId, param(req, 'pid'), param(req, 'id'), version);
+      if (!detail) return res.status(404).json({ error: 'Document version not found' });
+      return res.json(detail);
+    } catch (error) {
+      return sendDocumentError(res, error, 'Failed to load document version');
+    }
+  });
+
+  app.post(
+    '/api/projects/:pid/documents/:id/versions/:version/restore',
+    requireProject('view'),
+    requireTarget('edit', 'document'),
+    smallJson,
+    async (req, res) => {
+      try {
+        const version = Number(param(req, 'version'));
+        if (!Number.isInteger(version) || version < 1) {
+          return res.status(400).json({ error: 'version must be a positive number' });
+        }
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const baseRevision = typeof body.baseRevision === 'number' ? body.baseRevision : undefined;
+        const detail = await documents.restoreVersion(
+          res.locals.userId,
+          param(req, 'pid'),
+          param(req, 'id'),
+          version,
+          baseRevision !== undefined ? { baseRevision } : {},
+          { actorId: res.locals.actorId as string },
+        );
+        await recordAudit(param(req, 'pid'), res.locals.actorId as string, actorKindForRole(accessOf(res)!.role), {
+          action: 'document.restored',
+          objectKind: 'document',
+          objectId: param(req, 'id'),
+          summary: `Restored document “${detail.title || 'Untitled document'}” from version ${version}`,
+          metadata: { restoredFromVersion: version, revision: detail.revision },
+        });
+        return res.json(detail);
+      } catch (error) {
+        return sendDocumentError(res, error, 'Failed to restore document version');
+      }
+    },
   );
 
   app.get('/api/projects/:pid/backlinks', requireProject('view'), async (req, res) => {

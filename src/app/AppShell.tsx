@@ -1416,6 +1416,10 @@ export function AppShell(): JSX.Element {
                     isDraftingWithAi={draftingWithAi}
                     onClosePane={() => setViewMode('canvas')}
                     readOnly={!canEditActiveDocument}
+                    canComment={
+                      activeDocument ? canCommentTarget('document', activeDocument.id) : canCommentRole
+                    }
+                    isOwner={isOwner}
                   />
                 </div>
               </>

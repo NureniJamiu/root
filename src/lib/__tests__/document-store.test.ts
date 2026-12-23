@@ -276,3 +276,91 @@ describe('document store', () => {
     expect((await store.projectRegions(USER, projectId))[0]?.ownership).toBe('researcher-owned');
   });
 });
+
+describe('document version history', () => {
+  let db: Database.Database;
+  let store: DocumentStore;
+  let projectId: string;
+
+  beforeEach(async () => {
+    db = new Database(':memory:');
+    ensureSchema(db);
+    const sql = sqliteSql(db);
+    projectId = (await createProjectStore(sql).create(USER, { title: 'Research' })).id;
+    store = createDocumentStore(sql);
+  });
+
+  it('snapshots meaningful saves, lists them newest first, and diffs versions', async () => {
+    const created = await store.create(USER, projectId, {
+      title: 'First',
+      content: doc(p(text('Opening paragraph'))),
+    });
+    expect(await store.listVersions(USER, projectId, created.id)).toMatchObject([
+      { version: 1, title: 'First', summary: 'Initial version', authorId: USER, restoredFromVersion: null },
+    ]);
+
+    // A save that changes nothing does not add a version.
+    await store.update(USER, projectId, created.id, { title: 'First', baseRevision: 1 });
+    expect(await store.listVersions(USER, projectId, created.id)).toHaveLength(1);
+
+    await store.update(USER, projectId, created.id, {
+      title: 'Second',
+      content: doc(p(text('Opening paragraph')), p(text('A new conclusion'))),
+      baseRevision: 2,
+    });
+    const versions = await store.listVersions(USER, projectId, created.id);
+    expect(versions.map((v) => v.version)).toEqual([2, 1]);
+    expect(versions[0]).toMatchObject({ title: 'Second', wordCount: 5, summary: 'Document saved' });
+
+    const diff = await store.diffVersions(USER, projectId, created.id, 1, 2);
+    expect(diff.fromVersion).toBe(1);
+    expect(diff.toVersion).toBe(2);
+    expect(diff.added).toBe(1);
+    expect(diff.lines).toContainEqual({ kind: 'same', text: 'Opening paragraph' });
+    expect(diff.lines).toContainEqual({ kind: 'added', text: 'A new conclusion' });
+  });
+
+  it('restores by appending a new revision and never overwrites history', async () => {
+    const created = await store.create(USER, projectId, {
+      title: 'Original',
+      content: doc(p(text('Version one text'))),
+    });
+    await store.update(USER, projectId, created.id, {
+      title: 'Changed',
+      content: doc(p(text('Version two text'))),
+      baseRevision: 1,
+    });
+    const before = await store.listVersions(USER, projectId, created.id);
+    expect(before.map((v) => v.version)).toEqual([2, 1]);
+
+    const restored = await store.restoreVersion(USER, projectId, created.id, 1, { baseRevision: 2 });
+    expect(restored.revision).toBe(3);
+    expect(restored.title).toBe('Original');
+    expect(JSON.stringify(restored.content)).toContain('Version one text');
+
+    const after = await store.listVersions(USER, projectId, created.id);
+    expect(after.map((v) => v.version)).toEqual([3, 2, 1]);
+    expect(after[0]).toMatchObject({
+      title: 'Original',
+      summary: 'Restored from version 1',
+      restoredFromVersion: 1,
+    });
+    expect(after.find((v) => v.version === 2)?.title).toBe('Changed');
+    expect((await store.getVersion(USER, projectId, created.id, 2))?.title).toBe('Changed');
+
+    // Restoring again with a stale revision is refused, and does not touch history.
+    const conflict = await errorOf(() =>
+      store.restoreVersion(USER, projectId, created.id, 2, { baseRevision: 2 }),
+    );
+    expect(conflict.status).toBe(409);
+    expect(await store.listVersions(USER, projectId, created.id)).toHaveLength(3);
+  });
+
+  it('keeps version history private to the project and removes it with the document', async () => {
+    const created = await store.create(USER, projectId, { content: doc(p(text('Private'))) });
+    await expect(store.listVersions(OTHER, projectId, created.id)).rejects.toMatchObject({ status: 404 });
+    await expect(store.getVersion(OTHER, projectId, created.id, 1)).rejects.toMatchObject({ status: 404 });
+    await store.remove(USER, projectId, created.id);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM document_version WHERE documentId = ?').get(created.id) as { n: number }).n).toBe(0);
+  });
+});

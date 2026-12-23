@@ -184,3 +184,29 @@ describe('citation styles', () => {
     expect(ieeeMd).toContain('\\[2\\] A. Lovelace, “Analytical engines,” *Scientific Memoirs*, 1843.');
   });
 });
+
+describe('tracked changes in Markdown export', () => {
+  test('exports only accepted changes and omits pending deletions', () => {
+    const attrs = {
+      changeId: 'c1',
+      kind: 'replace',
+      authorId: 'u1',
+      authorName: 'Ada',
+      timestamp: TS,
+    };
+    const md = documentToMarkdown({
+      title: 'Draft',
+      ideas: new Map(),
+      content: doc(
+        p(
+          t('The '),
+          { type: 'text', text: 'old', marks: [{ type: 'trackedDelete', attrs }] },
+          { type: 'text', text: 'new', marks: [{ type: 'trackedInsert', attrs }] },
+          t(' wording.'),
+        ),
+      ),
+    });
+    expect(md).toContain('The new wording.');
+    expect(md).not.toContain('old');
+  });
+});

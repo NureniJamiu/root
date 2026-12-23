@@ -182,3 +182,95 @@ describe('comment store', () => {
     await expect(create(sql, 'x'.repeat(10_001))).rejects.toBeInstanceOf(CommentError);
   });
 });
+
+describe('range-anchored document comments', () => {
+  let sql: Sql;
+
+  beforeEach(() => {
+    sql = memorySql();
+  });
+
+  it('persists anchors and suggestions, and rejects empty or reversed ranges', async () => {
+    const comments = store(sql);
+    const created = await comments.create({
+      projectId: PROJECT,
+      object: { kind: 'document', id: 'doc-1' },
+      authorId: AUTHOR,
+      body: 'This claim needs a citation.',
+      fingerprint: 'fp-doc',
+      snapshot: { kind: 'document', title: 'Draft' },
+      anchorStart: 12,
+      anchorEnd: 34,
+      anchorQuote: 'Sleep improves recall',
+      suggestion: 'Sleep improves recall (Walker, 2004).',
+    });
+    expect(created).toMatchObject({
+      anchorStart: 12,
+      anchorEnd: 34,
+      anchorQuote: 'Sleep improves recall',
+      suggestion: 'Sleep improves recall (Walker, 2004).',
+    });
+    const loaded = await comments.get(PROJECT, created.id);
+    expect(loaded).toMatchObject({ anchorStart: 12, anchorEnd: 34, suggestion: 'Sleep improves recall (Walker, 2004).' });
+
+    await expect(
+      comments.create({
+        projectId: PROJECT,
+        object: { kind: 'document', id: 'doc-1' },
+        authorId: AUTHOR,
+        body: 'Bad range',
+        fingerprint: 'fp-doc',
+        snapshot: { kind: 'document', title: 'Draft' },
+        anchorStart: 30,
+        anchorEnd: 10,
+      }),
+    ).rejects.toBeInstanceOf(CommentError);
+
+    await expect(
+      comments.create({
+        projectId: PROJECT,
+        object: { kind: 'document', id: 'doc-1' },
+        authorId: AUTHOR,
+        body: 'Bad range',
+        fingerprint: 'fp-doc',
+        snapshot: { kind: 'document', title: 'Draft' },
+        anchorStart: 5,
+        anchorEnd: 5,
+      }),
+    ).rejects.toBeInstanceOf(CommentError);
+  });
+
+  it('threads replies under anchored roots and keeps replies after resolve/reopen', async () => {
+    const comments = store(sql);
+    const root = await comments.create({
+      projectId: PROJECT,
+      object: { kind: 'document', id: 'doc-1' },
+      authorId: AUTHOR,
+      body: 'Consider rephrasing.',
+      fingerprint: 'fp-doc',
+      snapshot: { kind: 'document', title: 'Draft' },
+      anchorStart: 4,
+      anchorEnd: 18,
+      anchorQuote: 'a long sentence',
+    });
+    const reply = await comments.create({
+      projectId: PROJECT,
+      object: { kind: 'document', id: 'doc-1' },
+      authorId: OTHER,
+      body: 'Agreed, will tighten it.',
+      fingerprint: 'fp-doc',
+      snapshot: { kind: 'document', title: 'Draft' },
+      parentId: root.id,
+      anchorStart: 999,
+      anchorEnd: 1000,
+    });
+    expect(reply.parentId).toBe(root.id);
+    expect(reply.anchorStart).toBeNull();
+
+    await comments.setStatus(PROJECT, root.id, true, OTHER);
+    expect((await comments.get(PROJECT, root.id))?.status).toBe('resolved');
+    await comments.setStatus(PROJECT, root.id, false, OTHER);
+    expect((await comments.get(PROJECT, root.id))?.status).toBe('open');
+    expect((await comments.list(PROJECT)).map((c) => c.id)).toEqual([root.id, reply.id]);
+  });
+});

@@ -23,6 +23,7 @@ import { showError, showLoading, showSuccess } from './Toasts';
 import type { RegionDiffPreview } from '../editor/reverseSync';
 import { SectionDiffModal } from '../editor/SectionSyncPanel';
 import { SubmissionDialog } from './SubmissionDialog';
+import { VersionHistoryPanel } from '../editor/VersionHistoryPanel';
 import type { DocumentStructure } from '../editor/structure';
 import { DOCUMENT_TEMPLATES } from '../editor/templates';
 import type { DocumentSummary } from '../lib/documents-api';
@@ -240,6 +241,9 @@ export interface DocumentPaneProps {
   readonly onClosePane?: () => void;
   /** Shared project: read the text and export nothing; no edits or generation. */
   readonly readOnly?: boolean;
+  /** Collaborator with comment permission on this document. */
+  readonly canComment?: boolean;
+  readonly isOwner?: boolean;
 }
 
 export function DocumentPane({
@@ -254,12 +258,15 @@ export function DocumentPane({
   isDraftingWithAi = false,
   onClosePane,
   readOnly = false,
+  canComment = !readOnly,
+  isOwner = false,
 }: DocumentPaneProps): JSX.Element {
   const { active, conflict } = docs;
   const [showOutline, setShowOutline] = useState(readOutlinePref);
   const [showChapters, setShowChapters] = useState(false);
   const [showFormatting, setShowFormatting] = useState(false);
   const [showSubmission, setShowSubmission] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [activeFormattingProfile, setActiveFormattingProfile] = useState<FormattingProfile | null>(null);
   const [chapterDiff, setChapterDiff] = useState<{
     readonly preview: RegionDiffPreview;
@@ -334,7 +341,7 @@ export function DocumentPane({
   };
 
   return (
-    <section className="h-full w-full flex flex-col bg-paper min-w-0" aria-label="Document" data-testid="document-pane">
+    <section className="h-full w-full flex flex-col bg-paper min-w-0 relative" aria-label="Document" data-testid="document-pane">
       <div className="h-11 px-3 border-b border-rule bg-panel flex items-center gap-2 shrink-0">
         {active ? (
           <>
@@ -434,6 +441,20 @@ export function DocumentPane({
             >
               Outline
             </button>
+            {projectId && (
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                aria-pressed={showHistory}
+                className={`h-7 px-2 rounded-[6px] font-sans text-[11px] transition-colors cursor-pointer shrink-0 ${
+                  showHistory ? 'bg-sunken-2 text-ink-strong' : 'text-muted hover:text-ink-strong hover:bg-sunken'
+                }`}
+                title="Version history: compare and restore saved versions"
+                data-testid="btn-doc-history"
+              >
+                History
+              </button>
+            )}
             {!readOnly && (
               <>
                 <ExportMenu
@@ -539,6 +560,16 @@ export function DocumentPane({
         />
       )}
 
+      {active && showHistory && projectId && (
+        <VersionHistoryPanel
+          projectId={projectId}
+          documentId={active.id}
+          canRestore={!readOnly}
+          onRestore={docs.restoreVersion}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
+
       {chapterDiff && (
         <SectionDiffModal
           preview={chapterDiff.preview}
@@ -553,6 +584,7 @@ export function DocumentPane({
             <DocumentEditor
               key={`${active.id}:${active.version}`}
               documentId={active.id}
+              {...(projectId ? { projectId } : {})}
               initialContent={active.content}
               structure={active.structure}
               onChange={docs.changeContent}
@@ -560,6 +592,8 @@ export function DocumentPane({
               onReplaceDocument={docs.replaceContentAndStructure}
               showOutline={showOutline}
               readOnly={readOnly}
+              canComment={canComment}
+              isOwner={isOwner}
             />
           </Suspense>
         ) : readOnly ? (

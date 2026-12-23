@@ -37,6 +37,8 @@ import type { DocumentStructure } from '../editor/structure';
 import { blobKeys } from './blob-store';
 import type { BlobStore } from './blob-store';
 import { bytesOf, stmt } from './sql';
+import { diffDocumentVersions } from './version-diff';
+import type { VersionDiff } from './version-diff';
 import type { Sql, SqlStatement, SqlValue } from './sql';
 
 /* -------------------------------------------------------------------------- */
@@ -68,6 +70,31 @@ export interface DocumentSummary {
 export interface DocumentDetail extends DocumentSummary {
   content: JSONContent;
   structure: DocumentStructure;
+}
+
+/** A saved point in a document's history. */
+export interface DocumentVersionSummary {
+  readonly id: string;
+  readonly documentId: string;
+  readonly projectId: string;
+  readonly version: number;
+  readonly title: string;
+  readonly wordCount: number;
+  readonly authorId: string;
+  readonly authorName: string;
+  readonly summary: string;
+  readonly restoredFromVersion: number | null;
+  readonly createdAt: string;
+}
+
+export interface DocumentVersionDetail extends DocumentVersionSummary {
+  readonly content: JSONContent;
+  readonly structure: DocumentStructure;
+}
+
+interface DocumentVersionRow extends DocumentVersionSummary {
+  content: string;
+  structure: string | null;
 }
 
 /** Indexed region record linking a canvas node to an anchored section in a document. */
@@ -312,7 +339,12 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
       return row ? toDetail(row) : null;
     },
 
-    async create(userId: string, projectId: string, input: unknown): Promise<DocumentDetail> {
+    async create(
+      userId: string,
+      projectId: string,
+      input: unknown,
+      options: { readonly actorId?: string } = {},
+    ): Promise<DocumentDetail> {
       await requireProject(userId, projectId);
       const body = parseInput(createInputSchema, input);
       const id = body.id ?? crypto.randomUUID();
@@ -340,6 +372,21 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         ),
         ...linkWrites(id, projectId, content),
         ...regionWrites(id, projectId, userId, structure, now),
+        stmt(
+          `INSERT INTO document_version
+             (id, documentId, projectId, version, title, content, structure, wordCount, authorId, summary, restoredFromVersion, createdAt)
+           VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          crypto.randomUUID(),
+          id,
+          projectId,
+          title,
+          JSON.stringify(content),
+          JSON.stringify(structure),
+          wordCount,
+          options.actorId ?? userId,
+          'Initial version',
+          now,
+        ),
       ]);
       return {
         id,
@@ -359,7 +406,13 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
      * Save a document. Refused with 409 (carrying the current version) when
      * `baseRevision` is not the stored revision.
      */
-    async update(userId: string, projectId: string, id: string, input: unknown): Promise<DocumentSummary> {
+    async update(
+      userId: string,
+      projectId: string,
+      id: string,
+      input: unknown,
+      options: { readonly actorId?: string } = {},
+    ): Promise<DocumentSummary> {
       await requireProject(userId, projectId);
       const body = parseInput(updateInputSchema, input);
       const content = body.content === undefined ? undefined : checkContent(body.content, projectId);
@@ -406,6 +459,17 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
       };
       // The update only applies if nobody saved since we read; the links and regions only
       // if this very save (this revision and timestamp) is the one stored.
+      const previousStructure = migrateDocumentStructure(row.structure);
+      const meaningful =
+        title !== row.title ||
+        serialized !== row.content ||
+        JSON.stringify(nextStructure) !== JSON.stringify(previousStructure);
+      const versionNumber = meaningful
+        ? ((await sql.first<{ maxVersion: number | null }>(
+            'SELECT MAX(version) AS maxVersion FROM document_version WHERE documentId = ?',
+            id,
+          ))?.maxVersion ?? 0) + 1
+        : null;
       const results = await sql.batch([
         stmt(
           `UPDATE document SET title = ?, content = ?, schemaVersion = ?, revision = ?, wordCount = ?, updatedAt = ?
@@ -425,6 +489,28 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         ...(content === undefined && body.structure === undefined
           ? []
           : regionWrites(id, projectId, userId, nextStructure, now, storedGuard)),
+        ...(versionNumber === null
+          ? []
+          : [
+              stmt(
+                `INSERT INTO document_version
+                   (id, documentId, projectId, version, title, content, structure, wordCount, authorId, summary, restoredFromVersion, createdAt)
+                 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?
+                  WHERE ${storedGuard.sql}`,
+                crypto.randomUUID(),
+                id,
+                projectId,
+                versionNumber,
+                title,
+                serialized,
+                JSON.stringify(nextStructure),
+                wordCount,
+                options.actorId ?? userId,
+                'Document saved',
+                now,
+                ...storedGuard.params,
+              ),
+            ]),
       ]);
       if (results[0]!.changes === 0) return conflict();
       return {
@@ -447,9 +533,10 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         stmt(`DELETE FROM document_region WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
         stmt(`DELETE FROM document_structure WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
         stmt(`DELETE FROM submission_package WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
+        stmt(`DELETE FROM document_version WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
         stmt('DELETE FROM document WHERE id = ? AND projectId = ? AND userId = ?', id, projectId, userId),
       ]);
-      return results[4]!.changes > 0;
+      return results[5]!.changes > 0;
     },
 
     /**
@@ -464,6 +551,7 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         stmt('DELETE FROM document_structure WHERE projectId = ?', projectId),
         stmt('DELETE FROM submission_package WHERE projectId = ?', projectId),
         stmt('DELETE FROM formatting_profile WHERE projectId = ?', projectId),
+        stmt('DELETE FROM document_version WHERE projectId = ?', projectId),
         stmt('DELETE FROM document WHERE projectId = ?', projectId),
         stmt('DELETE FROM project_asset WHERE projectId = ?', projectId),
       ];
@@ -502,6 +590,182 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         projectId,
         userId,
       );
+    },
+
+    /* ----------------------------- version history ----------------------------- */
+
+    async listVersions(userId: string, projectId: string, documentId: string): Promise<DocumentVersionSummary[]> {
+      await requireProject(userId, projectId);
+      if (!(await sql.first('SELECT 1 FROM document WHERE id = ? AND projectId = ? AND userId = ?', documentId, projectId, userId))) {
+        throw new DocumentError(404, 'not-found', 'Document not found');
+      }
+      return sql.all<DocumentVersionSummary>(
+        `SELECT v.id, v.documentId, v.projectId, v.version, v.title, v.wordCount,
+                v.authorId, COALESCE(u.name, '') AS authorName, v.summary,
+                v.restoredFromVersion, v.createdAt
+           FROM document_version v
+           LEFT JOIN "user" u ON u.id = v.authorId
+          WHERE v.documentId = ? AND v.projectId = ?
+          ORDER BY v.version DESC`,
+        documentId,
+        projectId,
+      );
+    },
+
+    async getVersion(
+      userId: string,
+      projectId: string,
+      documentId: string,
+      version: number,
+    ): Promise<DocumentVersionDetail | null> {
+      await requireProject(userId, projectId);
+      if (!(await sql.first('SELECT 1 FROM document WHERE id = ? AND projectId = ? AND userId = ?', documentId, projectId, userId))) {
+        return null;
+      }
+      const row = await sql.first<DocumentVersionRow>(
+        `SELECT v.id, v.documentId, v.projectId, v.version, v.title, v.wordCount,
+                v.authorId, COALESCE(u.name, '') AS authorName, v.summary,
+                v.restoredFromVersion, v.createdAt, v.content, v.structure
+           FROM document_version v
+           LEFT JOIN "user" u ON u.id = v.authorId
+          WHERE v.documentId = ? AND v.projectId = ? AND v.version = ?`,
+        documentId,
+        projectId,
+        version,
+      );
+      if (!row) return null;
+      let content: JSONContent;
+      try {
+        content = JSON.parse(row.content) as JSONContent;
+      } catch {
+        content = emptyDocument();
+      }
+      return {
+        ...row,
+        content,
+        structure: migrateDocumentStructure(row.structure),
+      };
+    },
+
+    async diffVersions(
+      userId: string,
+      projectId: string,
+      documentId: string,
+      fromVersion: number,
+      toVersion: number,
+    ): Promise<VersionDiff> {
+      const [from, to] = await Promise.all([
+        this.getVersion(userId, projectId, documentId, fromVersion),
+        this.getVersion(userId, projectId, documentId, toVersion),
+      ]);
+      if (!from || !to) throw new DocumentError(404, 'not-found', 'Document version not found');
+      return diffDocumentVersions(fromVersion, toVersion, from.content, to.content);
+    },
+
+    /**
+     * Restore an earlier snapshot by writing it as a new document revision and
+     * appending a history entry. Existing versions are never modified or removed.
+     */
+    async restoreVersion(
+      userId: string,
+      projectId: string,
+      documentId: string,
+      version: number,
+      input: { readonly baseRevision?: number } = {},
+      options: { readonly actorId?: string } = {},
+    ): Promise<DocumentDetail> {
+      await requireProject(userId, projectId);
+      const row = await sql.first<DocumentRow>(SELECT_ROW, documentId, projectId, userId);
+      if (!row) throw new DocumentError(404, 'not-found', 'Document not found');
+      const target = await sql.first<DocumentVersionRow>(
+        `SELECT v.id, v.documentId, v.projectId, v.version, v.title, v.wordCount,
+                v.authorId, COALESCE(u.name, '') AS authorName, v.summary,
+                v.restoredFromVersion, v.createdAt, v.content, v.structure
+           FROM document_version v
+           LEFT JOIN "user" u ON u.id = v.authorId
+          WHERE v.documentId = ? AND v.projectId = ? AND v.version = ?`,
+        documentId,
+        projectId,
+        version,
+      );
+      if (!target) throw new DocumentError(404, 'not-found', 'Document version not found');
+      if (input.baseRevision !== undefined && row.revision !== input.baseRevision) {
+        throw new DocumentError(409, 'conflict', 'This document was changed somewhere else', toDetail(row));
+      }
+      let targetContent: JSONContent;
+      try {
+        targetContent = JSON.parse(target.content) as JSONContent;
+      } catch {
+        targetContent = emptyDocument();
+      }
+      const targetTitle = target.title.trim() || 'Untitled document';
+      const nextStructure = reconcileStructureWithContent(targetContent, migrateDocumentStructure(target.structure));
+      const wordCount = countWords(targetContent);
+      const now = new Date(Math.max(Date.now(), Date.parse(row.updatedAt) + 1)).toISOString();
+      const revision = row.revision + 1;
+      const versionNumber = ((await sql.first<{ maxVersion: number | null }>(
+        'SELECT MAX(version) AS maxVersion FROM document_version WHERE documentId = ?',
+        documentId,
+      ))?.maxVersion ?? 0) + 1;
+      const storedGuard = {
+        sql: 'EXISTS (SELECT 1 FROM document WHERE id = ? AND revision = ? AND updatedAt = ?)',
+        params: [documentId, revision, now] as SqlValue[],
+      };
+      const serialized = JSON.stringify(targetContent);
+      const results = await sql.batch([
+        stmt(
+          `UPDATE document SET title = ?, content = ?, schemaVersion = ?, revision = ?, wordCount = ?, updatedAt = ?
+           WHERE id = ? AND projectId = ? AND userId = ? AND revision = ?`,
+          targetTitle,
+          serialized,
+          DOCUMENT_SCHEMA_VERSION,
+          revision,
+          wordCount,
+          now,
+          documentId,
+          projectId,
+          userId,
+          row.revision,
+        ),
+        ...linkWrites(documentId, projectId, targetContent, storedGuard),
+        ...regionWrites(documentId, projectId, userId, nextStructure, now, storedGuard),
+        stmt(
+          `INSERT INTO document_version
+             (id, documentId, projectId, version, title, content, structure, wordCount, authorId, summary, restoredFromVersion, createdAt)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE ${storedGuard.sql}`,
+          crypto.randomUUID(),
+          documentId,
+          projectId,
+          versionNumber,
+          targetTitle,
+          serialized,
+          JSON.stringify(nextStructure),
+          wordCount,
+          options.actorId ?? userId,
+          `Restored from version ${version}`,
+          version,
+          now,
+          ...storedGuard.params,
+        ),
+      ]);
+      if (results[0]!.changes === 0) {
+        const current = await sql.first<DocumentRow>(SELECT_ROW, documentId, projectId, userId);
+        if (!current) throw new DocumentError(404, 'not-found', 'Document not found');
+        throw new DocumentError(409, 'conflict', 'This document was changed somewhere else', toDetail(current));
+      }
+      return {
+        id: documentId,
+        projectId,
+        title: targetTitle,
+        wordCount,
+        revision,
+        schemaVersion: DOCUMENT_SCHEMA_VERSION,
+        createdAt: row.createdAt,
+        updatedAt: now,
+        content: targetContent,
+        structure: nextStructure,
+      };
     },
 
     async putAsset(

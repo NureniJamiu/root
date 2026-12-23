@@ -12,6 +12,7 @@ import type { JSONContent } from '@tiptap/core';
 
 import type { Node } from '../../data';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
+import { resolveTrackedChanges } from '../trackedChanges';
 
 import type { Run } from '../../lib/citation';
 
@@ -192,12 +193,14 @@ function quote(text: string): string {
 /** The document as Markdown, its title as the top heading and its citations as footnotes. */
 export function documentToMarkdown({
   title,
-  content,
+  content: rawContent,
   ideas,
   library = new Map(),
   resolveSrc = (s) => s,
   citations = 'notes',
 }: MarkdownExportInput): string {
+  // Only accepted tracked changes leave the app.
+  const content = resolveTrackedChanges(rawContent, 'accepted');
   const writer = new MarkdownWriter(ideas, library, resolveSrc);
   const parts: string[] = [];
   if (title.trim()) parts.push(`# ${escapeText(title.trim())}`);
