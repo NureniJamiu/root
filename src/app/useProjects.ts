@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canvasActions, canvasSchema, emptyCanvas, useCanvasStore } from '../data';
 import type { Canvas } from '../data';
 import type { ProjectItem, ProjectRole, TrashedProjectItem } from '../layout';
+import type { ProjectGrantInput } from '../lib/collaboration-api';
 import { IMAGE_REF_DATA_URL } from '../lib/image-ref';
 import {
   createProjectApi,
@@ -116,6 +117,10 @@ export interface UseProjects {
   readonly activeProjectId: string;
   /** The signed-in person's role in the active project. */
   readonly activeRole: ProjectRole;
+  /** Whether the role applies to the whole project or only granted objects. */
+  readonly activeScopeKind: 'project' | 'objects';
+  /** The signed-in member's object/document grants in the active project. */
+  readonly activeGrants: readonly ProjectGrantInput[];
   readonly isLoading: boolean;
   readonly saveStatus: SaveStatus;
   /** Create a project and open it. Resolves to its id once it is on screen, or null. */
@@ -138,6 +143,8 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   const [trashedProjects, setTrashedProjects] = useState<readonly TrashedProjectItem[]>([]);
   const [activeProjectId, setActiveProjectId] = useState('');
   const [activeRole, setActiveRole] = useState<ProjectRole>('owner');
+  const [activeScopeKind, setActiveScopeKind] = useState<'project' | 'objects'>('project');
+  const [activeGrants, setActiveGrants] = useState<readonly ProjectGrantInput[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
 
@@ -204,22 +211,42 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
   /* ------------------------------ activation ----------------------------- */
 
   /** Put `canvas` on screen as the canvas of project `id`. */
-  const activate = useCallback((id: string, canvas: Canvas, role: ProjectRole = 'owner') => {
-    // Order matters: the ref is updated before the store, so the store
-    // subscriber below sees the load for what it is and does not save it.
-    loadedRef.current = { id, canvas };
-    knownImagesRef.current.set(id, new Set(imageIds(canvas)));
-    canvasActions.loadCanvas(canvas);
-    setActiveProjectId(id);
-    setActiveRole(role);
-    storeActiveId(id);
-    setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, ...toItem(canvas, id), title: canvas.title || p.title } : p)));
-    onActivatedRef.current?.();
-  }, []);
+  const activate = useCallback(
+    (
+      id: string,
+      canvas: Canvas,
+      role: ProjectRole = 'owner',
+      scopeKind: 'project' | 'objects' = 'project',
+      grants: readonly ProjectGrantInput[] = [],
+    ) => {
+      // Order matters: the ref is updated before the store, so the store
+      // subscriber below sees the load for what it is and does not save it.
+      loadedRef.current = { id, canvas };
+      knownImagesRef.current.set(id, new Set(imageIds(canvas)));
+      canvasActions.loadCanvas(canvas);
+      setActiveProjectId(id);
+      setActiveRole(role);
+      setActiveScopeKind(scopeKind);
+      setActiveGrants(grants);
+      storeActiveId(id);
+      setProjects((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, ...toItem(canvas, id), title: canvas.title || p.title } : p)),
+      );
+      onActivatedRef.current?.();
+    },
+    [],
+  );
 
   /** Fetch and validate a project's canvas; reports the failure itself. */
   const loadCanvasFor = useCallback(
-    async (id: string): Promise<{ canvas: Canvas; role: ProjectRole } | null> => {
+    async (
+      id: string,
+    ): Promise<{
+      canvas: Canvas;
+      role: ProjectRole;
+      scopeKind: 'project' | 'objects';
+      grants: readonly ProjectGrantInput[];
+    } | null> => {
       const detail = await fetchProject(id);
       if (!detail) {
         emitLoadError({ message: 'That project could not be opened.' });
@@ -230,7 +257,12 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
         emitLoadError({ message: 'That project is damaged and could not be opened.' });
         return null;
       }
-      return { canvas: parsed.data, role: detail.role ?? 'owner' };
+      return {
+        canvas: parsed.data,
+        role: detail.role ?? 'owner',
+        scopeKind: detail.scopeKind ?? 'project',
+        grants: detail.grants ?? [],
+      };
     },
     [],
   );
@@ -311,7 +343,7 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       if (cancelled) return;
       setIsLoading(false);
       if (!loaded) return;
-      activate(activeId, loaded.canvas, loaded.role);
+      activate(activeId, loaded.canvas, loaded.role, loaded.scopeKind, loaded.grants);
       if (import.meta.env.DEV) {
         (window as unknown as { __ROOT_INITIALIZED__?: boolean }).__ROOT_INITIALIZED__ = true;
       }
@@ -335,7 +367,7 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       // The current project keeps being saved by the queue while we fetch.
       const loaded = await loadCanvasFor(id);
       if (seq !== switchSeqRef.current || !loaded) return; // superseded, or failed
-      activate(id, loaded.canvas, loaded.role);
+      activate(id, loaded.canvas, loaded.role, loaded.scopeKind, loaded.grants);
     },
     [activate, loadCanvasFor],
   );
@@ -386,7 +418,7 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
       if (next) {
         const loaded = await loadCanvasFor(next.id);
         if (seq !== switchSeqRef.current) return;
-        if (loaded) activate(next.id, loaded.canvas, loaded.role);
+        if (loaded) activate(next.id, loaded.canvas, loaded.role, loaded.scopeKind, loaded.grants);
         return;
       }
 
@@ -433,6 +465,8 @@ export function useProjects(options: UseProjectsOptions = {}): UseProjects {
     trashedProjects,
     activeProjectId,
     activeRole,
+    activeScopeKind,
+    activeGrants,
     isLoading,
     saveStatus,
     createProject,

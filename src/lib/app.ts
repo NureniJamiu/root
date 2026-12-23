@@ -15,8 +15,8 @@ import express from 'express';
 import cors from 'cors';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 
-import { resolveAccess } from './access';
-import type { Access, Capability } from './access';
+import { isGrantCapability, isMemberRole, isObjectKind, resolveAccess } from './access';
+import type { Access, Capability, ObjectKind } from './access';
 import type { Auth } from './auth';
 import type { BlobStore } from './blob-store';
 import { sqliteBlobStore, sqliteProjectBlobStore } from './blob-store';
@@ -50,6 +50,7 @@ import type { LibraryStore } from './library-store';
 import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
 import { devMailboxEnabled, lastMailTo, projectInviteMail, sendMail } from './mailer';
 import { createMembershipStore, MembershipError } from './membership-store';
+import type { ObjectGrantInput } from './membership-store';
 import { createProjectStore, ProjectError } from './project-store';
 import type { ProjectStore } from './project-store';
 import type { Sql } from './sql';
@@ -305,11 +306,27 @@ export async function createApp({
     return (res.locals.access as Access | undefined) ?? null;
   }
 
+  /**
+   * Check a capability against one specific object after `requireProject('view')`
+   * has resolved access. Used for document-level edit/comment grants.
+   */
+  function requireTarget(capability: 'comment' | 'edit', kind: ObjectKind): express.RequestHandler {
+    return (req, res, next): void => {
+      const access = accessOf(res);
+      const id = param(req, 'id');
+      if (!access || !access.can(capability, { kind, id })) {
+        res.status(403).json({ error: 'You cannot change this object.', code: 'forbidden' });
+        return;
+      }
+      next();
+    };
+  }
+
   /** Write one audit event; history must never break the action it records. */
   async function recordAudit(
     projectId: string,
     actorId: string | null,
-    actorKind: 'researcher' | 'supervisor' | 'ai' | 'system',
+    actorKind: 'researcher' | 'editor' | 'viewer' | 'supervisor' | 'ai' | 'system',
     event: Parameters<typeof audit.record>[0]['event'],
   ): Promise<void> {
     try {
@@ -330,6 +347,78 @@ export async function createApp({
     }
     console.error(fallback, error);
     return res.status(500).json({ error: fallback });
+  }
+
+  function sendMembershipError(res: express.Response, error: unknown, fallback: string): express.Response {
+    if (error instanceof MembershipError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    return sendError(res, error, fallback);
+  }
+
+  /**
+   * Validate object grants against the project's real objects before storing
+   * them. A grant naming a document or node from another project is refused
+   * rather than left as a dangling cross-project capability.
+   */
+  async function validateScopeGrants(
+    ownerId: string,
+    projectId: string,
+    raw: readonly unknown[],
+  ): Promise<{ readonly ok: true; readonly grants: ObjectGrantInput[] } | { readonly ok: false; readonly error: string }> {
+    const grants: ObjectGrantInput[] = [];
+    let canvas: Awaited<ReturnType<typeof projects.get>> | undefined;
+    for (const item of raw) {
+      const grant = item as Partial<ObjectGrantInput> | null;
+      if (
+        !grant ||
+        !isObjectKind(grant.objectKind) ||
+        typeof grant.objectId !== 'string' ||
+        grant.objectId.trim() === '' ||
+        !isGrantCapability(grant.capability)
+      ) {
+        return { ok: false, error: 'Choose a valid object and capability for each grant.' };
+      }
+      if (grant.capability === 'edit' && grant.objectKind !== 'document') {
+        return { ok: false, error: 'Edit grants are available only for documents.' };
+      }
+      const objectId = grant.objectId;
+      if (grant.objectKind === 'node') {
+        if (canvas === undefined) canvas = await projects.get(ownerId, projectId);
+        if (!canvas?.canvas.nodes.some((node) => node.id === objectId)) {
+          return { ok: false, error: 'That object is not part of this project.' };
+        }
+      } else if (grant.objectKind === 'document') {
+        if (!(await documents.get(ownerId, projectId, objectId))) {
+          return { ok: false, error: 'That document is not part of this project.' };
+        }
+      } else {
+        const inclusion = await library.getInclusion(ownerId, projectId, objectId);
+        if (!inclusion || inclusion.status !== 'accepted') {
+          return { ok: false, error: 'That source is not part of this project.' };
+        }
+      }
+      grants.push({ objectKind: grant.objectKind, objectId, capability: grant.capability });
+    }
+    return { ok: true, grants };
+  }
+
+  /** The audit actor kind for a member's role. */
+  function actorKindForRole(
+    role: Access['role'],
+  ): 'researcher' | 'editor' | 'viewer' | 'supervisor' {
+    if (role === 'owner') return 'researcher';
+    if (role === 'reviewer' || role === 'supervisor') return 'supervisor';
+    return role;
+  }
+
+  /** Actor kind for an audit callback outside a route with `res.locals.access`. */
+  async function auditActorKindFor(
+    projectId: string,
+    actorId: string,
+  ): Promise<'researcher' | 'editor' | 'viewer' | 'supervisor'> {
+    const access = await resolveAccess(sql, actorId, projectId);
+    return access ? actorKindForRole(access.role) : 'researcher';
   }
 
   // 1. List every project the person can open: owned first, then shared.
@@ -362,7 +451,7 @@ export async function createApp({
       const project = await projects.get(res.locals.userId, param(req, 'id'));
       if (!project) return res.status(404).json({ error: 'Project not found' });
       const access = accessOf(res)!;
-      return res.json({ ...project, role: access.role, scopeKind: access.scopeKind });
+      return res.json({ ...project, role: access.role, scopeKind: access.scopeKind, grants: access.grants });
     } catch (error) {
       return sendError(res, error, 'Failed to fetch project');
     }
@@ -394,7 +483,12 @@ export async function createApp({
           const events = diffCanvas(before.canvas, after.canvas);
           if (events.length > 0) {
             await audit.snapshot(id, before.canvas, res.locals.actorId as string, 'Before this save');
-            await audit.recordMany(id, res.locals.actorId as string, 'researcher', events);
+            await audit.recordMany(
+              id,
+              res.locals.actorId as string,
+              actorKindForRole(accessOf(res)!.role),
+              events,
+            );
           }
         }
       }
@@ -410,8 +504,13 @@ export async function createApp({
       const actorKind = query(req, 'actorKind');
       const parsedLimit = Number(query(req, 'limit'));
       const filters = {
-        ...(actorKind === 'researcher' || actorKind === 'supervisor' || actorKind === 'ai' || actorKind === 'system'
-          ? { actorKind: actorKind as 'researcher' | 'supervisor' | 'ai' | 'system' }
+        ...(actorKind === 'researcher' ||
+        actorKind === 'editor' ||
+        actorKind === 'viewer' ||
+        actorKind === 'supervisor' ||
+        actorKind === 'ai' ||
+        actorKind === 'system'
+          ? { actorKind: actorKind as 'researcher' | 'editor' | 'viewer' | 'supervisor' | 'ai' | 'system' }
           : {}),
         ...(query(req, 'action') ? { action: query(req, 'action') } : {}),
         ...(query(req, 'from') ? { from: query(req, 'from') } : {}),
@@ -609,10 +708,12 @@ export async function createApp({
       );
       const members = await memberships.listMembers(param(req, 'id'));
       const invites = access.can('manage') ? await memberships.listInvites(param(req, 'id')) : [];
+      const grants = access.can('manage') ? await memberships.listGrants(param(req, 'id')) : [];
       return res.json({
         owner: owner ? { userId: owner.id, name: owner.name, email: owner.email } : null,
         members,
         invites: invites.filter((invite) => !invite.acceptedAt && !invite.revokedAt),
+        grants,
         role: access.role,
         scopeKind: access.scopeKind,
       });
@@ -621,21 +722,37 @@ export async function createApp({
     }
   });
 
-  // 7. Invite a supervisor or viewer by email.
+  // 7. Invite an editor, reviewer/commenter or viewer by email.
   app.post('/api/projects/:id/invites', requireProject('manage'), smallJson, async (req, res) => {
     try {
+      const access = accessOf(res)!;
       const body = (req.body ?? {}) as Record<string, unknown>;
       const email = typeof body.email === 'string' ? body.email : '';
-      const role = body.role === 'viewer' ? 'viewer' : 'supervisor';
+      const rawRole = body.role === undefined ? 'supervisor' : body.role;
+      if (!isMemberRole(rawRole)) {
+        return res.status(400).json({ error: 'Choose the editor, reviewer or viewer role.', code: 'invalid' });
+      }
+      const role = rawRole;
       const scopeKind = body.scopeKind === 'objects' ? 'objects' : 'project';
-      const scope = Array.isArray(body.scope) ? body.scope : undefined;
+      let scope: ObjectGrantInput[] = [];
+      if (scopeKind === 'objects') {
+        const rawScope = Array.isArray(body.scope) ? body.scope : [];
+        const validated = await validateScopeGrants(access.ownerId, param(req, 'id'), rawScope);
+        if (!validated.ok) return res.status(400).json({ error: validated.error, code: 'invalid' });
+        if (validated.grants.length === 0) {
+          return res
+            .status(400)
+            .json({ error: 'Choose at least one object for an object-scoped invitation.', code: 'invalid' });
+        }
+        scope = validated.grants;
+      }
 
       const created = await memberships.createInvite({
         projectId: param(req, 'id'),
         email,
         role,
         scopeKind,
-        ...(scope ? { scope: scope as never } : {}),
+        ...(scopeKind === 'objects' ? { scope } : {}),
         invitedBy: res.locals.actorId as string,
       });
 
@@ -657,15 +774,16 @@ export async function createApp({
         objectKind: 'member',
         objectId: created.invite.email,
         summary: `Invited ${created.invite.email} as ${role}`,
-        metadata: { role, scopeKind },
+        metadata: {
+          role,
+          scopeKind,
+          ...(scopeKind === 'objects' ? { grants: scope } : {}),
+        },
       });
 
       return res.status(201).json({ invite: created.invite, url: created.url });
     } catch (error) {
-      if (error instanceof MembershipError) {
-        return res.status(error.status).json({ error: error.message, code: error.code });
-      }
-      return sendError(res, error, 'Failed to send the invitation');
+      return sendMembershipError(res, error, 'Failed to send the invitation');
     }
   });
 
@@ -685,6 +803,42 @@ export async function createApp({
       return sendError(res, error, 'Failed to revoke the invitation');
     }
   });
+
+  // 8b. Change a member's role after they have joined.
+  const changeMemberRole: express.RequestHandler = async (req, res): Promise<void> => {
+    try {
+      const access = accessOf(res)!;
+      const userId = param(req, 'userId');
+      if (userId === access.ownerId) {
+        res.status(400).json({ error: 'The owner role cannot be changed.', code: 'invalid' });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (!isMemberRole(body.role)) {
+        res.status(400).json({ error: 'Choose the editor, reviewer or viewer role.', code: 'invalid' });
+        return;
+      }
+      const updated = await memberships.updateMemberRole(param(req, 'id'), userId, body.role);
+      if (!updated) {
+        res.status(404).json({ error: 'Member not found' });
+        return;
+      }
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.role-changed',
+        objectKind: 'member',
+        objectId: userId,
+        summary: `Changed role from ${updated.previousRole} to ${updated.role}`,
+        metadata: { from: updated.previousRole, to: updated.role },
+      });
+      res.json({ success: true, ...updated });
+    } catch (error) {
+      sendMembershipError(res, error, 'Failed to change the member role');
+    }
+  };
+  for (const method of ['patch', 'put'] as const) {
+    app[method]('/api/projects/:id/members/:userId', requireProject('manage'), smallJson, changeMemberRole);
+    app[method]('/api/projects/:id/members/:userId/role', requireProject('manage'), smallJson, changeMemberRole);
+  }
 
   // 9. Remove a member's access.
   app.delete('/api/projects/:id/members/:userId', requireProject('manage'), async (req, res) => {
@@ -707,20 +861,30 @@ export async function createApp({
     }
   });
 
-  // 10. Replace a member's object grants (object-scoped sharing).
+  // 10. Replace a member's object grants (per-document / object-scoped sharing).
   app.put('/api/projects/:id/members/:userId/grants', requireProject('manage'), smallJson, async (req, res) => {
     try {
+      const access = accessOf(res)!;
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const grants = Array.isArray(body.grants) ? body.grants : [];
+      const rawGrants = Array.isArray(body.grants) ? body.grants : [];
+      const validated = await validateScopeGrants(access.ownerId, param(req, 'id'), rawGrants);
+      if (!validated.ok) return res.status(400).json({ error: validated.error, code: 'invalid' });
       await memberships.replaceGrants({
         projectId: param(req, 'id'),
         userId: param(req, 'userId'),
-        grants: grants as never,
+        grants: validated.grants,
         grantedBy: res.locals.actorId as string,
+      });
+      await recordAudit(param(req, 'id'), res.locals.actorId as string, 'researcher', {
+        action: 'member.grants-updated',
+        objectKind: 'member',
+        objectId: param(req, 'userId'),
+        summary: 'Updated object sharing',
+        metadata: { grants: validated.grants },
       });
       return res.json({ success: true });
     } catch (error) {
-      return sendError(res, error, 'Failed to update the member grants');
+      return sendMembershipError(res, error, 'Failed to update the member grants');
     }
   });
 
@@ -754,20 +918,16 @@ export async function createApp({
         filter = { kind: objectKind, id: objectId };
       }
       const all = await comments.list(access.projectId, filter);
+      const canSeeThread = (kind: ObjectKind, id: string): boolean =>
+        access.role === 'owner' ||
+        access.scopeKind === 'project' ||
+        access.grants.some((grant) => grant.objectKind === kind && grant.objectId === id) ||
+        access.can('comment', { kind, id });
       const visible = all.filter(
-        (comment) =>
-          access.role === 'owner' ||
-          access.scopeKind === 'project' ||
-          comment.authorId === actorId ||
-          access.can('comment', { kind: comment.objectKind, id: comment.objectId }),
+        (comment) => comment.authorId === actorId || canSeeThread(comment.objectKind, comment.objectId),
       );
       const counts = await comments.countOpen(access.projectId);
-      const allowedCounts = counts.filter(
-        (count) =>
-          access.role === 'owner' ||
-          access.scopeKind === 'project' ||
-          access.can('comment', { kind: count.objectKind, id: count.objectId }),
-      );
+      const allowedCounts = counts.filter((count) => canSeeThread(count.objectKind, count.objectId));
       return res.json({
         comments: visible,
         counts: allowedCounts,
@@ -804,7 +964,7 @@ export async function createApp({
         snapshot: resolved.snapshot,
         parentId: typeof body.parentId === 'string' ? body.parentId : null,
       });
-      await recordAudit(access.projectId, res.locals.actorId as string, access.role === 'owner' ? 'researcher' : 'supervisor', {
+      await recordAudit(access.projectId, res.locals.actorId as string, actorKindForRole(access.role), {
         action: 'comment.created',
         objectKind: target.kind,
         objectId: target.id,
@@ -827,16 +987,15 @@ export async function createApp({
       }
       if (
         access.role !== 'owner' &&
-        access.scopeKind === 'objects' &&
         !access.can('comment', { kind: comment.objectKind, id: comment.objectId })
       ) {
-        return res.status(403).json({ error: 'That object is not shared with you.' });
+        return res.status(403).json({ error: 'You can comment only on objects shared with you.' });
       }
       const body = (req.body ?? {}) as Record<string, unknown>;
       const status = body.status === 'resolved' ? true : body.status === 'open' ? false : null;
       if (status === null) return res.status(400).json({ error: 'status must be open or resolved' });
       const updated = await comments.setStatus(access.projectId, comment.id, status, actorId);
-      await recordAudit(access.projectId, actorId, access.role === 'owner' ? 'researcher' : 'supervisor', {
+      await recordAudit(access.projectId, actorId, actorKindForRole(access.role), {
         action: status ? 'comment.resolved' : 'comment.reopened',
         objectKind: comment.objectKind,
         objectId: comment.objectId,
@@ -857,13 +1016,19 @@ export async function createApp({
       if (access.role !== 'owner' && comment.authorId !== actorId) {
         return res.status(403).json({ error: 'Only the author or the project owner can delete a comment.' });
       }
+      if (
+        access.role !== 'owner' &&
+        !access.can('comment', { kind: comment.objectKind, id: comment.objectId })
+      ) {
+        return res.status(403).json({ error: 'You can comment only on objects shared with you.' });
+      }
       if (comment.deletedAt !== null) return res.json({ success: true, comment });
       const updated = await comments.remove(access.projectId, comment.id, actorId);
       if (!updated) return res.status(404).json({ error: 'Comment not found' });
       const author = comment.authorName || comment.authorEmail || 'a member';
       const clean = comment.body.replace(/\s+/g, ' ').trim();
       const excerpt = clean.length > 80 ? `${clean.slice(0, 77)}…` : clean;
-      await recordAudit(access.projectId, actorId, access.role === 'owner' ? 'researcher' : 'supervisor', {
+      await recordAudit(access.projectId, actorId, actorKindForRole(access.role), {
         action: 'comment.deleted',
         objectKind: comment.objectKind,
         objectId: comment.objectId,
@@ -914,7 +1079,7 @@ export async function createApp({
                 : 'This invitation is no longer valid.';
         return res.status(400).json({ error: message, code: result.reason });
       }
-      await recordAudit(result.projectId, user.id, 'supervisor', {
+      await recordAudit(result.projectId, user.id, result.role === 'editor' ? 'editor' : result.role === 'viewer' ? 'viewer' : 'supervisor', {
         action: 'member.joined',
         objectKind: 'member',
         objectId: user.id,
@@ -954,7 +1119,7 @@ export async function createApp({
   app.post('/api/projects/:pid/documents', requireProject('edit'), documentJson, async (req, res) => {
     try {
       const document = await documents.create(res.locals.userId, param(req, 'pid'), req.body);
-      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, actorKindForRole(accessOf(res)!.role), {
         action: 'document.created',
         objectKind: 'document',
         objectId: document.id,
@@ -976,10 +1141,15 @@ export async function createApp({
     }
   });
 
-  app.put('/api/projects/:pid/documents/:id', requireProject('edit'), documentJson, async (req, res) => {
+  app.put(
+    '/api/projects/:pid/documents/:id',
+    requireProject('view'),
+    requireTarget('edit', 'document'),
+    documentJson,
+    async (req, res) => {
     try {
       const document = await documents.update(res.locals.userId, param(req, 'pid'), param(req, 'id'), req.body);
-      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, actorKindForRole(accessOf(res)!.role), {
         action: 'document.edited',
         objectKind: 'document',
         objectId: document.id,
@@ -990,13 +1160,18 @@ export async function createApp({
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to save document');
     }
-  });
+  },
+  );
 
-  app.delete('/api/projects/:pid/documents/:id', requireProject('edit'), async (req, res) => {
+  app.delete(
+    '/api/projects/:pid/documents/:id',
+    requireProject('view'),
+    requireTarget('edit', 'document'),
+    async (req, res) => {
     try {
       const removed = await documents.remove(res.locals.userId, param(req, 'pid'), param(req, 'id'));
       if (!removed) return res.status(404).json({ error: 'Document not found' });
-      await recordAudit(param(req, 'pid'), res.locals.actorId as string, 'researcher', {
+      await recordAudit(param(req, 'pid'), res.locals.actorId as string, actorKindForRole(accessOf(res)!.role), {
         action: 'document.removed',
         objectKind: 'document',
         objectId: param(req, 'id'),
@@ -1006,7 +1181,8 @@ export async function createApp({
     } catch (error) {
       return sendDocumentError(res, error, 'Failed to delete document');
     }
-  });
+  },
+  );
 
   app.get('/api/projects/:pid/backlinks', requireProject('view'), async (req, res) => {
     try {
@@ -1234,8 +1410,8 @@ export async function createApp({
     '/api/projects/:pid/datasets',
     createDatasetRouter({
       store: datasets,
-      audit: (projectId, actorId, event) =>
-        recordAudit(projectId, actorId, 'researcher', {
+      audit: async (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, await auditActorKindFor(projectId, actorId), {
           action: event.action,
           objectKind: event.objectKind,
           objectId: event.objectId,
@@ -1257,8 +1433,8 @@ export async function createApp({
     '/api/projects/:pid/analyses',
     createAnalysisRouter({
       store: analyses,
-      audit: (projectId, actorId, event) =>
-        recordAudit(projectId, actorId, 'researcher', {
+      audit: async (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, await auditActorKindFor(projectId, actorId), {
           action: event.action,
           objectKind: event.objectKind,
           objectId: event.objectId,
@@ -1280,8 +1456,8 @@ export async function createApp({
     '/api/projects/:pid/qualitative',
     createQualitativeRouter({
       store: qualitative,
-      audit: (projectId, actorId, event) =>
-        recordAudit(projectId, actorId, 'researcher', {
+      audit: async (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, await auditActorKindFor(projectId, actorId), {
           action: event.action,
           objectKind: event.objectKind,
           objectId: event.objectId,
@@ -1303,8 +1479,8 @@ export async function createApp({
     '/api/projects/:pid/protocols',
     createProtocolRouter({
       store: protocols,
-      audit: (projectId, actorId, event) =>
-        recordAudit(projectId, actorId, 'researcher', {
+      audit: async (projectId, actorId, event) =>
+        recordAudit(projectId, actorId, await auditActorKindFor(projectId, actorId), {
           action: event.action,
           objectKind: event.objectKind,
           objectId: event.objectId,

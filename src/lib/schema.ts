@@ -412,7 +412,7 @@ const COLLABORATION = `
 CREATE TABLE IF NOT EXISTS "project_member" (
   "projectId" TEXT NOT NULL,
   "userId"    TEXT NOT NULL,
-  "role"      TEXT NOT NULL,                       -- supervisor | viewer
+  "role"      TEXT NOT NULL,                       -- editor | reviewer | supervisor | viewer
   "scopeKind" TEXT NOT NULL DEFAULT 'project',     -- project | objects
   "invitedBy" TEXT NOT NULL,
   "createdAt" TEXT NOT NULL,
@@ -424,7 +424,7 @@ CREATE TABLE IF NOT EXISTS "project_invite" (
   "id"         TEXT PRIMARY KEY NOT NULL,
   "projectId"  TEXT NOT NULL,
   "email"      TEXT NOT NULL,                      -- lower-cased
-  "role"       TEXT NOT NULL,                      -- supervisor | viewer
+  "role"       TEXT NOT NULL,                      -- editor | reviewer | supervisor | viewer
   "scopeKind"  TEXT NOT NULL DEFAULT 'project',    -- project | objects
   "tokenHash"  TEXT NOT NULL UNIQUE,               -- SHA-256 of the emailed token
   "invitedBy"  TEXT NOT NULL,
@@ -441,7 +441,7 @@ CREATE TABLE IF NOT EXISTS "object_grant" (
   "userId"     TEXT NOT NULL,
   "objectKind" TEXT NOT NULL,                      -- node | document | library-entry
   "objectId"   TEXT NOT NULL,
-  "capability" TEXT NOT NULL,                      -- view | comment
+  "capability" TEXT NOT NULL,                      -- view | comment | edit
   "grantedBy"  TEXT NOT NULL,
   "createdAt"  TEXT NOT NULL,
   PRIMARY KEY ("projectId", "userId", "objectKind", "objectId", "capability")
@@ -473,7 +473,7 @@ CREATE TABLE IF NOT EXISTS "change_event" (
   "id"         TEXT PRIMARY KEY NOT NULL,
   "projectId"  TEXT NOT NULL,
   "actorId"    TEXT,
-  "actorKind"  TEXT NOT NULL,                      -- researcher | supervisor | ai | system
+  "actorKind"  TEXT NOT NULL,                      -- researcher | editor | viewer | supervisor | ai | system
   "action"     TEXT NOT NULL,
   "objectKind" TEXT,
   "objectId"   TEXT,

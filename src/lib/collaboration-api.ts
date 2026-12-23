@@ -6,13 +6,28 @@
  * dialog can show what went wrong without a try/catch at each call site.
  */
 
-export type MemberRole = 'owner' | 'supervisor' | 'viewer';
+export type MemberRole = 'owner' | 'editor' | 'reviewer' | 'supervisor' | 'viewer';
+export type MemberAccessRole = Exclude<MemberRole, 'owner'>;
+export type GrantCapability = 'view' | 'comment' | 'edit';
+export type GrantObjectKind = 'node' | 'document' | 'library-entry';
+
+export interface ProjectGrantInput {
+  readonly objectKind: GrantObjectKind;
+  readonly objectId: string;
+  readonly capability: GrantCapability;
+}
+
+export interface ProjectGrant extends ProjectGrantInput {
+  readonly userId: string;
+  readonly grantedBy: string;
+  readonly createdAt: string;
+}
 
 export interface ProjectMemberInfo {
   readonly userId: string;
   readonly email: string;
   readonly name: string;
-  readonly role: Exclude<MemberRole, 'owner'>;
+  readonly role: MemberAccessRole;
   readonly scopeKind: 'project' | 'objects';
   readonly createdAt: string;
 }
@@ -20,7 +35,7 @@ export interface ProjectMemberInfo {
 export interface ProjectInviteInfo {
   readonly id: string;
   readonly email: string;
-  readonly role: Exclude<MemberRole, 'owner'>;
+  readonly role: MemberAccessRole;
   readonly scopeKind: 'project' | 'objects';
   readonly expiresAt: string;
   readonly createdAt: string;
@@ -30,6 +45,7 @@ export interface ProjectMembers {
   readonly owner: { readonly userId: string; readonly name: string; readonly email: string } | null;
   readonly members: readonly ProjectMemberInfo[];
   readonly invites: readonly ProjectInviteInfo[];
+  readonly grants: readonly ProjectGrant[];
   readonly role: MemberRole;
   readonly scopeKind: 'project' | 'objects';
 }
@@ -37,7 +53,7 @@ export interface ProjectMembers {
 export interface InvitePreview {
   readonly projectId: string;
   readonly projectTitle: string;
-  readonly role: Exclude<MemberRole, 'owner'>;
+  readonly role: MemberAccessRole;
   readonly scopeKind: 'project' | 'objects';
   readonly invitedEmail: string;
   readonly matchesEmail: boolean;
@@ -72,18 +88,27 @@ export interface InviteResult {
   readonly url?: string;
 }
 
-/** Invite a supervisor or viewer by email. */
+/** Invite an editor, reviewer/commenter or viewer by email, optionally scoped to objects. */
 export async function inviteByEmail(
   projectId: string,
   email: string,
-  role: Exclude<MemberRole, 'owner'>,
+  role: MemberAccessRole,
+  options: {
+    readonly scopeKind?: 'project' | 'objects';
+    readonly scope?: readonly ProjectGrantInput[];
+  } = {},
 ): Promise<InviteResult> {
   try {
     const res = await fetch(`${base}/${encodeURIComponent(projectId)}/invites`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ email, role }),
+      body: JSON.stringify({
+        email,
+        role,
+        ...(options.scopeKind ? { scopeKind: options.scopeKind } : {}),
+        ...(options.scope ? { scope: options.scope } : {}),
+      }),
     });
     if (!res.ok) return { ok: false, message: await errorMessage(res, 'Could not send the invitation') };
     const body = (await res.json()) as { url?: string };
@@ -116,6 +141,52 @@ export async function removeMember(projectId: string, userId: string): Promise<b
     return res.ok || res.status === 404;
   } catch {
     return false;
+  }
+}
+
+/** Change an existing member's role (owner only). */
+export async function updateMemberRole(
+  projectId: string,
+  userId: string,
+  role: MemberAccessRole,
+): Promise<InviteResult> {
+  try {
+    const res = await fetch(
+      `${base}/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ role }),
+      },
+    );
+    if (!res.ok) return { ok: false, message: await errorMessage(res, 'Could not change that role') };
+    return { ok: true };
+  } catch {
+    return { ok: false, message: 'Could not reach the server' };
+  }
+}
+
+/** Replace one member's object/document grants (owner only). */
+export async function replaceMemberGrants(
+  projectId: string,
+  userId: string,
+  grants: readonly ProjectGrantInput[],
+): Promise<InviteResult> {
+  try {
+    const res = await fetch(
+      `${base}/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}/grants`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ grants }),
+      },
+    );
+    if (!res.ok) return { ok: false, message: await errorMessage(res, 'Could not update document access') };
+    return { ok: true };
+  } catch {
+    return { ok: false, message: 'Could not reach the server' };
   }
 }
 

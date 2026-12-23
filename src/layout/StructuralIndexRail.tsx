@@ -24,7 +24,7 @@ import {
 } from './panelIcons';
 import type { ViewMode } from './AppHeader';
 
-export type ProjectRole = 'owner' | 'supervisor' | 'viewer';
+export type ProjectRole = 'owner' | 'editor' | 'reviewer' | 'supervisor' | 'viewer';
 
 export interface ProjectItem {
   readonly id: string;
@@ -79,6 +79,8 @@ export interface StructuralIndexRailProps {
   readonly onOpenDocument?: (id: string) => void;
   readonly onNewDocument?: (() => void) | undefined;
   readonly onDeleteDocument?: ((id: string) => void) | undefined;
+  /** Per-document check for shared members whose delete access is limited to granted documents. */
+  readonly canDeleteDocument?: ((id: string) => boolean) | undefined;
   /** Current workspace view, used to mark the active extension. */
   readonly viewMode?: ViewMode;
   readonly onSelectView?: (mode: ViewMode) => void;
@@ -158,6 +160,7 @@ export function StructuralIndexRail({
   onOpenDocument,
   onNewDocument,
   onDeleteDocument,
+  canDeleteDocument,
   viewMode,
   onSelectView,
   canUseLibrary = true,
@@ -570,7 +573,7 @@ export function StructuralIndexRail({
                           <span className="font-sans text-[11px] text-muted shrink-0 group-hover:hidden">
                             {doc.wordCount} {doc.wordCount === 1 ? 'word' : 'words'}
                           </span>
-                          {onDeleteDocument && (
+                          {onDeleteDocument && (!canDeleteDocument || canDeleteDocument(doc.id)) && (
                             <button
                               type="button"
                               onClick={(e) => {
