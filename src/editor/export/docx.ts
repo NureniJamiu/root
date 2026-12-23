@@ -17,7 +17,9 @@ import {
   BorderStyle,
   Document,
   ExternalHyperlink,
+  Footer,
   FootnoteReferenceRun,
+  Header,
   HeadingLevel,
   ImageRun,
   LevelFormat,
@@ -60,6 +62,18 @@ export interface DocxExportInput {
   readonly citations?: CitationMode;
   /** Optional confirmed institutional formatting rules (margins, page size, font, spacing). */
   readonly formatting?: FormattingRules | null;
+  /** Core document properties. `author` is written only when the document is not anonymised. */
+  readonly metadata?: {
+    readonly author?: string;
+    readonly subject?: string;
+    readonly keywords?: readonly string[];
+  };
+  /** Omit author metadata, headers and footers (double-blind review). */
+  readonly anonymise?: boolean;
+  /** Running header for the submitted (non-anonymous) manuscript. */
+  readonly headerText?: string | null;
+  /** Running footer, typically the corresponding author's contact line. */
+  readonly footerText?: string | null;
 }
 
 function textRuns(runs: readonly Run[]): TextRun[] {
@@ -297,6 +311,10 @@ export async function documentToDocx({
   loadImage = async () => null,
   citations = 'notes',
   formatting = null,
+  metadata = {},
+  anonymise = false,
+  headerText = null,
+  footerText = null,
 }: DocxExportInput): Promise<Blob> {
   const writer = new DocxWriter(ideas, library, loadImage, citations);
   const body = await writer.blocks(content.content);
@@ -325,9 +343,37 @@ export async function documentToDocx({
         },
       }
     : undefined;
+  // A running head/foot can carry names and contact details, so it is never
+  // written into an anonymised copy.
+  const runningHeader =
+    !anonymise && headerText?.trim()
+      ? new Header({
+          children: [
+            new Paragraph({
+              alignment: AlignmentType.RIGHT,
+              children: [new TextRun({ text: headerText.trim(), size: 18, color: '666666' })],
+            }),
+          ],
+        })
+      : null;
+  const runningFooter =
+    !anonymise && footerText?.trim()
+      ? new Footer({
+          children: [
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              children: [new TextRun({ text: footerText.trim(), size: 18, color: '666666' })],
+            }),
+          ],
+        })
+      : null;
   const doc = new Document({
     title: title.trim() || 'Untitled document',
-    creator: 'Root',
+    creator: anonymise ? 'Anonymous' : (metadata.author ?? 'Root'),
+    lastModifiedBy: anonymise ? 'Anonymous' : (metadata.author ?? 'Root'),
+    description: anonymise ? '' : (metadata.subject ?? ''),
+    ...(anonymise ? {} : metadata.subject ? { subject: metadata.subject } : {}),
+    ...(anonymise ? {} : metadata.keywords?.length ? { keywords: metadata.keywords.join(', ') } : {}),
     ...(formatting
       ? {
           styles: {
@@ -360,7 +406,14 @@ export async function documentToDocx({
       ],
     },
     footnotes: writer.footnotes,
-    sections: [{ ...(sectionPage ? { properties: { page: sectionPage } } : {}), children }],
+    sections: [
+      {
+        ...(sectionPage ? { properties: { page: sectionPage } } : {}),
+        ...(runningHeader ? { headers: { default: runningHeader } } : {}),
+        ...(runningFooter ? { footers: { default: runningFooter } } : {}),
+        children,
+      },
+    ],
   });
   return Packer.toBlob(doc);
 }

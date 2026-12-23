@@ -13,7 +13,7 @@
  */
 
 import type { JSONContent } from '@tiptap/core';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFName, StandardFonts, rgb } from 'pdf-lib';
 import type { PDFFont, PDFPage } from 'pdf-lib';
 
 import type { Node } from '../../data';
@@ -45,6 +45,18 @@ export interface PdfExportInput {
   readonly loadImage?: (src: string) => Promise<LoadedImage | null>;
   readonly citations?: CitationMode;
   readonly layout?: PdfLayoutConfig;
+  /** Core document properties. `author` is written only when the document is not anonymised. */
+  readonly metadata?: {
+    readonly author?: string;
+    readonly subject?: string;
+    readonly keywords?: readonly string[];
+  };
+  /** Strip author metadata, running headers and footers (double-blind review). */
+  readonly anonymise?: boolean;
+  /** Running header for the submitted (non-anonymous) manuscript. */
+  readonly headerText?: string | null;
+  /** Running footer, typically the corresponding author's contact line. */
+  readonly footerText?: string | null;
 }
 
 const MM_TO_PT = 72 / 25.4;
@@ -730,6 +742,35 @@ class PdfWriter {
       });
     });
   }
+
+  /** Running head and contact line; callers pass null for an anonymised copy. */
+  drawRunningText(headerText: string | null, footerText: string | null): void {
+    const size = 9;
+    for (const page of this.pdfDoc.getPages()) {
+      if (headerText?.trim()) {
+        const text = safeTextForFont(headerText.trim(), this.fonts.regular);
+        const width = this.fonts.regular.widthOfTextAtSize(text, size);
+        page.drawText(text, {
+          x: this.pageWidth - this.marginRight - width,
+          y: this.pageHeight - this.marginTop * 0.5,
+          font: this.fonts.regular,
+          size,
+          color: MUTED,
+        });
+      }
+      if (footerText?.trim()) {
+        const text = safeTextForFont(footerText.trim(), this.fonts.regular);
+        const width = this.fonts.regular.widthOfTextAtSize(text, size);
+        page.drawText(text, {
+          x: (this.pageWidth - width) / 2,
+          y: Math.max(16, this.marginBottom * 0.8),
+          font: this.fonts.regular,
+          size,
+          color: MUTED,
+        });
+      }
+    }
+  }
 }
 
 /** Build the document as a paginated `.pdf` Blob. */
@@ -741,11 +782,29 @@ export async function documentToPdf({
   loadImage = async () => null,
   citations = 'notes',
   layout = {},
+  metadata = {},
+  anonymise = false,
+  headerText = null,
+  footerText = null,
 }: PdfExportInput): Promise<Blob> {
   const pdfDoc = await PDFDocument.create();
   const cleanTitle = title.trim() || 'Untitled document';
   pdfDoc.setTitle(cleanTitle);
-  pdfDoc.setCreator('Root');
+  if (anonymise) {
+    // The Info dictionary is part of the file a reviewer receives: no author,
+    // contact details or keywords, and no XMP packet that could carry them.
+    pdfDoc.setAuthor('');
+    pdfDoc.setCreator('Anonymous');
+    pdfDoc.setProducer('Root');
+    pdfDoc.setSubject('');
+    pdfDoc.setKeywords([]);
+    pdfDoc.catalog.delete(PDFName.of('Metadata'));
+  } else {
+    pdfDoc.setCreator('Root');
+    if (metadata.author?.trim()) pdfDoc.setAuthor(metadata.author.trim());
+    if (metadata.subject?.trim()) pdfDoc.setSubject(metadata.subject.trim());
+    if (metadata.keywords?.length) pdfDoc.setKeywords([...metadata.keywords]);
+  }
 
   const sans = layout.fontFamily === 'sans';
   const fonts: FontSet = {
@@ -819,6 +878,7 @@ export async function documentToPdf({
   }
 
   writer.drawPageNumbers();
+  writer.drawRunningText(anonymise ? null : headerText, anonymise ? null : footerText);
 
   const bytes = await pdfDoc.save();
   return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {

@@ -22,6 +22,7 @@ import { LearnLink } from '../ui/LearnLink';
 import { showError, showLoading, showSuccess } from './Toasts';
 import type { RegionDiffPreview } from '../editor/reverseSync';
 import { SectionDiffModal } from '../editor/SectionSyncPanel';
+import { SubmissionDialog } from './SubmissionDialog';
 import type { DocumentStructure } from '../editor/structure';
 import { DOCUMENT_TEMPLATES } from '../editor/templates';
 import type { DocumentSummary } from '../lib/documents-api';
@@ -258,6 +259,7 @@ export function DocumentPane({
   const [showOutline, setShowOutline] = useState(readOutlinePref);
   const [showChapters, setShowChapters] = useState(false);
   const [showFormatting, setShowFormatting] = useState(false);
+  const [showSubmission, setShowSubmission] = useState(false);
   const [activeFormattingProfile, setActiveFormattingProfile] = useState<FormattingProfile | null>(null);
   const [chapterDiff, setChapterDiff] = useState<{
     readonly preview: RegionDiffPreview;
@@ -433,12 +435,23 @@ export function DocumentPane({
               Outline
             </button>
             {!readOnly && (
-              <ExportMenu
-                docs={docs}
-                formattingRules={
-                  activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.rules : null
-                }
-              />
+              <>
+                <ExportMenu
+                  docs={docs}
+                  formattingRules={
+                    activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.rules : null
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSubmission(true)}
+                  className="h-7 px-2 rounded-[6px] font-sans text-[11px] transition-colors cursor-pointer shrink-0 text-muted hover:text-ink-strong hover:bg-sunken"
+                  title="Build a submission package: cover letter, title page and anonymised manuscript"
+                  data-testid="btn-doc-submit"
+                >
+                  Submit
+                </button>
+              </>
             )}
           </>
         ) : (
@@ -504,6 +517,25 @@ export function DocumentPane({
           activeProfile={activeFormattingProfile}
           onSelectProfile={handleSelectFormattingProfile}
           onClose={() => setShowFormatting(false)}
+        />
+      )}
+
+      {active && showSubmission && projectId && (
+        <SubmissionDialog
+          projectId={projectId}
+          documentId={active.id}
+          title={active.title}
+          rules={
+            activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.rules : null
+          }
+          formattingProfileId={
+            activeFormattingProfile?.status === 'confirmed' ? activeFormattingProfile.id : null
+          }
+          prepare={async () => {
+            await docs.flush();
+            return docs.current();
+          }}
+          onClose={() => setShowSubmission(false)}
         />
       )}
 

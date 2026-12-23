@@ -446,9 +446,10 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         stmt(`DELETE FROM document_link WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
         stmt(`DELETE FROM document_region WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
         stmt(`DELETE FROM document_structure WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
+        stmt(`DELETE FROM submission_package WHERE documentId = ? AND ${owned}`, id, id, projectId, userId),
         stmt('DELETE FROM document WHERE id = ? AND projectId = ? AND userId = ?', id, projectId, userId),
       ]);
-      return results[3]!.changes > 0;
+      return results[4]!.changes > 0;
     },
 
     /**
@@ -461,6 +462,7 @@ export function createDocumentStore(sql: Sql, blobs?: BlobStore) {
         stmt('DELETE FROM document_link WHERE projectId = ?', projectId),
         stmt('DELETE FROM document_region WHERE projectId = ?', projectId),
         stmt('DELETE FROM document_structure WHERE projectId = ?', projectId),
+        stmt('DELETE FROM submission_package WHERE projectId = ?', projectId),
         stmt('DELETE FROM formatting_profile WHERE projectId = ?', projectId),
         stmt('DELETE FROM document WHERE projectId = ?', projectId),
         stmt('DELETE FROM project_asset WHERE projectId = ?', projectId),
