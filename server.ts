@@ -65,11 +65,13 @@ const e2eMocks = e2eMocksEnabled(process.env);
 const effectiveEnv = e2eMocks ? e2eMockEnv(process.env) : process.env;
 const e2eRegistryFetch = e2eMocks ? createE2eRegistryFetch() : undefined;
 const e2eBuildModel = e2eMocks ? createE2eBuildModel() : undefined;
+// Shared by the AI routes and the background OCR calls so both draw from one budget.
+const aiLimiter = createRateLimiter(10, 60_000);
 
 const app = await createApp({
   sql,
   auth: createAuth({ database: db, appUrl: process.env.VITE_APP_URL ?? 'http://localhost:5173' }),
-  aiLimiter: createRateLimiter(10, 60_000),
+  aiLimiter,
   env: effectiveEnv,
   analysisRunner: createNodeAnalysisRunner(),
   ...(e2eRegistryFetch ? { registryFetch: e2eRegistryFetch } : {}),
@@ -110,6 +112,7 @@ if (ingestionLoopEnabled(process.env)) {
       sql,
       blobs,
       env: effectiveEnv,
+      limiter: aiLimiter,
       ...(e2eRegistryFetch ? { fetch: e2eRegistryFetch } : {}),
       ...(e2eBuildModel ? { buildModel: e2eBuildModel } : {}),
     }),

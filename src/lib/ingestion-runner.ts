@@ -31,10 +31,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { BlobStore } from './blob-store';
-import { createSqlAiStore } from './ai/ai-store';
-import type { AiStore } from './ai/ai-store';
+import { createRateLimiter, createSqlAiStore } from './ai/ai-store';
+import type { AiStore, RateLimiter } from './ai/ai-store';
 import { createAiEvidenceExtractor } from './ai/extract-persist';
 import type { AiEvidenceExtractorOptions } from './ai/extract-persist';
+import { createAiOcrAdapter } from './ai/ocr';
 import { isPlan } from './ai/plans';
 import { readAiEnv } from './ai/providers';
 import type { FetchLike } from './ai/web-search';
@@ -56,6 +57,7 @@ import type {
 } from './ingestion';
 import { createLibraryStore } from './library-store';
 import type { IngestionJob, LibraryStore } from './library-store';
+import type { OcrAdapter } from './ocr';
 import { createScholarlyRegistry, readRegistryEnv } from './scholarly-registry';
 import type { Sql } from './sql';
 
@@ -80,7 +82,14 @@ export interface IngestionDepsInput {
   readonly clock?: Clock;
   /** Swappable for tests: overrides the default AI evidence extractor. */
   readonly extractor?: EvidenceExtractor;
-  /** Swappable for tests / E2E_MOCKS: overrides the LanguageModel builder for `ai.extract`. */
+  /** Swappable for tests: overrides the default OCR adapter. */
+  readonly ocr?: OcrAdapter;
+  /**
+   * Per-minute AI request limiter shared with the `/api/ai` routes. Defaults
+   * to an in-process limiter matching the Worker binding (10 a minute).
+   */
+  readonly limiter?: RateLimiter;
+  /** Swappable for tests / E2E_MOCKS: overrides the LanguageModel builder for `ai.extract` and `ai.ocr`. */
   readonly buildModel?: AiEvidenceExtractorOptions['buildModel'];
 }
 
@@ -89,7 +98,8 @@ export interface IngestionDepsInput {
  * runtimes. The Library_Store is `createLibraryStore(sql, blobs)` — the same
  * construction `src/lib/app.ts` uses for the request path — so the runner's
  * store and the API's store are one store over one `Sql`. Wires the real AI
- * evidence extractor (`ai.extract`) into `extracting` unless overridden.
+ * evidence extractor (`ai.extract`) into `extracting` and the real OCR adapter
+ * (`ai.ocr`) into `processing` unless overridden.
  */
 export function ingestionDeps(input: IngestionDepsInput): StageDeps {
   const fetchImpl: FetchLike = input.fetch ?? ((url, init) => fetch(url, init));
@@ -99,13 +109,27 @@ export function ingestionDeps(input: IngestionDepsInput): StageDeps {
     : isProduction
       ? 'free'
       : 'pro';
+  const aiStore = createSqlAiStore(input.sql);
+  const aiEnv = readAiEnv(input.env);
+  const keySecret = input.env.AI_KEY_SECRET || input.env.BETTER_AUTH_SECRET || 'root-development-only-secret';
+  const limiter = input.limiter ?? createRateLimiter(10, 60_000);
   const extractor =
     input.extractor ??
     createAiEvidenceExtractor({
-      aiStore: createSqlAiStore(input.sql),
-      env: readAiEnv(input.env),
-      keySecret: input.env.AI_KEY_SECRET || input.env.BETTER_AUTH_SECRET || 'root-development-only-secret',
+      aiStore,
+      env: aiEnv,
+      keySecret,
       defaultPlan,
+      ...(input.buildModel ? { buildModel: input.buildModel } : {}),
+    });
+  const ocr =
+    input.ocr ??
+    createAiOcrAdapter({
+      aiStore,
+      env: aiEnv,
+      keySecret,
+      defaultPlan,
+      limiter,
       ...(input.buildModel ? { buildModel: input.buildModel } : {}),
     });
   return {
@@ -117,6 +141,7 @@ export function ingestionDeps(input: IngestionDepsInput): StageDeps {
     fetch: fetchImpl,
     clock: input.clock ?? systemClock,
     extractor,
+    ocr,
   };
 }
 

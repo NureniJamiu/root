@@ -73,7 +73,16 @@ import {
   PDF_MAX_PAGES,
   PdfExtractError,
 } from './pdf-extract';
-import type { ExtractedPage, ExtractPdfOptions, PaperText } from './pdf-extract';
+import type { ExtractedPage, ExtractPdfOptions, PaperText, SourceBlock } from './pdf-extract';
+import {
+  OCR_MAX_PAGES,
+  OCR_TOTAL_TIMEOUT_MS,
+  OcrError,
+  blocksFromOcrText,
+  extractScannedPagePdfs,
+  ocrStatusFor,
+} from './ocr';
+import type { OcrAdapter, OcrNote } from './ocr';
 import {
   INGESTION_STAGES,
   nextStage,
@@ -241,6 +250,11 @@ export interface StageDeps {
   readonly clock: Clock;
   /** The AI extractor for `extracting`; defaults to {@link noopExtractor}. */
   readonly extractor?: EvidenceExtractor;
+  /**
+   * The OCR adapter for image-only pages in `processing`; when absent, an
+   * all-scanned PDF falls back to metadata-only with an OCR-unavailable notice.
+   */
+  readonly ocr?: OcrAdapter;
   /** The open-access fetcher for `ingesting`; defaults to {@link noopFullTextFetcher}. */
   readonly fullText?: FullTextFetcher;
   /** The embedding model name library passages are indexed for, else `null`. */
@@ -399,19 +413,27 @@ async function findDuplicateBySha(
  * notes.
  *
  * Reads the stored Original_File, runs the injected PDF adapter to get per-page
- * grouped blocks, builds a Paper_Text through the pure {@link buildPaperText}
- * (so the offset invariant holds by construction, Requirement 5.7), and stores
- * it with `addPaperTextVersion` — always a new version numbered one higher than
- * the last, never a rewrite (Requirements 5.5, 10.9). It then seeds the ten
+ * grouped blocks, and builds a Paper_Text through the pure
+ * {@link buildPaperText} (so the offset invariant holds by construction,
+ * Requirement 5.7). Image-only pages (scans) are sent page by page to the
+ * injected {@link OcrAdapter}: a running notice is stored on the entry while
+ * OCR works, recognised text replaces only those pages in reading order, and
+ * `buildPaperText` assigns their original page numbers and `[start, end)`
+ * offsets exactly as for a text layer. The result is stored with
+ * `addPaperTextVersion` — always a new version numbered one higher than the
+ * last, never a rewrite (Requirements 5.5, 10.9). It then seeds the ten
  * non-`publication` Dimensions to `pending` (Requirement 11.3) and records the
- * not-extractable pages (Requirement 5.6) and the >400-page cut (Requirement
- * 5.8) on the entry.
+ * not-extractable pages (Requirement 5.6), OCR status, and the >400-page cut
+ * (Requirement 5.8) on the entry.
  *
- * Per the design's error handling, a {@link PdfExtractError} fails the job with
- * its plain-language reason (Requirement 5.10); the design's metadata-only
- * fallback for an unreadable file is driven by the Entry_Point / attach flow,
- * not silently here, so `processing` surfaces the failure for retry and keeps
- * the Original_File and earlier versions unchanged.
+ * OCR failures, plan/quota/rate-limit refusals and exceeded limits are
+ * recoverable (issue #33): the failure is recorded in the page notes, and a
+ * PDF with no readable text left at all falls back to `metadata-only` with the
+ * metadata-only Evidence_Record and a succeeded job instead of failing.
+ *
+ * A {@link PdfExtractError} (corrupt / password-protected / non-PDF) still
+ * fails the job with its plain-language reason (Requirement 5.10); the
+ * Original_File and earlier versions stay unchanged.
  *
  * Idempotent in the resume sense: the runner never re-enters a completed
  * `processing`; were it re-entered, it would append a further version rather
@@ -430,14 +452,181 @@ export async function processing(deps: StageDeps, input: StageInput): Promise<St
     throw new StageError('processing', 'The file could not be processed because it is missing.');
   }
 
-  let paper: PaperText;
+  let pages: ExtractedPage[];
   try {
-    const pages = await deps.pdf.extractPages(original.bytes, { maxPages: PDF_MAX_PAGES });
-    paper = buildPaperText(pages);
+    pages = await deps.pdf.extractPages(original.bytes, { maxPages: PDF_MAX_PAGES });
   } catch (err) {
     const reason =
       err instanceof PdfExtractError ? err.reason : 'That file could not be processed as a PDF.';
     throw new StageError('processing', reason);
+  }
+
+  let finalPages = pages;
+  let ocrNote: OcrNote | null = null;
+
+  const needed = pages
+    .map((page, index) => ({ page, pageNumber: index + 1 }))
+    .filter(({ page }) => !page.blocks.some((block) => block.text.trim() !== ''))
+    .map(({ pageNumber }) => pageNumber);
+
+  if (needed.length > 0) {
+    const targetPages = needed.slice(0, OCR_MAX_PAGES);
+    const overLimit = needed.length > OCR_MAX_PAGES;
+    const overLimitReason =
+      overLimit ? `OCR reads at most ${OCR_MAX_PAGES} scanned pages per document.` : undefined;
+
+    const recognized = new Map<number, SourceBlock[]>();
+    const readPages = new Set<number>();
+    const recognizedPages: number[] = [];
+    const failedPages: number[] = [];
+    let failure: OcrError | null = null;
+
+    const pagesWithRecognized = (): ExtractedPage[] =>
+      pages.map((page, index) => {
+        const blocks = recognized.get(index + 1);
+        return blocks ? { blocks, extractable: true } : page;
+      });
+    const runningNote = (): OcrNote => ({
+      status: 'running',
+      pages: targetPages,
+      ...(recognizedPages.length > 0 ? { recognizedPages: [...recognizedPages] } : {}),
+      ...(overLimitReason ? { reason: overLimitReason } : {}),
+    });
+
+    // Clear status while OCR runs: the entry stays `processing` and its page
+    // notes carry the running notice, refreshed as pages are read.
+    await store.update(input.userId, entry.id, {
+      pageNotes: pageNotesOf(buildPaperText(pages), runningNote()),
+    });
+
+    if (!deps.ocr) {
+      failure = new OcrError('unavailable', 'Text recognition (OCR) is not set up on this server.');
+      failedPages.push(...targetPages);
+    } else {
+      let pagePdfs: Map<number, Uint8Array> | null = null;
+      try {
+        const split = await extractScannedPagePdfs(original.bytes, targetPages);
+        pagePdfs = new Map(split.map((item) => [item.pageNumber, item.bytes]));
+      } catch (err) {
+        failure =
+          err instanceof OcrError
+            ? err
+            : new OcrError('failed', 'The scanned pages could not be prepared for OCR.');
+        failedPages.push(...targetPages);
+      }
+
+      if (pagePdfs) {
+        const overall = new AbortController();
+        const overallTimer = setTimeout(() => overall.abort(), OCR_TOTAL_TIMEOUT_MS);
+        try {
+          for (const pageNumber of targetPages) {
+            if (overall.signal.aborted) {
+              failure = new OcrError(
+                'timeout',
+                'Text recognition (OCR) ran out of time before every scanned page was read.',
+              );
+              break;
+            }
+            const pageBytes = pagePdfs.get(pageNumber);
+            if (!pageBytes) {
+              failure = new OcrError('failed', `Page ${pageNumber} could not be prepared for OCR.`);
+              failedPages.push(pageNumber);
+              break;
+            }
+            try {
+              const text = await deps.ocr.recognizePage({
+                userId: input.userId,
+                entryId: entry.id,
+                plan: input.context.plan,
+                pageNumber,
+                pageBytes,
+                signal: overall.signal,
+              });
+              readPages.add(pageNumber);
+              const blocks = blocksFromOcrText(text);
+              if (blocks.length > 0) {
+                recognized.set(pageNumber, blocks);
+                recognizedPages.push(pageNumber);
+              }
+            } catch (err) {
+              failure =
+                err instanceof OcrError
+                  ? err
+                  : new OcrError('failed', `Text recognition (OCR) could not read page ${pageNumber}.`);
+              failedPages.push(pageNumber);
+              break;
+            }
+            // Keep the running notice's progress current while polling clients
+            // watch the entry.
+            if (pageNumber !== targetPages[targetPages.length - 1]) {
+              await store.update(input.userId, entry.id, {
+                pageNotes: pageNotesOf(buildPaperText(pagesWithRecognized()), runningNote()),
+              });
+            }
+          }
+        } finally {
+          clearTimeout(overallTimer);
+        }
+      }
+
+      // Pages after a failure stopped the loop are unread too.
+      if (failure) {
+        for (const pageNumber of targetPages) {
+          if (!readPages.has(pageNumber) && !failedPages.includes(pageNumber)) {
+            failedPages.push(pageNumber);
+          }
+        }
+      }
+    }
+
+    failedPages.sort((a, b) => a - b);
+    finalPages = pagesWithRecognized();
+
+    if (failure) {
+      ocrNote = {
+        status: ocrStatusFor(failure),
+        pages: targetPages,
+        ...(recognizedPages.length > 0 ? { recognizedPages: [...recognizedPages] } : {}),
+        ...(failedPages.length > 0 ? { failedPages } : {}),
+        reason: failure.reason,
+      };
+    } else if (overLimit) {
+      ocrNote = {
+        status: 'limited',
+        pages: targetPages,
+        ...(recognizedPages.length > 0 ? { recognizedPages: [...recognizedPages] } : {}),
+        ...(failedPages.length > 0 ? { failedPages } : {}),
+        ...(overLimitReason ? { reason: overLimitReason } : {}),
+      };
+    } else {
+      ocrNote = {
+        status: 'completed',
+        pages: targetPages,
+        ...(recognizedPages.length > 0 ? { recognizedPages: [...recognizedPages] } : {}),
+        ...(failedPages.length > 0 ? { failedPages } : {}),
+      };
+    }
+  }
+
+  const paper = buildPaperText(finalPages);
+  const notes = pageNotesOf(paper, ocrNote);
+
+  // No readable text anywhere (e.g. a scanned PDF whose OCR failed, was not
+  // configured, or exceeded limits): fall back to metadata-only rather than
+  // storing an empty full-text version.
+  if (needed.length > 0 && paper.fullText.trim() === '') {
+    await store.update(input.userId, entry.id, {
+      contentState: 'metadata-only',
+      pageNotes: notes,
+    });
+    const record = await store.setMetadataOnlyRecord(input.userId, entry.id);
+    if (record === null) {
+      throw new StageError('processing', 'The library entry for this job no longer exists.');
+    }
+    const reason = ocrNote?.reason
+      ? `No readable text was found (${ocrNote.reason})`
+      : 'No readable text could be extracted from this PDF.';
+    return { outcome: 'succeed', reason };
   }
 
   const stored = await store.addPaperTextVersion(
@@ -456,7 +645,7 @@ export async function processing(deps: StageDeps, input: StageInput): Promise<St
   await store.ensurePendingDimensions(input.userId, entry.id);
   await store.update(input.userId, entry.id, {
     contentState: 'full-text',
-    pageNotes: pageNotesOf(paper),
+    pageNotes: notes,
   });
 
   return ADVANCE;
@@ -464,18 +653,22 @@ export async function processing(deps: StageDeps, input: StageInput): Promise<St
 
 /**
  * The page-note string stored on the entry: the not-extractable page numbers
- * (for the "OCR not available yet" notice, Requirement 5.6) and, when the PDF
- * exceeded {@link PDF_MAX_PAGES}, the total page count and the dropped-page cut
- * (Requirement 5.8). `null` when there is nothing to note, so a clean document
- * records no note. Stored as JSON so the detail route (task 8.1) can render it.
+ * (Requirement 5.6), the OCR notice while/after reading scanned pages, and,
+ * when the PDF exceeded {@link PDF_MAX_PAGES}, the total page count and the
+ * dropped-page cut (Requirement 5.8). `null` when there is nothing to note, so
+ * a clean document records no note. Stored as JSON so the detail route and UI
+ * can render it.
  */
-export function pageNotesOf(paper: PaperText): string | null {
-  const hasNotes = paper.notExtractablePages.length > 0 || paper.droppedPages.length > 0;
+export function pageNotesOf(paper: PaperText, ocr: OcrNote | null = null): string | null {
+  const hasOcr = ocr !== null && ocr.pages.length > 0;
+  const hasNotes =
+    paper.notExtractablePages.length > 0 || paper.droppedPages.length > 0 || hasOcr;
   if (!hasNotes) return null;
   return JSON.stringify({
     notExtractablePages: paper.notExtractablePages,
     totalPageCount: paper.totalPageCount,
     droppedPages: paper.droppedPages,
+    ...(hasOcr ? { ocr } : {}),
   });
 }
 

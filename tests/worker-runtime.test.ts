@@ -26,6 +26,7 @@ import { addNode, emptyCanvas, updateNode } from '../src/data/mutators';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WRANGLER = path.join(ROOT, 'node_modules', '.bin', 'wrangler');
 const SAMPLE_PDF = path.join(ROOT, 'e2e', 'fixtures', 'sample-paper.pdf');
+const SCANNED_PDF = path.join(ROOT, 'e2e', 'fixtures', 'scanned-paper.pdf');
 const PAPER_TITLE = 'Structured Synthesis Improves Evidence Recall in Literature Reviews';
 
 interface CapturedRequest {
@@ -93,6 +94,26 @@ async function startFakeServices(): Promise<FakeServices> {
       }
 
       if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
+        // Scanned-page OCR sends one page PDF as a file content part. Answer
+        // with structured OCR text for the page named in the part.
+        if (raw.includes('"type":"file"')) {
+          const page = /page-(\d+)\.pdf/.exec(raw)?.[1] ?? '1';
+          const text = `Scanned page ${page} heading\n\nRecognised text from scanned page ${page} in the Worker runtime.`;
+          return json(200, {
+            id: `chatcmpl-worker-ocr-${page}`,
+            object: 'chat.completion',
+            created: 1700000000,
+            model: 'llama3.2',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: JSON.stringify({ text }) },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 10, completion_tokens: 8, total_tokens: 18 },
+          });
+        }
         // OpenAI-compatible (Ollama) chat completion with the empty structured
         // extraction output — enough for the pipeline to finish ingest+extract.
         return json(200, {
@@ -484,5 +505,88 @@ describe('Worker runtime integration', () => {
       ),
     ).toBe(true);
     expect(services.requests.some((request) => request.url === '/v1/chat/completions')).toBe(true);
+  }, 90_000);
+
+  it('reads an uploaded scanned PDF with OCR in the Worker runtime and keeps page anchors exact', async () => {
+    const client = new WorkerClient(workerOrigin);
+    await signUp(client, `worker-ocr-${Date.now()}@example.com`);
+    const canvas = emptyCanvas();
+    const createdProject = await client.json<{ id: string }>('/api/projects', {
+      json: { id: canvas.id, title: 'Scanned library project', canvas },
+    });
+    expect(createdProject.status, JSON.stringify(createdProject.data)).toBe(201);
+    const projectId = createdProject.data.id ?? canvas.id;
+
+    const pdf = fs.readFileSync(SCANNED_PDF);
+    const upload = await client.json<{
+      entry: { id: string; contentState: string };
+      job: { id: string; status: string };
+    }>('/api/library/entries', {
+      method: 'POST',
+      headers: { 'content-type': 'application/pdf', 'x-project-id': projectId },
+      body: pdf,
+    });
+    expect(upload.status, JSON.stringify(upload.data)).toBe(201);
+    const entryId = upload.data.entry.id;
+
+    const requestsBefore = services.requests.length;
+    const cron = await client.request('/__scheduled?cron=*+*+*+*+*');
+    expect(cron.status).toBe(200);
+
+    let detail: {
+      contentState: string;
+      pageNotes: string | null;
+      job?: { status: string; stage: string; reason?: string | null } | null;
+    } | null = null;
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const res = await client.json<typeof detail>(`/api/library/entries/${entryId}`);
+      expect(res.status).toBe(200);
+      detail = res.data;
+      if (detail?.job?.status === 'succeeded' && detail.contentState === 'full-text') break;
+      if (detail?.job?.status === 'failed') {
+        throw new Error(`scanned ingestion failed: ${JSON.stringify(detail)}\n${workerLogs}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    expect(detail?.job?.status).toBe('succeeded');
+    expect(detail?.contentState).toBe('full-text');
+    expect(JSON.parse(detail?.pageNotes ?? '{}')).toMatchObject({
+      notExtractablePages: [],
+      ocr: {
+        status: 'completed',
+        pages: [1, 2],
+        recognizedPages: [1, 2],
+      },
+    });
+
+    // OCR sent both single-page PDFs to the configured model through fetch.
+    const ocrRequests = services.requests
+      .slice(requestsBefore)
+      .filter((request) => request.url === '/v1/chat/completions')
+      .map((request) => JSON.stringify(request.body));
+    expect(ocrRequests.some((body) => body.includes('page-1.pdf'))).toBe(true);
+    expect(ocrRequests.some((body) => body.includes('page-2.pdf'))).toBe(true);
+
+    const textRes = await client.json<{
+      fullText: string;
+      pageCount: number;
+      blocks: Array<{ kind: string; page: number; start: number; end: number }>;
+    }>(`/api/library/entries/${entryId}/text`);
+    expect(textRes.status, JSON.stringify(textRes.data)).toBe(200);
+    const { fullText, blocks } = textRes.data;
+    expect(textRes.data.pageCount).toBe(2);
+    expect(blocks.map((block) => block.page)).toEqual([1, 1, 2, 2]);
+    expect(blocks.map((block) => fullText.slice(block.start, block.end))).toEqual([
+      'Scanned page 1 heading',
+      'Recognised text from scanned page 1 in the Worker runtime.',
+      'Scanned page 2 heading',
+      'Recognised text from scanned page 2 in the Worker runtime.',
+    ]);
+    for (const block of blocks) {
+      expect(block.start).toBeGreaterThanOrEqual(0);
+      expect(block.end).toBeGreaterThan(block.start);
+      expect(block.end).toBeLessThanOrEqual(fullText.length);
+    }
   }, 90_000);
 });

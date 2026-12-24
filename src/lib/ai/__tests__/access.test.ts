@@ -25,10 +25,13 @@ describe('plans', () => {
   });
 
   it('gates the M1 evidence features per plan', () => {
-    // ai.extract is on both plans (decisions D5, E9).
+    // ai.extract and scanned-PDF OCR are on both plans (decisions D5, E9).
     expect(planAllows('free', 'ai.extract')).toBe(true);
     expect(planAllows('pro', 'ai.extract')).toBe(true);
     expect(cheapestPlanFor('ai.extract')).toBe('free');
+    expect(planAllows('free', 'ai.ocr')).toBe(true);
+    expect(planAllows('pro', 'ai.ocr')).toBe(true);
+    expect(cheapestPlanFor('ai.ocr')).toBe('free');
     // ai.discover and ai.observe are Pro only, matching ai.research/ai.review.
     expect(planAllows('free', 'ai.discover')).toBe(false);
     expect(planAllows('pro', 'ai.discover')).toBe(true);
