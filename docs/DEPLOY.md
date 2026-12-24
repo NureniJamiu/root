@@ -106,6 +106,27 @@ never deploy. It needs two secrets, set once:
 
 Secrets set with `wrangler secret put` stay on the Worker; deploys keep them.
 
+## Scanned PDFs (OCR)
+
+Image-only pages are read with the configured fast AI model by sending one
+single-page PDF per request. This runs inside the Worker (no native binary or
+canvas), uses the shared per-person `AI_LIMITER` binding, and counts each page
+as one `ai.ocr` action for the monthly allowance unless the person supplied
+their own API key for that provider. `ai.ocr` is included on both Free and Pro.
+
+Use a model that accepts PDF file input (for example Gemini, Claude, or a
+multimodal Ollama model). Limits are defined in `src/lib/ocr.ts`:
+
+- at most 20 scanned pages per document (remaining image-only pages stay noted
+  as not extractable);
+- 30 seconds per page and 90 seconds total per document;
+- 8 MB per single-page PDF and 30,000 recognised characters per page.
+
+When OCR is unavailable, refused by the plan or rate limit, times out,
+exceeds a limit, or fails, the entry shows a reason in its page notes. Any
+pages already read are kept; if no readable text remains, ingestion succeeds
+as metadata-only instead of failing.
+
 ## Payments (Stripe)
 
 People upgrade to Pro from AI settings or the pricing page. Stripe Checkout

@@ -29,6 +29,7 @@ import type { WorkerEnv } from './lib/cloudflare';
 import { d1Sql } from './lib/sql';
 import type { Sql } from './lib/sql';
 import { cloudflareRateLimiter, createRateLimiter, createSqlAiStore } from './lib/ai/ai-store';
+import type { RateLimiter } from './lib/ai/ai-store';
 import {
   aiPlanOwnerResolver,
   ingestionDeps,
@@ -44,6 +45,8 @@ interface Started {
   readonly sql: Sql;
   readonly blobs: BlobStore;
   readonly settings: Record<string, string>;
+  /** Shared by the AI routes and background OCR calls. */
+  readonly aiLimiter: RateLimiter;
   /** Purge projects whose restore window has closed (rides the Cron trigger). */
   readonly purgeExpired: () => Promise<number>;
 }
@@ -69,6 +72,9 @@ async function start(env: WorkerEnv, origin: string): Promise<Started> {
   // the runner, so a job the API queues is the job a tick picks up (same `Sql`).
   const sql = d1Sql(env.DB);
   const blobs = r2BlobStore(env.FILES);
+  const aiLimiter = env.AI_LIMITER
+    ? cloudflareRateLimiter(env.AI_LIMITER)
+    : createRateLimiter(10, 60_000);
 
   const app = await createApp({
     sql,
@@ -79,7 +85,7 @@ async function start(env: WorkerEnv, origin: string): Promise<Started> {
       validateSchema: false,
     }),
     blobs,
-    aiLimiter: env.AI_LIMITER ? cloudflareRateLimiter(env.AI_LIMITER) : createRateLimiter(10, 60_000),
+    aiLimiter,
     env: settings,
   });
   await new Promise<void>((resolve) => http.createServer(app).listen(PORT, resolve));
@@ -87,6 +93,7 @@ async function start(env: WorkerEnv, origin: string): Promise<Started> {
     sql,
     blobs,
     settings,
+    aiLimiter,
     purgeExpired: (app.locals.purgeExpiredProjects as (() => Promise<number>) | undefined) ?? (async () => 0),
   };
 }
@@ -104,7 +111,7 @@ interface ExecutionContext {
  */
 async function drainIngestion(s: Started, owner: string): Promise<void> {
   const store = createLibraryStore(s.sql, s.blobs);
-  const deps = ingestionDeps({ sql: s.sql, blobs: s.blobs, env: s.settings });
+  const deps = ingestionDeps({ sql: s.sql, blobs: s.blobs, env: s.settings, limiter: s.aiLimiter });
   await runUntilIdle(deps, {
     owner,
     ownerResolver: aiPlanOwnerResolver(store, createSqlAiStore(s.sql)),

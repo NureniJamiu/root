@@ -792,4 +792,66 @@ describe('LibraryView & LibraryEntryDetail component tests', () => {
       expect(confSelect.value).toBe('partially-supported');
     });
   });
+
+  /* ------------------------------------------------------------------------ */
+  /* 6. OCR page notes: running notice and metadata-only fallback (issue #33) */
+  /* ------------------------------------------------------------------------ */
+
+  describe('OCR page notes', () => {
+    it('shows a clear running notice with progress while OCR works', async () => {
+      const entry = makeEntry({
+        id: 'e-ocr-running',
+        contentState: 'processing',
+        pageNotes: JSON.stringify({
+          notExtractablePages: [1, 2],
+          totalPageCount: 2,
+          droppedPages: [],
+          ocr: { status: 'running', pages: [1, 2], recognizedPages: [1] },
+        }),
+      });
+      vi.spyOn(libraryApi, 'getEntry').mockResolvedValue(makeDetail(entry));
+
+      await act(async () => {
+        render(<LibraryEntryDetail entry={entry} onClose={vi.fn()} />);
+      });
+
+      await waitFor(() => {
+        const notice = screen.getByTestId('detail-page-notes-ocr');
+        expect(notice).toHaveAttribute('data-ocr-status', 'running');
+        expect(notice).toHaveTextContent('Reading scanned pages with text recognition (OCR): 1, 2.');
+        expect(notice).toHaveTextContent('1 of 2 pages done.');
+      });
+    });
+
+    it('shows the OCR failure, unreadable pages and metadata-only fallback', async () => {
+      const entry = makeEntry({
+        id: 'e-ocr-failed',
+        contentState: 'metadata-only',
+        pageNotes: JSON.stringify({
+          notExtractablePages: [1, 2],
+          totalPageCount: 2,
+          droppedPages: [],
+          ocr: {
+            status: 'failed',
+            pages: [1, 2],
+            failedPages: [1, 2],
+            reason: 'The OCR model is unavailable.',
+          },
+        }),
+      });
+      vi.spyOn(libraryApi, 'getEntry').mockResolvedValue(makeDetail(entry));
+
+      await act(async () => {
+        render(<LibraryEntryDetail entry={entry} onClose={vi.fn()} />);
+      });
+
+      await waitFor(() => {
+        const notice = screen.getByTestId('detail-page-notes-ocr');
+        expect(notice).toHaveAttribute('data-ocr-status', 'failed');
+        expect(notice).toHaveTextContent('The OCR model is unavailable.');
+        expect(notice).toHaveTextContent('Pages with no readable text: 1, 2.');
+        expect(notice).toHaveTextContent('only the metadata was kept');
+      });
+    });
+  });
 });

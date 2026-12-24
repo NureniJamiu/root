@@ -59,8 +59,9 @@ export interface PaperText {
   /** The 1-based pages left out because the input exceeded `PDF_MAX_PAGES`. */
   readonly droppedPages: number[];
   /**
-   * The 1-based pages (within the kept pages) that had no readable text, for
-   * the Library_Entry's "OCR not available yet" notice (Requirement 5.6).
+   * The 1-based pages (within the kept pages) that had no readable text in
+   * the text layer and no OCR text either, for the Library_Entry's page notes
+   * (Requirement 5.6, issue #33).
    */
   readonly notExtractablePages: number[];
 }

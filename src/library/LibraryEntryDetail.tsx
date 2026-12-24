@@ -9,8 +9,9 @@
  *      - Side-by-side mismatch diff panel (stored vs registry value) with choices
  *        to keep stored or use registry value (`updateEntryMetadata`).
  *      - "Verify" / "Retry verification" action (`verifyEntry`).
- *      - Page notes showing non-extractable page numbers with the OCR-unavailable
- *        notice, plus >400-page truncation note when present.
+ *      - Page notes showing non-extractable page numbers, live OCR status
+ *        (running, completed, limited, failed or unavailable) and the
+ *        >400-page truncation note when present.
  *   2. Eleven Dimensions & Evidence Items:
  *      - All 11 Dimensions in canonical `DIMENSION_IDS` order with Dimension_State
  *        badges and Dimension_State selector (`setDimensionState`) respecting
@@ -197,11 +198,51 @@ function formValuesToPatch(values: MetadataFormValues): Record<string, unknown> 
   };
 }
 
+type OcrStatus = 'running' | 'completed' | 'failed' | 'limited' | 'unavailable';
+
+interface ParsedOcrNote {
+  readonly status: OcrStatus;
+  readonly pages: readonly number[];
+  readonly recognizedPages: readonly number[];
+  readonly failedPages: readonly number[];
+  readonly reason: string | null;
+}
+
 interface ParsedPageNotes {
   readonly notExtractablePages: readonly number[];
   readonly totalPageCount: number | null;
   readonly droppedPages: readonly number[];
+  readonly ocr: ParsedOcrNote | null;
   readonly rawText: string | null;
+}
+
+function parsePageNumbers(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+    : [];
+}
+
+function parseOcrNote(value: unknown): ParsedOcrNote | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const status = raw.status;
+  if (
+    status !== 'running' &&
+    status !== 'completed' &&
+    status !== 'failed' &&
+    status !== 'limited' &&
+    status !== 'unavailable'
+  ) {
+    return null;
+  }
+  const pages = parsePageNumbers(raw.pages);
+  return {
+    status,
+    pages,
+    recognizedPages: parsePageNumbers(raw.recognizedPages),
+    failedPages: parsePageNumbers(raw.failedPages),
+    reason: typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : null,
+  };
 }
 
 function parsePageNotes(raw: string | null): ParsedPageNotes | null {
@@ -209,24 +250,66 @@ function parsePageNotes(raw: string | null): ParsedPageNotes | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const notExtractablePages = Array.isArray(parsed.notExtractablePages)
-        ? parsed.notExtractablePages.filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
-        : [];
-      const droppedPages = Array.isArray(parsed.droppedPages)
-        ? parsed.droppedPages.filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
-        : [];
+      const notExtractablePages = parsePageNumbers(parsed.notExtractablePages);
+      const droppedPages = parsePageNumbers(parsed.droppedPages);
       const totalPageCount =
         typeof parsed.totalPageCount === 'number' && Number.isFinite(parsed.totalPageCount)
           ? parsed.totalPageCount
           : null;
-      if (notExtractablePages.length > 0 || droppedPages.length > 0) {
-        return { notExtractablePages, totalPageCount, droppedPages, rawText: null };
+      const ocr = parseOcrNote(parsed.ocr);
+      if (notExtractablePages.length > 0 || droppedPages.length > 0 || ocr) {
+        return { notExtractablePages, totalPageCount, droppedPages, ocr, rawText: null };
       }
     }
   } catch {
     /* non-JSON plain text fallback */
   }
-  return { notExtractablePages: [], totalPageCount: null, droppedPages: [], rawText: raw.trim() };
+  return {
+    notExtractablePages: [],
+    totalPageCount: null,
+    droppedPages: [],
+    ocr: null,
+    rawText: raw.trim(),
+  };
+}
+
+/** Plain-language page notice for the OCR part of `pageNotes` (issue #33). */
+function ocrNoticeText(
+  note: ParsedOcrNote,
+  notExtractablePages: readonly number[],
+  metadataOnly: boolean,
+): string {
+  const parts: string[] = [];
+  if (note.status === 'running') {
+    parts.push(`Reading scanned pages with text recognition (OCR): ${note.pages.join(', ')}.`);
+    if (note.recognizedPages.length > 0) {
+      parts.push(`${note.recognizedPages.length} of ${note.pages.length} pages done.`);
+    }
+    return parts.join(' ');
+  }
+  if (note.status === 'completed') {
+    if (note.recognizedPages.length > 0) {
+      parts.push(`Text recognition (OCR) read scanned pages: ${note.recognizedPages.join(', ')}.`);
+    }
+  } else {
+    const fallbackReason =
+      note.status === 'limited'
+        ? 'Text recognition (OCR) was limited for this PDF.'
+        : note.status === 'failed'
+          ? 'Text recognition (OCR) failed for this PDF.'
+          : 'Text recognition (OCR) is not available on this server.';
+    parts.push(note.reason ?? fallbackReason);
+    if (note.recognizedPages.length > 0) {
+      parts.push(`Read pages: ${note.recognizedPages.join(', ')}.`);
+    }
+  }
+  if (notExtractablePages.length > 0) {
+    parts.push(`Pages with no readable text: ${notExtractablePages.join(', ')}.`);
+  }
+  if (metadataOnly) {
+    parts.push('No readable text could be recovered, so only the metadata was kept.');
+  }
+  return parts.join(' ');
 }
 
 function readVerificationDiffs(
@@ -1267,14 +1350,28 @@ export function LibraryEntryDetail({
             <h3 className="m-0 font-sans text-[11px] uppercase tracking-[0.08em] text-muted">
               Page notes
             </h3>
-            {pageNotes.notExtractablePages.length > 0 && (
+            {pageNotes.ocr ? (
               <p
                 className="m-0 font-sans text-[13px] leading-[19px] text-ink-read"
                 data-testid="detail-page-notes-ocr"
+                data-ocr-status={pageNotes.ocr.status}
               >
-                Pages with no readable text: {pageNotes.notExtractablePages.join(', ')}. Text
-                recognition (OCR) is not available yet.
+                {ocrNoticeText(
+                  pageNotes.ocr,
+                  pageNotes.notExtractablePages,
+                  currentEntry.contentState === 'metadata-only',
+                )}
               </p>
+            ) : (
+              pageNotes.notExtractablePages.length > 0 && (
+                <p
+                  className="m-0 font-sans text-[13px] leading-[19px] text-ink-read"
+                  data-testid="detail-page-notes-ocr"
+                >
+                  Pages with no readable text: {pageNotes.notExtractablePages.join(', ')}. Text
+                  recognition (OCR) is not available yet.
+                </p>
+              )
             )}
             {pageNotes.droppedPages.length > 0 && (
               <p

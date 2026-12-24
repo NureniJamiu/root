@@ -34,6 +34,8 @@ export const FEATURES = [
   'ai.research',
   /** Mine a library source for structured evidence, each item anchored to its passage. */
   'ai.extract',
+  /** Read scanned, image-only PDF pages with OCR. */
+  'ai.ocr',
   /** Find works in the scholarly registry that fit a project's topic and questions. */
   'ai.discover',
   /** Watch a project for gaps and suggest themes worth drawing out. */
@@ -70,7 +72,7 @@ export interface PlanDefinition {
 export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
   free: {
     label: 'Free',
-    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.extract', 'ai.methodology', 'ai.interpret', 'ai.code', 'ai.transcribe', 'ai.query', 'ai.script', 'ai.describe'],
+    features: ['ai.map', 'ai.expand', 'ai.rewrite', 'ai.ask', 'ai.capture', 'ai.tidy', 'ai.extract', 'ai.ocr', 'ai.methodology', 'ai.interpret', 'ai.code', 'ai.transcribe', 'ai.query', 'ai.script', 'ai.describe'],
     monthlyActions: 30,
   },
   pro: {
@@ -83,6 +85,7 @@ export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
       'ai.capture',
       'ai.tidy',
       'ai.extract',
+      'ai.ocr',
       'ai.methodology',
       'ai.interpret',
       'ai.code',
@@ -125,6 +128,7 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   'ai.tidy': 'Tidy suggestions',
   'ai.research': 'Research a question',
   'ai.extract': 'Extract evidence',
+  'ai.ocr': 'Read scanned PDFs',
   'ai.discover': 'Discover literature',
   'ai.observe': 'AI checks',
   'ai.methodology': 'Methodology proposal',

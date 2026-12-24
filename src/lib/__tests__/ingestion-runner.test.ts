@@ -46,8 +46,9 @@ describe('ingestionDeps', () => {
     expect(deps.pdf).toBe(pdfAdapter);
     expect(typeof deps.fetch).toBe('function');
     expect(deps.clock).toBe(systemClock);
-    // The real AI extractor is wired by default (task 12.5); other optional seams stay undefined.
+    // The real AI extractor and OCR adapter are wired by default; other optional seams stay undefined.
     expect(typeof deps.extractor?.extract).toBe('function');
+    expect(typeof deps.ocr?.recognizePage).toBe('function');
     expect(deps.fullText).toBeUndefined();
     expect(deps.embedModel).toBeUndefined();
   });
