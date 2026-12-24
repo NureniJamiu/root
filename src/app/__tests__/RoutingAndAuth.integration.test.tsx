@@ -105,6 +105,22 @@ describe('App Router & Auth Gating Structure', () => {
     expect(screen.getByRole('heading', { name: /Create Account/i })).toBeInTheDocument();
   });
 
+  it.each([
+    ['/terms', /Terms for using Root\./i],
+    ['/dpa', /Processing research data on your behalf\./i],
+    ['/research-data', /Handle participant data with care\./i],
+    ['/retention', /How long Root keeps data\./i],
+    ['/privacy', /Your research is yours\./i],
+  ])('renders the public legal page %s without signing in', async (route, heading) => {
+    window.history.pushState({}, '', route);
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: heading }, LAZY)).toBeInTheDocument();
+  });
+
   it('gates the dashboard route redirecting unauthenticated users to login', async () => {
     window.history.pushState({}, '', '/dashboard');
 

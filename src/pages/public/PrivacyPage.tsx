@@ -12,10 +12,9 @@ import { useOptionalAuth } from '../../auth';
 import { eraseAccount } from '../../lib/account-api';
 import { useRouter } from '../../routing';
 
-import { PublicSection, StaticPublicPage } from './StaticPublicPage';
+import { PUBLIC_LINK, PublicRouteLink, PublicSection, StaticPublicPage } from './StaticPublicPage';
 
-const LINK =
-  'font-serif text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink transition-colors';
+const LINK = PUBLIC_LINK;
 
 export function PrivacyPage(): JSX.Element {
   return (
@@ -107,7 +106,11 @@ export function PrivacyPage(): JSX.Element {
             Erasing your account deletes your projects, library, memberships and sign-in rows. Usage and billing rows
             are kept only with an opaque subject hash, so accounting and limits still reconcile without identifying
             you. In both cases Root writes an erasure event: an opaque proof that the deletion happened, containing
-            no research content.
+            no research content. The full schedule and deletion steps are in the{' '}
+            <PublicRouteLink to="/retention" testId="privacy-retention-link">
+              retention policy
+            </PublicRouteLink>
+            .
           </p>
         </div>
       </PublicSection>
@@ -118,6 +121,12 @@ export function PrivacyPage(): JSX.Element {
             Any project can be downloaded from its <span className="text-ink">Export</span> menu as JSON — the canvas,
             documents, comments, history and cited sources — or as a ZIP with Markdown documents and images. Library
             originals can be included when you ask for them. Open a project, then choose Export beside History.
+          </p>
+          <p className="m-0 font-serif text-[16px] leading-[1.6] text-ink-2">
+            See the <PublicRouteLink to="/dpa">Data Processing Agreement and subprocessor list</PublicRouteLink> for
+            who processes data on Root&apos;s behalf, and the{' '}
+            <PublicRouteLink to="/research-data">research-data guidance</PublicRouteLink> before uploading
+            transcripts or participant datasets.
           </p>
           <p className="m-0 font-serif text-[16px] leading-[1.6] text-ink-2">
             Questions about any of this can go to{' '}
