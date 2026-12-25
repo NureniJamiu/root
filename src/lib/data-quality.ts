@@ -502,10 +502,19 @@ export function computeQualityFlags(
     for (const node of canvas.nodes) {
       if (node.type !== 'sample') continue;
       const target = readString(node.fields.targetSize);
-      if (!target) continue;
-      const match = /(\d[\d,]*)/.exec(target);
-      const parsed = match ? Number(match[1]!.replace(/,/g, '')) : NaN;
-      if (Number.isFinite(parsed) && parsed > 0) sampleTargets.push(parsed);
+      if (target) {
+        const match = /(\d[\d,]*)/.exec(target);
+        const parsed = match ? Number(match[1]!.replace(/,/g, '')) : NaN;
+        if (Number.isFinite(parsed) && parsed > 0) sampleTargets.push(parsed);
+      }
+      const powerTarget = typeof node.fields.powerTarget === 'number'
+        ? node.fields.powerTarget
+        : typeof node.fields.calculatedSampleSize === 'number'
+          ? node.fields.calculatedSampleSize
+          : null;
+      if (powerTarget && Number.isFinite(powerTarget) && powerTarget > 0) {
+        sampleTargets.push(Math.ceil(powerTarget));
+      }
     }
     const maxTarget = sampleTargets.length > 0 ? Math.max(...sampleTargets) : null;
     if (maxTarget !== null && rows.length < maxTarget) {
