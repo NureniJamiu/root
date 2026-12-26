@@ -69,7 +69,11 @@ const CITATION_MODES: ReadonlyArray<{ readonly mode: CitationMode; readonly labe
   { mode: 'harvard', label: 'Harvard', title: 'Footnotes and a Reference List in Harvard style' },
   { mode: 'mla', label: 'MLA', title: 'Footnotes and a Works Cited list in MLA style' },
   { mode: 'ieee', label: 'IEEE', title: 'Footnotes and a numbered References list in IEEE style' },
-  { mode: 'chicago', label: 'Chicago', title: 'Footnotes and a bibliography in Chicago style' },
+  { mode: 'vancouver', label: 'Vancouver', title: 'Footnotes and a numbered References list in Vancouver style' },
+  { mode: 'ama', label: 'AMA', title: 'Footnotes and a numbered References list in AMA style' },
+  { mode: 'nature', label: 'Nature', title: 'Footnotes and a numbered References list in Nature style' },
+  { mode: 'chicago', label: 'Chicago', title: 'Footnotes and a bibliography in Chicago (author-date) style' },
+  { mode: 'chicago-notes', label: 'Chicago Notes', title: 'Full footnote citations and bibliography in Chicago Notes & Bibliography style' },
 ];
 
 const CITATION_KEY = 'root-ui:export-citations';

@@ -11,7 +11,16 @@
 import { SOURCE_AUTHORS_MAX, SOURCE_TEXT_MAX, SOURCE_URL_MAX } from '../data/limits';
 import type { Source } from '../data';
 
-export type CitationStyle = 'apa' | 'harvard' | 'mla' | 'ieee' | 'chicago';
+export type CitationStyle =
+  | 'apa'
+  | 'harvard'
+  | 'mla'
+  | 'ieee'
+  | 'chicago'
+  | 'vancouver'
+  | 'ama'
+  | 'nature'
+  | 'chicago-notes';
 
 /**
  * A citation source enriched with optional scholarly publication locator fields
@@ -34,12 +43,18 @@ export const CITATION_STYLES: ReadonlyArray<{
   readonly listTitle: string;
   /** True when the reference list is numbered in order of appearance rather than sorted alphabetically. */
   readonly ordered?: true;
+  /** True when this is a notes/footnote style where citations appear as numbered footnotes. */
+  readonly notes?: true;
 }> = [
-  { style: 'apa', label: 'APA', listTitle: 'References' },
+  { style: 'apa', label: 'APA (7th ed.)', listTitle: 'References' },
   { style: 'harvard', label: 'Harvard', listTitle: 'Reference List' },
-  { style: 'mla', label: 'MLA', listTitle: 'Works Cited' },
+  { style: 'mla', label: 'MLA (9th ed.)', listTitle: 'Works Cited' },
   { style: 'ieee', label: 'IEEE', listTitle: 'References', ordered: true },
-  { style: 'chicago', label: 'Chicago', listTitle: 'Bibliography' },
+  { style: 'chicago', label: 'Chicago (Author-Date)', listTitle: 'References' },
+  { style: 'vancouver', label: 'Vancouver', listTitle: 'References', ordered: true },
+  { style: 'ama', label: 'AMA (American Medical Association)', listTitle: 'References', ordered: true },
+  { style: 'nature', label: 'Nature', listTitle: 'References', ordered: true },
+  { style: 'chicago-notes', label: 'Chicago (Notes & Bibliography)', listTitle: 'Bibliography', notes: true },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -424,11 +439,198 @@ function chicago(s: ReferenceSource): Run[] {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Vancouver                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function vancouverName(n: Name): string {
+  if (n.organisation || !n.given) return n.family;
+  const inits = n.given
+    .split(/[\s-]+/)
+    .filter(Boolean)
+    .map((p) => p[0]!.toUpperCase())
+    .join('');
+  return `${n.family} ${inits}`;
+}
+
+function vancouverAuthors(names: readonly Name[]): string {
+  const list = names.map(vancouverName);
+  if (list.length > 6) return `${list.slice(0, 6).join(', ')}, et al.`;
+  return list.join(', ');
+}
+
+function vancouver(s: ReferenceSource, index?: number): Run[] {
+  const names = (s.authors ?? []).map(parseName);
+  const d = dateParts(s.published);
+  const runs: Run[] = [];
+  if (index !== undefined) runs.push({ text: `${index}. ` });
+  if (names.length > 0) runs.push({ text: `${close(vancouverAuthors(names))} ` });
+  if (s.title) runs.push({ text: `${close(s.title)} ` });
+
+  if (s.container) {
+    if (s.kind === 'book') {
+      runs.push({ text: `${s.container}; ` });
+      if (d) runs.push({ text: `${d.year}.` });
+    } else if (s.kind === 'article') {
+      runs.push({ text: `${s.container}. ` });
+      const yearPart = d ? d.year : '';
+      const volPart = s.volume ?? '';
+      const issuePart = s.issue ? `(${s.issue})` : '';
+      const pagesPart = s.pages ? `:${s.pages}` : '';
+      runs.push({ text: `${yearPart};${volPart}${issuePart}${pagesPart}.` });
+    } else {
+      runs.push({ text: `${s.container}. ` });
+      if (d) runs.push({ text: `${d.year}.` });
+    }
+  } else if (d) {
+    runs.push({ text: `${d.year}.` });
+  }
+
+  if (s.doi) runs.push({ text: ` doi: ${s.doi}.` });
+  else if (s.url) {
+    const accessed = dateParts(s.accessed);
+    runs.push({
+      text: accessed
+        ? ` Available from: ${s.url}. Accessed ${accessed.year}.`
+        : ` Available from: ${s.url}.`,
+    });
+  }
+
+  return tidy(runs).map((r, i, all) => (i === all.length - 1 && !r.italic ? { text: r.text.trimEnd() } : r));
+}
+
+/* -------------------------------------------------------------------------- */
+/* AMA (American Medical Association)                                         */
+/* -------------------------------------------------------------------------- */
+
+function ama(s: ReferenceSource, index?: number): Run[] {
+  const names = (s.authors ?? []).map(parseName);
+  const d = dateParts(s.published);
+  const runs: Run[] = [];
+  if (index !== undefined) runs.push({ text: `${index}. ` });
+  if (names.length > 0) runs.push({ text: `${close(vancouverAuthors(names))} ` });
+  if (s.title) runs.push({ text: `${close(s.title)} ` });
+
+  if (s.container) {
+    if (s.kind === 'book') {
+      runs.push({ text: s.container, italic: true });
+      if (d) runs.push({ text: `; ${d.year}.` });
+      else runs.push({ text: '.' });
+    } else if (s.kind === 'article') {
+      runs.push({ text: s.container, italic: true });
+      const yearPart = d ? ` ${d.year}` : '';
+      const volPart = s.volume ? `;${s.volume}` : '';
+      const issuePart = s.issue ? `(${s.issue})` : '';
+      const pagesPart = s.pages ? `:${s.pages}` : '';
+      runs.push({ text: `.${yearPart}${volPart}${issuePart}${pagesPart}.` });
+    } else {
+      runs.push({ text: s.container, italic: true });
+      if (d) runs.push({ text: `. Published ${d.year}.` });
+      else runs.push({ text: '.' });
+    }
+  } else if (d) {
+    runs.push({ text: `${d.year}.` });
+  }
+
+  if (s.doi) runs.push({ text: ` doi:${s.doi}.` });
+  else if (s.url) {
+    const accessed = dateParts(s.accessed);
+    runs.push({
+      text: accessed
+        ? ` ${s.url}. Accessed ${accessed.year}.`
+        : ` ${s.url}.`,
+    });
+  }
+
+  return tidy(runs).map((r, i, all) => (i === all.length - 1 && !r.italic ? { text: r.text.trimEnd() } : r));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Nature                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function natureName(n: Name): string {
+  return n.organisation || !n.given ? n.family : `${n.family}, ${initials(n.given)}`;
+}
+
+function natureAuthors(names: readonly Name[]): string {
+  const list = names.map(natureName);
+  if (list.length > 5) return `${list[0]!} et al.`;
+  if (list.length === 2) return `${list[0]!} & ${list[1]!}`;
+  return joinList(list, '&');
+}
+
+function nature(s: ReferenceSource, index?: number): Run[] {
+  const names = (s.authors ?? []).map(parseName);
+  const d = dateParts(s.published);
+  const runs: Run[] = [];
+  if (index !== undefined) runs.push({ text: `${index}. ` });
+  if (names.length > 0) runs.push({ text: `${natureAuthors(names)} ` });
+  if (s.title) runs.push({ text: `${close(s.title)} ` });
+
+  if (s.container) {
+    runs.push({ text: s.container, italic: true });
+    const vol = s.volume ? ` ${s.volume},` : '';
+    const pages = s.pages ? ` ${s.pages}` : '';
+    const year = d ? ` (${d.year})` : '';
+    runs.push({ text: `${vol}${pages}${year}.` });
+  } else if (d) {
+    runs.push({ text: `(${d.year}).` });
+  }
+
+  const url = link(s);
+  if (url) runs.push({ text: ` ${url}` });
+
+  return tidy(runs).map((r, i, all) => (i === all.length - 1 && !r.italic ? { text: r.text.trimEnd() } : r));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Chicago Notes & Bibliography                                               */
+/* -------------------------------------------------------------------------- */
+
+function chicagoNoteAuthors(names: readonly Name[]): string {
+  const list = names.map((n) => (n.organisation || !n.given ? n.family : `${n.given} ${n.family}`));
+  if (list.length > 3) return `${list[0]!} et al.`;
+  if (list.length === 2) return `${list[0]!} and ${list[1]!}`;
+  return joinList(list, 'and');
+}
+
+function chicagoNotes(s: ReferenceSource, index?: number): Run[] {
+  if (index !== undefined) {
+    const names = (s.authors ?? []).map(parseName);
+    const d = dateParts(s.published);
+    const runs: Run[] = [{ text: `${index}. ` }];
+    if (names.length > 0) runs.push({ text: `${chicagoNoteAuthors(names)}, ` });
+    if (s.title) {
+      if (italicTitle(s)) runs.push({ text: s.title, italic: true }, { text: ', ' });
+      else runs.push({ text: `“${s.title},” ` });
+    }
+    if (s.container) {
+      if (s.kind === 'article') {
+        runs.push({ text: s.container, italic: true });
+        const vol = s.volume ? ` ${s.volume}` : '';
+        const no = s.issue ? `, no. ${s.issue}` : '';
+        const year = d ? ` (${d.year})` : '';
+        const pages = s.pages ? `: ${s.pages}` : '';
+        runs.push({ text: `${vol}${no}${year}${pages}.` });
+      } else {
+        runs.push({ text: `(${s.container}${d ? `, ${d.year}` : ''}).` });
+      }
+    } else if (d) {
+      runs.push({ text: `(${d.year}).` });
+    }
+    const url = link(s);
+    if (url) runs.push({ text: ` ${url}.` });
+    return tidy(runs);
+  }
+  return chicago(s);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Public                                                                     */
 /* -------------------------------------------------------------------------- */
 
 export interface FormatReferenceOptions {
-  /** 1-based reference number for ordered numeric styles such as IEEE. */
+  /** 1-based reference number for ordered numeric styles such as IEEE, Vancouver, AMA, Nature. */
   readonly index?: number;
 }
 
@@ -445,6 +647,77 @@ export function formatReference(source: ReferenceSource, style: CitationStyle, o
       return ieee(source, options?.index);
     case 'chicago':
       return chicago(source);
+    case 'vancouver':
+      return vancouver(source, options?.index);
+    case 'ama':
+      return ama(source, options?.index);
+    case 'nature':
+      return nature(source, options?.index);
+    case 'chicago-notes':
+      return chicagoNotes(source, options?.index);
+  }
+}
+
+/** Format in-text citation according to style conventions (Issue #44). */
+export function formatInTextCitation(
+  source: ReferenceSource,
+  style: CitationStyle,
+  options?: { index?: number; page?: string },
+): string {
+  const index = options?.index;
+  const page = options?.page;
+  const pageSuffix = page ? `, p. ${page}` : '';
+
+  switch (style) {
+    case 'ieee':
+      return index !== undefined ? `[${index}${page ? `, p. ${page}` : ''}]` : '[1]';
+    case 'vancouver':
+      return index !== undefined ? `(${index})` : '(1)';
+    case 'ama':
+    case 'nature':
+      return index !== undefined ? `[${index}]` : '[1]';
+    case 'chicago-notes':
+      return index !== undefined ? `${index}` : '1';
+    case 'mla': {
+      const names = (source.authors ?? []).map(parseName);
+      const authorText =
+        names.length === 0
+          ? source.title?.slice(0, 30) ?? 'Anon.'
+          : names.length === 1
+            ? names[0]!.family
+            : names.length === 2
+              ? `${names[0]!.family} and ${names[1]!.family}`
+              : `${names[0]!.family} et al.`;
+      return page ? `(${authorText} ${page})` : `(${authorText})`;
+    }
+    case 'harvard':
+    case 'chicago': {
+      const names = (source.authors ?? []).map(parseName);
+      const authorText =
+        names.length === 0
+          ? source.title?.slice(0, 30) ?? 'Anon.'
+          : names.length === 1
+            ? names[0]!.family
+            : names.length === 2
+              ? `${names[0]!.family} and ${names[1]!.family}`
+              : `${names[0]!.family} et al.`;
+      const year = dateParts(source.published)?.year ?? 'n.d.';
+      return `(${authorText}, ${year}${pageSuffix})`;
+    }
+    case 'apa':
+    default: {
+      const names = (source.authors ?? []).map(parseName);
+      const authorText =
+        names.length === 0
+          ? source.title?.slice(0, 30) ?? 'Anon.'
+          : names.length === 1
+            ? names[0]!.family
+            : names.length === 2
+              ? `${names[0]!.family} & ${names[1]!.family}`
+              : `${names[0]!.family} et al.`;
+      const year = dateParts(source.published)?.year ?? 'n.d.';
+      return `(${authorText}, ${year}${pageSuffix})`;
+    }
   }
 }
 

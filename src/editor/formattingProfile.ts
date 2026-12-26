@@ -33,7 +33,17 @@ export const formattingRulesSchema = z.object({
   fontFamily: z.enum(FORMATTING_FONTS),
   bodyFontSizePt: z.number().min(9).max(16),
   lineSpacing: z.number().min(1).max(3),
-  citationStyle: z.enum(['apa', 'harvard', 'mla', 'ieee', 'chicago']),
+  citationStyle: z.enum([
+    'apa',
+    'harvard',
+    'mla',
+    'ieee',
+    'chicago',
+    'vancouver',
+    'ama',
+    'nature',
+    'chicago-notes',
+  ]),
   requiredSlots: z.array(sectionSlotSchema).max(20),
   abstractMaxWords: z.number().int().min(50).max(2000).nullable().default(null),
   totalMaxWords: z.number().int().min(500).max(200000).nullable().default(null),
@@ -228,6 +238,15 @@ export function extractCandidateGuidelinesFromPaperText(paper: PaperText): {
     if (/\bieee\b/i.test(slice)) {
       citationStyle = 'ieee';
       recordAnchor('citationStyle', block.page, slice);
+    } else if (/\bvancouver\b/i.test(slice)) {
+      citationStyle = 'vancouver';
+      recordAnchor('citationStyle', block.page, slice);
+    } else if (/\bama\b|\bamerican medical association\b/i.test(slice)) {
+      citationStyle = 'ama';
+      recordAnchor('citationStyle', block.page, slice);
+    } else if (/\bnature\b/i.test(slice)) {
+      citationStyle = 'nature';
+      recordAnchor('citationStyle', block.page, slice);
     } else if (/\bharvard\b/i.test(slice)) {
       citationStyle = 'harvard';
       recordAnchor('citationStyle', block.page, slice);
@@ -238,7 +257,7 @@ export function extractCandidateGuidelinesFromPaperText(paper: PaperText): {
       citationStyle = 'mla';
       recordAnchor('citationStyle', block.page, slice);
     } else if (/\bchicago\b/i.test(slice)) {
-      citationStyle = 'chicago';
+      citationStyle = /\bnotes\b|\bfootnote\b/i.test(slice) ? 'chicago-notes' : 'chicago';
       recordAnchor('citationStyle', block.page, slice);
     }
 
