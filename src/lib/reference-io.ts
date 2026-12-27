@@ -1,6 +1,7 @@
 /**
- * The Reference_Parser and Reference_Printer for BibTeX (`.bib`) and RIS
- * (`.ris`) reference files (Requirement 8).
+ * The Reference_Parser and Reference_Printer for BibTeX (`.bib`), BibLaTeX
+ * (`.bib`/`.biblatex`), RIS (`.ris`), EndNote (`.enw`), and CSL-JSON
+ * (`.json`/`.csl`) reference files (Requirement 8 and Issue #37).
  *
  * Pure and dependency-free. It works from Publication_Metadata records — a
  * permissive `Record<string, unknown>` aligned with library-store's
@@ -15,9 +16,19 @@
  * raised as typed `ReferenceLimitError`s, since those reject the whole file
  * (Requirement 8.9).
  *
- * The parse↔print pair round-trips the fields the formats support: title,
- * authors (in order), year or date, container, DOI, URL, volume, issue and
- * pages (Requirements 8.5, 8.6).
+ * Round-trip fields across formats:
+ * - Title, authors (in order), year or date, container (journal/book/publisher),
+ *   DOI, URL, volume, issue/number, and pages.
+ *
+ * Format support and limitations:
+ * - BibTeX (`.bib`): standard `@misc` / `@article` with LaTeX brace-escaping.
+ *   Date parts map to `year` / `date`.
+ * - BibLaTeX (`.biblatex`, `.bib`): modern BibLaTeX `@article` / `@book` with
+ *   `journaltitle`, ISO dates, and field braces.
+ * - RIS (`.ris`): standard line-tagged (`TY`, `AU`, `TI`, `JO`, `PY`/`DA`, `SP`/`EP`, `DO`, `UR`, `ER`).
+ * - EndNote (`.enw`): tagged entries (`%0`, `%A`, `%T`, `%J`, `%D`, `%V`, `%N`, `%P`, `%R`, `%U`).
+ * - CSL-JSON (`.json`, `.csl`): Citation Style Language JSON format used by Zotero, Mendeley,
+ *   and pandoc. Preserves verified fields without leaking copyrighted full-text or blob originals.
  */
 
 import { parseName } from './citation';
@@ -34,7 +45,7 @@ import { parseName } from './citation';
 export type ReferenceMetadata = Record<string, unknown>;
 
 /** The reference file format, chosen by file extension. */
-export type ReferenceFormat = 'bibtex' | 'ris';
+export type ReferenceFormat = 'bibtex' | 'ris' | 'endnote' | 'biblatex' | 'csl-json';
 
 /** One entry the Reference_Parser could not turn into a record (Requirement 8.2). */
 export interface SkippedEntry {
@@ -73,11 +84,13 @@ export const REFERENCE_MAX_ENTRIES = 2_000;
 
 /** A whole-file rejection: too large or too many entries (Requirement 8.9). */
 export class ReferenceLimitError extends Error {
+  readonly code: 'too-large' | 'too-many-entries' | 'bad-extension';
   constructor(
-    readonly code: 'too-large' | 'too-many-entries' | 'bad-extension',
+    code: 'too-large' | 'too-many-entries' | 'bad-extension',
     message: string,
   ) {
     super(message);
+    this.code = code;
     this.name = 'ReferenceLimitError';
   }
 }
@@ -86,11 +99,14 @@ export class ReferenceLimitError extends Error {
 /* Format selection                                                           */
 /* -------------------------------------------------------------------------- */
 
-/** The format for a file name, or `null` when the extension is neither. */
+/** The format for a file name, or `null` when the extension is unrecognized. */
 export function formatForFilename(name: string): ReferenceFormat | null {
   const lower = name.toLowerCase().trim();
   if (lower.endsWith('.bib')) return 'bibtex';
+  if (lower.endsWith('.biblatex')) return 'biblatex';
   if (lower.endsWith('.ris')) return 'ris';
+  if (lower.endsWith('.enw')) return 'endnote';
+  if (lower.endsWith('.json') || lower.endsWith('.csl')) return 'csl-json';
   return null;
 }
 
@@ -242,7 +258,7 @@ export function decodeLatex(input: string): string {
 /* -------------------------------------------------------------------------- */
 
 /** The BibTeX field name → Publication_Metadata field for each entry type. */
-const BIBTEX_CONTAINER_FIELDS = ['journal', 'booktitle', 'publisher', 'institution', 'organization'];
+const BIBTEX_CONTAINER_FIELDS = ['journaltitle', 'journal', 'booktitle', 'publisher', 'institution', 'organization'];
 
 interface RawBibEntry {
   type: string;
@@ -505,6 +521,201 @@ function risEntryToRecord(entry: RawRisEntry): ReferenceMetadata | SkippedEntry 
 }
 
 /* -------------------------------------------------------------------------- */
+/* EndNote parsing                                                            */
+/* -------------------------------------------------------------------------- */
+
+interface RawEndnoteEntry {
+  tags: Array<[string, string]>;
+  position: number;
+  line: number;
+  raw: string;
+}
+
+function splitEndnoteEntries(text: string): RawEndnoteEntry[] {
+  const lines = text.split(/\r\n|\r|\n/);
+  const entries: RawEndnoteEntry[] = [];
+  let current: { tags: Array<[string, string]>; line: number; rawLines: string[] } | null = null;
+  let position = 0;
+
+  const flush = () => {
+    if (current && current.tags.length > 0) {
+      position++;
+      entries.push({
+        tags: current.tags,
+        position,
+        line: current.line,
+        raw: current.rawLines.join('\n'),
+      });
+      current = null;
+    }
+  };
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const rawLine = lines[idx]!;
+    const lineNum = idx + 1;
+    const match = rawLine.match(/^%([0-9a-zA-Z])\s+(.*)$/);
+    if (match) {
+      const tag = match[1]!;
+      const val = match[2]!.trim();
+      if (tag === '0') {
+        flush();
+        current = { tags: [[tag, val]], line: lineNum, rawLines: [rawLine] };
+      } else {
+        if (!current) {
+          current = { tags: [], line: lineNum, rawLines: [] };
+        }
+        current.tags.push([tag, val]);
+        current.rawLines.push(rawLine);
+      }
+    } else if (rawLine.trim() === '') {
+      flush();
+    } else if (current) {
+      if (current.tags.length > 0) {
+        const lastIdx = current.tags.length - 1;
+        const [lastTag, lastVal] = current.tags[lastIdx]!;
+        current.tags[lastIdx] = [lastTag, `${lastVal} ${rawLine.trim()}`];
+      }
+      current.rawLines.push(rawLine);
+    }
+  }
+  flush();
+  return entries;
+}
+
+function endnoteEntryToRecord(entry: RawEndnoteEntry): ReferenceMetadata | SkippedEntry {
+  const skip = (reason: string): SkippedEntry => ({
+    position: entry.position,
+    line: entry.line,
+    reason,
+    raw: entry.raw,
+  });
+
+  const getTags = (tag: string): string[] =>
+    entry.tags.filter(([t]) => t === tag).map(([, v]) => v.trim()).filter(Boolean);
+  const firstTag = (tag: string): string | undefined => getTags(tag)[0];
+
+  const title = firstTag('T') ?? firstTag('Q');
+  if (!title) return skip('entry has no title');
+
+  const record: ReferenceMetadata = { title };
+  const authors = getTags('A').concat(getTags('E'));
+  if (authors.length > 0) record.authors = authors;
+
+  const container = firstTag('J') ?? firstTag('B') ?? firstTag('I');
+  if (container) record.container = container;
+
+  const yearStr = firstTag('D') ?? firstTag('Y');
+  const year = yearOf(yearStr);
+  if (year !== undefined) record.year = year;
+
+  const volume = firstTag('V');
+  if (volume) record.volume = volume;
+  const issue = firstTag('N');
+  if (issue) record.issue = issue;
+  const pages = firstTag('P');
+  if (pages) record.pages = pages.replace(/--/g, '–').replace(/-/g, '–');
+  const doi = firstTag('R') ?? firstTag('M');
+  if (doi) record.doi = doi;
+  const url = firstTag('U');
+  if (url) record.url = url;
+
+  return record;
+}
+
+/* -------------------------------------------------------------------------- */
+/* CSL-JSON parsing (Zotero / Citation Style Language)                        */
+/* -------------------------------------------------------------------------- */
+
+function parseCslJson(text: string): { records: ReferenceMetadata[]; skipped: SkippedEntry[]; entryCount: number } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    return {
+      records: [],
+      skipped: [{ position: 1, line: 1, reason: 'Invalid JSON format in CSL-JSON file', raw: text.slice(0, 200) }],
+      entryCount: 1,
+    };
+  }
+  const items: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+  const records: ReferenceMetadata[] = [];
+  const skipped: SkippedEntry[] = [];
+  let position = 0;
+  for (const item of items) {
+    position++;
+    if (!item || typeof item !== 'object') {
+      skipped.push({ position, line: position, reason: 'item is not a JSON object', raw: String(item) });
+      continue;
+    }
+    const obj = item as Record<string, unknown>;
+    const title = str(obj.title);
+    if (!title) {
+      skipped.push({ position, line: position, reason: 'entry has no title', raw: JSON.stringify(item) });
+      continue;
+    }
+    const record: ReferenceMetadata = { title };
+
+    if (Array.isArray(obj.author)) {
+      const authors: string[] = [];
+      for (const a of obj.author) {
+        if (a && typeof a === 'object') {
+          const authorObj = a as Record<string, unknown>;
+          if (typeof authorObj.family === 'string' && typeof authorObj.given === 'string') {
+            authors.push(`${authorObj.family}, ${authorObj.given}`);
+          } else if (typeof authorObj.family === 'string') {
+            authors.push(authorObj.family);
+          } else if (typeof authorObj.literal === 'string') {
+            authors.push(authorObj.literal);
+          } else if (typeof authorObj.name === 'string') {
+            authors.push(authorObj.name);
+          }
+        }
+      }
+      if (authors.length) record.authors = authors;
+    }
+
+    const container = str(obj['container-title']) ?? str(obj['collection-title']) ?? str(obj.publisher);
+    if (container) record.container = container;
+
+    if (obj.issued && typeof obj.issued === 'object') {
+      const issued = obj.issued as Record<string, unknown>;
+      if (Array.isArray(issued['date-parts']) && Array.isArray(issued['date-parts'][0])) {
+        const parts = issued['date-parts'][0] as number[];
+        if (parts[0]) {
+          const y = parts[0];
+          const m = parts[1] ? String(parts[1]).padStart(2, '0') : undefined;
+          const d = parts[2] ? String(parts[2]).padStart(2, '0') : undefined;
+          if (m && d) record.date = `${y}-${m}-${d}`;
+          else if (m) record.date = `${y}-${m}`;
+          else record.year = y;
+        }
+      } else if (typeof issued.raw === 'string') {
+        const y = yearOf(issued.raw);
+        if (y !== undefined) record.year = y;
+      }
+    }
+    if (record.year === undefined && record.date === undefined) {
+      const y = yearOf(obj.year);
+      if (y !== undefined) record.year = y;
+    }
+
+    const volume = str(obj.volume);
+    if (volume) record.volume = volume;
+    const issue = str(obj.issue) ?? str(obj.number);
+    if (issue) record.issue = issue;
+    const pages = str(obj.page) ?? str(obj.pages);
+    if (pages) record.pages = pages.replace(/--/g, '–').replace(/-/g, '–');
+    const doi = str(obj.DOI) ?? str(obj.doi);
+    if (doi) record.doi = doi;
+    const url = str(obj.URL) ?? str(obj.url);
+    if (url) record.url = url;
+
+    records.push(record);
+  }
+  return { records, skipped, entryCount: items.length };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Reference_Parser (public)                                                  */
 /* -------------------------------------------------------------------------- */
 
@@ -523,14 +734,35 @@ export function parseReferences(text: string, format: ReferenceFormat): ParseRes
   if (byteLength(text) > REFERENCE_MAX_BYTES) {
     throw new ReferenceLimitError('too-large', `The file is larger than the ${REFERENCE_MAX_BYTES}-byte (5 MB) limit.`);
   }
-  const raw = format === 'bibtex' ? splitBibtexEntries(text) : splitRisEntries(text);
+  if (format === 'csl-json') {
+    const res = parseCslJson(text);
+    if (res.entryCount > REFERENCE_MAX_ENTRIES) {
+      throw new ReferenceLimitError('too-many-entries', `The file has more than the ${REFERENCE_MAX_ENTRIES}-entry limit.`);
+    }
+    return res;
+  }
+  if (format === 'endnote') {
+    const raw = splitEndnoteEntries(text);
+    if (raw.length > REFERENCE_MAX_ENTRIES) {
+      throw new ReferenceLimitError('too-many-entries', `The file has more than the ${REFERENCE_MAX_ENTRIES}-entry limit.`);
+    }
+    const records: ReferenceMetadata[] = [];
+    const skipped: SkippedEntry[] = [];
+    for (const entry of raw) {
+      const result = endnoteEntryToRecord(entry);
+      if (isSkipped(result)) skipped.push(result);
+      else records.push(result);
+    }
+    return { records, skipped, entryCount: raw.length };
+  }
+  const raw = format === 'bibtex' || format === 'biblatex' ? splitBibtexEntries(text) : splitRisEntries(text);
   if (raw.length > REFERENCE_MAX_ENTRIES) {
     throw new ReferenceLimitError('too-many-entries', `The file has more than the ${REFERENCE_MAX_ENTRIES}-entry limit.`);
   }
   const records: ReferenceMetadata[] = [];
   const skipped: SkippedEntry[] = [];
   const results =
-    format === 'bibtex'
+    format === 'bibtex' || format === 'biblatex'
       ? (raw as RawBibEntry[]).map(bibEntryToRecord)
       : (raw as RawRisEntry[]).map(risEntryToRecord);
   for (const result of results) {
@@ -540,13 +772,13 @@ export function parseReferences(text: string, format: ReferenceFormat): ParseRes
   return { records, skipped, entryCount: raw.length };
 }
 
-/** Parse by file name, choosing the format from `.bib`/`.ris`. */
+/** Parse by file name, choosing the format from `.bib`/`.ris`/`.enw`/`.json`/`.csl`. */
 export function parseReferenceFile(name: string, text: string): ParseResult {
   const format = formatForFilename(name);
   if (!format) {
     throw new ReferenceLimitError(
       'bad-extension',
-      'Only .bib (BibTeX) and .ris (RIS) files can be imported, up to 5 MB and 2,000 entries.',
+      'Only .bib (BibTeX/BibLaTeX), .ris (RIS), .enw (EndNote), and .json/.csl (CSL-JSON) files can be imported, up to 5 MB and 2,000 entries.',
     );
   }
   return parseReferences(text, format);
@@ -683,18 +915,179 @@ function printRisEntry(record: ReferenceMetadata): string {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Reference_Printer — EndNote                                                */
+/* -------------------------------------------------------------------------- */
+
+/** One record as an EndNote tagged record (%0 ...). */
+function printEndnoteEntry(record: ReferenceMetadata): string {
+  const lines: string[] = ['%0 Journal Article'];
+  const authors = authorsOf(record.authors);
+  if (authors) {
+    for (const a of authors) lines.push(`%A ${a}`);
+  }
+  const title = str(record.title);
+  if (title) lines.push(`%T ${title}`);
+  const container = str(record.container);
+  if (container) lines.push(`%J ${container}`);
+
+  const parts = dateParts(str(record.date));
+  if (parts) {
+    lines.push(`%D ${parts.year}`);
+    if (parts.month) lines.push(`%8 ${parts.month}`);
+  } else {
+    const year = yearOf(record.year);
+    if (year !== undefined) lines.push(`%D ${year}`);
+  }
+
+  const volume = str(record.volume);
+  if (volume) lines.push(`%V ${volume}`);
+  const issue = str(record.issue);
+  if (issue) lines.push(`%N ${issue}`);
+  const pages = str(record.pages);
+  if (pages) lines.push(`%P ${pages.replace(/–/g, '-')}`);
+  const doi = str(record.doi);
+  if (doi) lines.push(`%R ${doi}`);
+  const url = str(record.url);
+  if (url) lines.push(`%U ${url}`);
+  return lines.join('\n');
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reference_Printer — BibLaTeX                                               */
+/* -------------------------------------------------------------------------- */
+
+/** One record as a BibLaTeX @article entry. */
+function printBiblatexEntry(record: ReferenceMetadata, key: string): string {
+  const fields: Array<[string, string]> = [];
+  const authors = authorsOf(record.authors);
+  if (authors) {
+    fields.push(['author', authors.map((a) => `{${bibEscape(a)}}`).join(' and ')]);
+  }
+  const title = str(record.title);
+  if (title) fields.push(['title', `{${bibEscape(title)}}`]);
+  const container = str(record.container);
+  if (container) fields.push(['journaltitle', bibEscape(container)]);
+
+  const date = str(record.date);
+  if (date) {
+    fields.push(['date', date]);
+  } else {
+    const year = yearOf(record.year);
+    if (year !== undefined) fields.push(['year', String(year)]);
+  }
+
+  const volume = str(record.volume);
+  if (volume) fields.push(['volume', bibEscape(volume)]);
+  const issue = str(record.issue);
+  if (issue) fields.push(['number', bibEscape(issue)]);
+  const pages = str(record.pages);
+  if (pages) fields.push(['pages', bibEscape(pages.replace(/–/g, '--'))]);
+  const doi = str(record.doi);
+  if (doi) fields.push(['doi', bibEscape(doi)]);
+  const url = str(record.url);
+  if (url) fields.push(['url', url]);
+
+  const body = fields.map(([k, v]) => `  ${k} = {${v}}`).join(',\n');
+  return `@article{${key}${body ? `,\n${body}` : ''}\n}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reference_Printer — CSL-JSON (Zotero)                                      */
+/* -------------------------------------------------------------------------- */
+
+function printCslJsonEntry(record: ReferenceMetadata, id: string): Record<string, unknown> {
+  const entry: Record<string, unknown> = {
+    id,
+    type: 'article-journal',
+    title: str(record.title) ?? 'Untitled',
+  };
+  const authors = authorsOf(record.authors);
+  if (authors) {
+    entry.author = authors.map((a) => {
+      const name = parseName(a);
+      if (name.organisation) return { literal: name.family };
+      return { family: name.family, given: name.given };
+    });
+  }
+  const container = str(record.container);
+  if (container) entry['container-title'] = container;
+
+  const parts = dateParts(str(record.date));
+  if (parts) {
+    const datePartsArr: number[] = [Number(parts.year)];
+    if (parts.month) datePartsArr.push(Number(parts.month));
+    if (parts.day) datePartsArr.push(Number(parts.day));
+    entry.issued = { 'date-parts': [datePartsArr] };
+  } else {
+    const year = yearOf(record.year);
+    if (year !== undefined) {
+      entry.issued = { 'date-parts': [[year]] };
+    }
+  }
+
+  const volume = str(record.volume);
+  if (volume) entry.volume = volume;
+  const issue = str(record.issue);
+  if (issue) entry.issue = issue;
+  const pages = str(record.pages);
+  if (pages) entry.page = pages.replace(/–/g, '-');
+  const doi = str(record.doi);
+  if (doi) entry.DOI = doi;
+  const url = str(record.url);
+  if (url) entry.URL = url;
+
+  return entry;
+}
+
+/** Deterministic sorting by primary author family name, year, then title. */
+function deterministicSort(records: readonly ReferenceMetadata[]): ReferenceMetadata[] {
+  return [...records].sort((a, b) => {
+    const firstA = authorsOf(a.authors)?.[0] ?? '';
+    const firstB = authorsOf(b.authors)?.[0] ?? '';
+    const nameA = (firstA ? parseName(firstA).family : '').toLowerCase();
+    const nameB = (firstB ? parseName(firstB).family : '').toLowerCase();
+    if (nameA !== nameB) return nameA.localeCompare(nameB);
+
+    const yearA = yearOf(a.year) ?? (dateParts(str(a.date))?.year ? Number(dateParts(str(a.date))!.year) : 0);
+    const yearB = yearOf(b.year) ?? (dateParts(str(b.date))?.year ? Number(dateParts(str(b.date))!.year) : 0);
+    if (yearA !== yearB) return Number(yearA) - Number(yearB);
+
+    const titleA = (str(a.title) ?? '').toLowerCase();
+    const titleB = (str(b.title) ?? '').toLowerCase();
+    return titleA.localeCompare(titleB);
+  });
+}
+
+/* -------------------------------------------------------------------------- */
 /* Reference_Printer (public)                                                 */
 /* -------------------------------------------------------------------------- */
 
 /**
  * Print records as a Reference_File in the given format, one entry per record,
  * non-empty fields only. BibTeX citation keys are distinct across the file
- * (Requirement 8.4). Pure: the input records are not mutated.
+ * (Requirement 8.4). Output is deterministically ordered. Pure: the input
+ * records are not mutated.
  */
 export function printReferences(records: readonly ReferenceMetadata[], format: ReferenceFormat): string {
+  const sorted = deterministicSort(records);
   if (format === 'bibtex') {
     const taken = new Set<string>();
-    return records.map((r) => printBibtexEntry(r, bibtexKey(r, taken))).join('\n\n') + (records.length ? '\n' : '');
+    return sorted.map((r) => printBibtexEntry(r, bibtexKey(r, taken))).join('\n\n') + (sorted.length ? '\n' : '');
   }
-  return records.map(printRisEntry).join('\n\n') + (records.length ? '\n' : '');
+  if (format === 'biblatex') {
+    const taken = new Set<string>();
+    return sorted.map((r) => printBiblatexEntry(r, bibtexKey(r, taken))).join('\n\n') + (sorted.length ? '\n' : '');
+  }
+  if (format === 'ris') {
+    return sorted.map(printRisEntry).join('\n\n') + (sorted.length ? '\n' : '');
+  }
+  if (format === 'endnote') {
+    return sorted.map(printEndnoteEntry).join('\n\n') + (sorted.length ? '\n' : '');
+  }
+  if (format === 'csl-json') {
+    const taken = new Set<string>();
+    const cslItems = sorted.map((r) => printCslJsonEntry(r, bibtexKey(r, taken)));
+    return JSON.stringify(cslItems, null, 2) + '\n';
+  }
+  return '';
 }

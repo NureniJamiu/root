@@ -1220,37 +1220,63 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
 
       const format = parseExportFormat(body.format);
       if (!format) {
-        return res.status(400).json({ error: 'Export format must be "bib" or "ris".', code: 'invalid' });
+        return res.status(400).json({
+          error: 'Export format must be "bibtex", "biblatex", "ris", "endnote", or "csl-json".',
+          code: 'invalid',
+        });
       }
 
+      let records: PublicationMetadata[] = [];
       const rawIds = body.entryIds;
-      if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > REFERENCE_MAX_ENTRIES) {
-        return res.status(400).json({ error: REFERENCE_EXPORT_LIMIT_ERROR, code: 'invalid' });
-      }
-
-      const entryIds: string[] = [];
-      for (const id of rawIds) {
-        if (typeof id !== 'string' || id.trim() === '') {
-          return res.status(400).json({ error: 'Each entry id must be a non-empty string.', code: 'invalid' });
+      if (body.all === true || rawIds === undefined || (Array.isArray(rawIds) && rawIds.length === 0)) {
+        // Whole-library export
+        const entries = await store.list(userId);
+        if (entries.length === 0) {
+          return res.status(400).json({ error: 'No library entries to export.', code: 'invalid' });
         }
-        entryIds.push(id.trim());
-      }
+        if (entries.length > REFERENCE_MAX_ENTRIES) {
+          return res.status(400).json({ error: REFERENCE_EXPORT_LIMIT_ERROR, code: 'invalid' });
+        }
+        records = entries.map((e) => e.metadata);
+      } else {
+        if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > REFERENCE_MAX_ENTRIES) {
+          return res.status(400).json({ error: REFERENCE_EXPORT_LIMIT_ERROR, code: 'invalid' });
+        }
 
-      const owned = await store.getByIds(userId, entryIds);
-      const byId = new Map<string, LibraryEntry>(owned.map((e) => [e.id, e]));
-      const records: PublicationMetadata[] = [];
-      for (const id of entryIds) {
-        const entry = byId.get(id);
-        if (!entry) return notFound(res);
-        records.push(entry.metadata);
+        const entryIds: string[] = [];
+        for (const id of rawIds) {
+          if (typeof id !== 'string' || id.trim() === '') {
+            return res.status(400).json({ error: 'Each entry id must be a non-empty string.', code: 'invalid' });
+          }
+          entryIds.push(id.trim());
+        }
+
+        const owned = await store.getByIds(userId, entryIds);
+        const byId = new Map<string, LibraryEntry>(owned.map((e) => [e.id, e]));
+        for (const id of entryIds) {
+          const entry = byId.get(id);
+          if (!entry) return notFound(res);
+          records.push(entry.metadata);
+        }
       }
 
       const content = printReferences(records, format);
-      const ext = format === 'bibtex' ? 'bib' : 'ris';
-      const contentType =
-        format === 'bibtex'
-          ? 'application/x-bibtex; charset=utf-8'
-          : 'application/x-research-info-systems; charset=utf-8';
+      const extMap: Record<ReferenceFormat, string> = {
+        bibtex: 'bib',
+        biblatex: 'bib',
+        ris: 'ris',
+        endnote: 'enw',
+        'csl-json': 'json',
+      };
+      const contentTypeMap: Record<ReferenceFormat, string> = {
+        bibtex: 'application/x-bibtex; charset=utf-8',
+        biblatex: 'application/x-bibtex; charset=utf-8',
+        ris: 'application/x-research-info-systems; charset=utf-8',
+        endnote: 'application/x-endnote-refer; charset=utf-8',
+        'csl-json': 'application/vnd.citationstyles.csl+json; charset=utf-8',
+      };
+      const ext = extMap[format];
+      const contentType = contentTypeMap[format];
       res.setHeader('Content-Type', contentType);
       res.setHeader('Content-Disposition', `attachment; filename="references.${ext}"`);
       return res.status(200).send(content);
@@ -2568,12 +2594,15 @@ function readableRecordPositions(entryCount: number, skipped: readonly SkippedEn
   return positions;
 }
 
-/** Normalise the export format field (`bib` | `bibtex` | `ris`) to a ReferenceFormat. */
+/** Normalise the export format field (`bib` | `bibtex` | `biblatex` | `ris` | `endnote` | `enw` | `csl-json` | `csl` | `json`) to a ReferenceFormat. */
 function parseExportFormat(raw: unknown): ReferenceFormat | null {
   if (typeof raw !== 'string') return null;
   const lower = raw.trim().toLowerCase();
   if (lower === 'bib' || lower === 'bibtex') return 'bibtex';
+  if (lower === 'biblatex') return 'biblatex';
   if (lower === 'ris') return 'ris';
+  if (lower === 'endnote' || lower === 'enw') return 'endnote';
+  if (lower === 'csl-json' || lower === 'csl' || lower === 'json') return 'csl-json';
   return null;
 }
 
