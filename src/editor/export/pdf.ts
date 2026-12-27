@@ -17,7 +17,7 @@ import { PDFDocument, PDFName, StandardFonts, rgb } from 'pdf-lib';
 import type { PDFFont, PDFPage } from 'pdf-lib';
 
 import type { Node } from '../../data';
-import type { Run } from '../../lib/citation';
+import { CITATION_STYLES, type Run } from '../../lib/citation';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
 import { resolveTrackedChanges } from '../trackedChanges';
 
@@ -852,7 +852,7 @@ export async function documentToPdf({
           writer.drawSpans(writer.runsToSpans(entry), {
             fontSize: bodySize,
             lineHeight: Math.round(bodySize * (layout.lineSpacing ?? 1.5) * 10) / 10,
-            hangingIndent: citations === 'ieee' ? 20 : 24,
+            hangingIndent: CITATION_STYLES.find((s) => s.style === citations)?.ordered ? 20 : 24,
             spaceAfter: Math.round(bodySize * 0.45),
           });
         }
