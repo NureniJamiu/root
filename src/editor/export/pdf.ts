@@ -18,7 +18,15 @@ import type { PDFFont, PDFPage } from 'pdf-lib';
 
 import type { Node } from '../../data';
 import { CITATION_STYLES, type Run } from '../../lib/citation';
-import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
+import {
+  analyzeCaptions,
+  captionOf,
+  crossRefText,
+  figureImageOf,
+  formatCaption,
+} from '../captions';
+import type { CaptionEntry, CaptionIndex, CaptionKind } from '../captions';
+import { CROSS_REF, FIGURE, IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
 import { resolveTrackedChanges } from '../trackedChanges';
 
 import type { LoadedImage } from './docx';
@@ -58,6 +66,8 @@ export interface PdfExportInput {
   readonly headerText?: string | null;
   /** Running footer, typically the corresponding author's contact line. */
   readonly footerText?: string | null;
+  /** Generate a List of Figures / List of Tables when captioned blocks exist (default true). */
+  readonly generateLists?: boolean;
 }
 
 const MM_TO_PT = 72 / 25.4;
@@ -264,6 +274,7 @@ class PdfWriter {
   private readonly bodySize: number;
   private readonly lineSpacing: number;
   private readonly images = new Map<string, Promise<LoadedImage | null>>();
+  private readonly cursors: Record<CaptionKind, number> = { figure: 0, table: 0 };
 
   constructor(
     private readonly pdfDoc: PDFDocument,
@@ -272,6 +283,7 @@ class PdfWriter {
     library: ReadonlyMap<string, LibraryCitationEntry>,
     private readonly loadImage: (src: string) => Promise<LoadedImage | null>,
     layout: PdfLayoutConfig = {},
+    private readonly captions: CaptionIndex = { figures: [], tables: [], all: [], byId: new Map() },
   ) {
     this.notes = new FootnoteRegistry(ideas, library);
     const [w, h] = PAGE_DIMENSIONS[layout.pageSize ?? 'A4'];
@@ -300,6 +312,55 @@ class PdfWriter {
     if (this.cursorY - needed < this.marginBottom) {
       this.addPage();
     }
+  }
+
+  private entryFor(kind: CaptionKind, node: JSONContent): CaptionEntry | null {
+    const list = kind === 'figure' ? this.captions.figures : this.captions.tables;
+    const index = this.cursors[kind]++;
+    const id = typeof node.attrs?.id === 'string' && node.attrs.id ? node.attrs.id : null;
+    const byId = id ? this.captions.byId.get(id) : undefined;
+    if (byId && byId.kind === kind) return byId;
+    return list[index] ?? null;
+  }
+
+  private drawCaption(entry: CaptionEntry, leftIndent: number): void {
+    const captionSize = Math.max(9, this.bodySize - 1.5);
+    const captionLineHeight = Math.round(captionSize * 1.3 * 10) / 10;
+    this.drawSpans([{ text: formatCaption(entry), italic: true }], {
+      fontSize: captionSize,
+      lineHeight: captionLineHeight,
+      leftIndent,
+      spaceBefore: 2,
+      spaceAfter: 6,
+    });
+  }
+
+  /** Generated List of Figures / List of Tables, in reading order. */
+  drawCaptionLists(captions: CaptionIndex): void {
+    const drawList = (title: string, entries: readonly CaptionEntry[]): void => {
+      if (entries.length === 0) return;
+      const headingSize = Math.round(this.bodySize * 1.15 * 10) / 10;
+      this.drawSpans([{ text: title, bold: true }], {
+        fontSize: headingSize,
+        lineHeight: Math.round(headingSize * 1.3 * 10) / 10,
+        spaceBefore: Math.round(this.bodySize * 0.6),
+        spaceAfter: Math.round(this.bodySize * 0.3),
+        keepWithNext: headingSize * 1.5,
+      });
+      const entrySize = Math.max(9, this.bodySize - 1);
+      const entryLineHeight = Math.round(entrySize * 1.35 * 10) / 10;
+      for (const entry of entries) {
+        this.drawSpans([{ text: formatCaption(entry) }], {
+          fontSize: entrySize,
+          lineHeight: entryLineHeight,
+          leftIndent: 14,
+          hangingIndent: 14,
+          spaceAfter: 2,
+        });
+      }
+    };
+    drawList('List of Figures', captions.figures);
+    drawList('List of Tables', captions.tables);
   }
 
   private fetchImage(src: string): Promise<LoadedImage | null> {
@@ -355,6 +416,8 @@ class PdfWriter {
           },
           { text: `[${note.number}]`, superscript: true, bold: Boolean(defaults.bold) },
         );
+      } else if (node.type === CROSS_REF) {
+        out.push({ text: crossRefText(node, this.captions) });
       } else if (node.type === 'image') {
         const alt = String(node.attrs?.alt ?? '');
         out.push({ text: alt ? `[Image: ${alt}]` : '[Image]', italic: true });
@@ -526,8 +589,13 @@ class PdfWriter {
         this.cursorY -= 14;
         return;
       }
+      case FIGURE: {
+        await this.drawFigureBlock(node, baseIndent);
+        return;
+      }
       case 'image': {
-        await this.drawImageBlock(node, baseIndent);
+        if (captionOf(node)) await this.drawFigureBlock(node, baseIndent);
+        else await this.drawImageBlock(node, baseIndent);
         return;
       }
       case 'bulletList':
@@ -537,9 +605,14 @@ class PdfWriter {
       case 'orderedList':
         await this.drawList(node, depth, quote, Number(node.attrs?.start) || 1);
         return;
-      case 'table':
+      case 'table': {
+        if (captionOf(node)) {
+          const entry = this.entryFor('table', node);
+          if (entry) this.drawCaption(entry, baseIndent);
+        }
         this.drawTable(node, baseIndent);
         return;
+      }
       case IDEA_CARD:
         this.drawIdeaCard(node, baseIndent);
         return;
@@ -548,7 +621,21 @@ class PdfWriter {
     }
   }
 
-  private async drawImageBlock(node: JSONContent, leftIndent: number): Promise<void> {
+  private async drawFigureBlock(node: JSONContent, leftIndent: number): Promise<void> {
+    const image = figureImageOf(node);
+    const entry = this.entryFor('figure', node);
+    if (image) {
+      await this.drawImageBlock(image, leftIndent, entry);
+    } else if (entry) {
+      this.drawCaption(entry, leftIndent);
+    }
+  }
+
+  private async drawImageBlock(
+    node: JSONContent,
+    leftIndent: number,
+    caption: CaptionEntry | null = null,
+  ): Promise<void> {
     const src = typeof node.attrs?.src === 'string' ? node.attrs.src : '';
     const alt = String(node.attrs?.alt ?? '');
     const loaded = src ? await this.fetchImage(src) : null;
@@ -559,6 +646,7 @@ class PdfWriter {
         lineHeight: bodyLineHeight,
         leftIndent,
       });
+      if (caption) this.drawCaption(caption, leftIndent);
       return;
     }
     try {
@@ -587,6 +675,7 @@ class PdfWriter {
         leftIndent,
       });
     }
+    if (caption) this.drawCaption(caption, leftIndent);
   }
 
   private async drawList(node: JSONContent, depth: number, quote: boolean, orderedStart: number | null): Promise<void> {
@@ -787,9 +876,11 @@ export async function documentToPdf({
   anonymise = false,
   headerText = null,
   footerText = null,
+  generateLists = true,
 }: PdfExportInput): Promise<Blob> {
   // Only accepted tracked changes leave the app.
   const content = resolveTrackedChanges(rawContent, 'accepted');
+  const captions = analyzeCaptions(content);
   const pdfDoc = await PDFDocument.create();
   const cleanTitle = title.trim() || 'Untitled document';
   pdfDoc.setTitle(cleanTitle);
@@ -818,7 +909,7 @@ export async function documentToPdf({
     code: await pdfDoc.embedFont(StandardFonts.Courier),
   };
 
-  const writer = new PdfWriter(pdfDoc, fonts, ideas, library, loadImage, layout);
+  const writer = new PdfWriter(pdfDoc, fonts, ideas, library, loadImage, layout, captions);
   const bodySize = layout.bodyFontSizePt ?? 12;
 
   if (title.trim()) {
@@ -831,6 +922,7 @@ export async function documentToPdf({
     });
   }
 
+  if (generateLists) writer.drawCaptionLists(captions);
   await writer.drawBlocks(content.content);
 
   const notes = writer.notes.all();

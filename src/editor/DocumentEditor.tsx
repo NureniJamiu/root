@@ -32,6 +32,10 @@ import { AiRewritePanel, REWRITE_LABELS, readSelection } from './aiRewrite';
 import type { RewriteJob } from './aiRewrite';
 import { DocumentCommentsPanel } from './DocumentCommentsPanel';
 import type { CommentSelectionAnchor } from './DocumentCommentsPanel';
+import { captionTargetAtSelection, insertCrossReference, setCaptionForTarget } from './captionEditing';
+import type { CaptionTarget } from './captionEditing';
+import { analyzeCaptions, formatCaption } from './captions';
+import type { CaptionEntry } from './captions';
 import { placeCursorAfterBlock, revealBlockInDocument, setActiveEditor } from './bridge';
 import { useDocumentEditorServices } from './context';
 import { IMAGE_MIME_TYPES, editorExtensions, uploadAndInsert } from './editorExtensions';
@@ -178,6 +182,105 @@ function ToolButton({
   );
 }
 
+function CaptionForm({
+  editor,
+  target,
+  onDone,
+}: {
+  readonly editor: Editor;
+  readonly target: CaptionTarget;
+  readonly onDone: () => void;
+}): JSX.Element {
+  const [value, setValue] = useState(target.caption);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => inputRef.current?.focus(), []);
+
+  const save = (next: string): void => {
+    if (setCaptionForTarget(editor, target, next)) editor.commands.focus();
+    onDone();
+  };
+
+  return (
+    <form
+      className="doc-link-form doc-caption-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(value);
+      }}
+    >
+      <input
+        ref={inputRef}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onDone();
+            editor.commands.focus();
+          }
+        }}
+        placeholder={target.kind === 'figure' ? 'Figure caption' : 'Table caption'}
+        aria-label={target.kind === 'figure' ? 'Figure caption' : 'Table caption'}
+        data-testid="doc-caption-input"
+      />
+      <button type="submit" data-testid="doc-caption-save">
+        {target.caption ? 'Update' : 'Add'}
+      </button>
+      {target.caption && (
+        <button type="button" onClick={() => save('')} data-testid="doc-caption-remove">
+          Remove
+        </button>
+      )}
+    </form>
+  );
+}
+
+function CrossRefForm({
+  entries,
+  onPick,
+}: {
+  readonly entries: readonly CaptionEntry[];
+  readonly onPick: (entry: CaptionEntry) => void;
+}): JSX.Element {
+  if (entries.length === 0) {
+    return (
+      <div className="doc-crossref-empty" data-testid="doc-crossref-empty">
+        Add a caption to a figure or table first.
+      </div>
+    );
+  }
+  return (
+    <div className="doc-crossref-menu" role="menu" aria-label="Insert cross-reference" data-testid="doc-crossref-menu">
+      {entries.map((entry) => (
+        <button
+          key={`${entry.kind}:${entry.id}`}
+          type="button"
+          role="menuitem"
+          onClick={() => onPick(entry)}
+          data-testid={`doc-crossref-option-${entry.kind}-${entry.number}`}
+        >
+          {formatCaption(entry)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function sameCaptionEntries(
+  a: readonly CaptionEntry[] | null,
+  b: readonly CaptionEntry[] | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every(
+    (entry, i) =>
+      entry.kind === b[i]!.kind &&
+      entry.id === b[i]!.id &&
+      entry.label === b[i]!.label &&
+      entry.caption === b[i]!.caption,
+  );
+}
+
 function LinkForm({ editor, onDone }: { readonly editor: Editor; readonly onDone: () => void }): JSX.Element {
   const current = (editor.getAttributes('link').href as string | undefined) ?? '';
   const [value, setValue] = useState(current);
@@ -264,7 +367,14 @@ function Toolbar({
   readonly onToggleComments: () => void;
 }): JSX.Element {
   const [linkOpen, setLinkOpen] = useState(false);
+  const [captionOpen, setCaptionOpen] = useState(false);
+  const [crossRefOpen, setCrossRefOpen] = useState(false);
   const [confirmingDeleteTable, setConfirmingDeleteTable] = useState(false);
+  const captionEntries = useEditorState({
+    editor,
+    selector: ({ editor: e }) => analyzeCaptions(e.getJSON()).all,
+    equalityFn: sameCaptionEntries,
+  });
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -287,6 +397,7 @@ function Toolbar({
       task: e.isActive('taskList'),
       quote: e.isActive('blockquote'),
       inTable: e.isActive('table'),
+      captionTarget: captionTargetAtSelection(e),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
     }),
@@ -382,6 +493,49 @@ function Toolbar({
       <ToolButton label="Image" onClick={onPickImage}>
         ▣
       </ToolButton>
+      <span className="doc-tool-anchor">
+        <ToolButton
+          label={state.captionTarget ? `Caption for this ${state.captionTarget.kind}` : 'Caption (select a figure or table)'}
+          active={captionOpen}
+          disabled={!state.captionTarget}
+          onClick={() => {
+            setCaptionOpen((o) => !o);
+            setCrossRefOpen(false);
+          }}
+          testId="doc-tool-caption"
+        >
+          Caption
+        </ToolButton>
+        {captionOpen && state.captionTarget && (
+          <span className="doc-popover">
+            <CaptionForm editor={editor} target={state.captionTarget} onDone={() => setCaptionOpen(false)} />
+          </span>
+        )}
+      </span>
+      <span className="doc-tool-anchor">
+        <ToolButton
+          label="Insert cross-reference"
+          active={crossRefOpen}
+          onClick={() => {
+            setCrossRefOpen((o) => !o);
+            setCaptionOpen(false);
+          }}
+          testId="doc-tool-crossref"
+        >
+          Ref
+        </ToolButton>
+        {crossRefOpen && (
+          <span className="doc-popover">
+            <CrossRefForm
+              entries={captionEntries}
+              onPick={(entry) => {
+                insertCrossReference(editor, entry);
+                setCrossRefOpen(false);
+              }}
+            />
+          </span>
+        )}
+      </span>
       <span className="doc-tool-sep" />
       <ToolButton
         label="Cite an idea from the canvas (@)"

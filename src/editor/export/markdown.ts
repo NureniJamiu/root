@@ -11,7 +11,15 @@
 import type { JSONContent } from '@tiptap/core';
 
 import type { Node } from '../../data';
-import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
+import {
+  analyzeCaptions,
+  captionOf,
+  crossRefText,
+  figureImageOf,
+  formatCaption,
+} from '../captions';
+import type { CaptionEntry, CaptionIndex, CaptionKind } from '../captions';
+import { CROSS_REF, FIGURE, IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
 import { resolveTrackedChanges } from '../trackedChanges';
 
 import type { Run } from '../../lib/citation';
@@ -30,6 +38,8 @@ export interface MarkdownExportInput {
   readonly resolveSrc?: (src: string) => string;
   /** How footnotes describe cited ideas; a style also adds a reference list. */
   readonly citations?: CitationMode;
+  /** Generate a List of Figures / List of Tables when captioned blocks exist (default true). */
+  readonly generateLists?: boolean;
 }
 
 /** Runs as Markdown, italic runs wrapped in `*`. */
@@ -69,13 +79,29 @@ function wrap(text: string, marks: JSONContent['marks']): string {
 
 class MarkdownWriter {
   readonly notes: FootnoteRegistry;
+  private readonly cursors: Record<CaptionKind, number> = { figure: 0, table: 0 };
 
   constructor(
     ideas: ReadonlyMap<string, Node>,
     library: ReadonlyMap<string, LibraryCitationEntry>,
     private readonly resolveSrc: (src: string) => string,
+    private readonly captions: CaptionIndex,
   ) {
     this.notes = new FootnoteRegistry(ideas, library);
+  }
+
+  private entryFor(kind: CaptionKind, node: JSONContent): CaptionEntry | null {
+    const list = kind === 'figure' ? this.captions.figures : this.captions.tables;
+    const index = this.cursors[kind]++;
+    const id = typeof node.attrs?.id === 'string' && node.attrs.id ? node.attrs.id : null;
+    const byId = id ? this.captions.byId.get(id) : undefined;
+    if (byId && byId.kind === kind) return byId;
+    return list[index] ?? null;
+  }
+
+  private captionLine(entry: CaptionEntry): string {
+    const suffix = entry.caption ? `: ${escapeText(entry.caption)}` : '';
+    return `*${entry.label}${suffix}*`;
   }
 
   inline(nodes: readonly JSONContent[] | undefined): string {
@@ -93,6 +119,8 @@ class MarkdownWriter {
         if (!target || target.kind !== 'library') continue;
         const note = this.notes.noteForLibrary(target.entryId, target.label, target.page, target.quote);
         out += `${escapeText(this.notes.libraryTitleOf(target.entryId, target.label, target.page))}[^${note.number}]`;
+      } else if (node.type === CROSS_REF) {
+        out += escapeText(crossRefText(node, this.captions));
       } else if (node.type === 'image') out += this.image(node);
     }
     return out;
@@ -102,6 +130,15 @@ class MarkdownWriter {
     const src = typeof node.attrs?.src === 'string' ? node.attrs.src : '';
     if (!src) return '';
     return `![${escapeText(String(node.attrs?.alt ?? ''))}](${this.resolveSrc(src)})`;
+  }
+
+  figureBlock(node: JSONContent): string {
+    const image = figureImageOf(node);
+    const entry = this.entryFor('figure', node);
+    const parts: string[] = [];
+    if (image) parts.push(this.image(image));
+    if (entry) parts.push(this.captionLine(entry));
+    return parts.filter(Boolean).join('\n\n');
   }
 
   /** Blocks separated by blank lines. */
@@ -129,7 +166,10 @@ class MarkdownWriter {
       }
       case 'horizontalRule':
         return '---';
+      case FIGURE:
+        return this.figureBlock(node);
       case 'image':
+        if (captionOf(node) && figureImageOf(node)) return this.figureBlock(node);
         return this.image(node);
       case 'bulletList':
         return this.list(node, () => '- ');
@@ -139,8 +179,12 @@ class MarkdownWriter {
       }
       case 'taskList':
         return this.list(node, (_i, item) => `- [${item.attrs?.checked ? 'x' : ' '}] `);
-      case 'table':
-        return this.table(node);
+      case 'table': {
+        const table = this.table(node);
+        if (!captionOf(node)) return table;
+        const entry = this.entryFor('table', node);
+        return entry ? `${this.captionLine(entry)}\n\n${table}` : table;
+      }
       case IDEA_CARD:
         return this.ideaCard(node);
       default:
@@ -198,12 +242,24 @@ export function documentToMarkdown({
   library = new Map(),
   resolveSrc = (s) => s,
   citations = 'notes',
+  generateLists = true,
 }: MarkdownExportInput): string {
   // Only accepted tracked changes leave the app.
   const content = resolveTrackedChanges(rawContent, 'accepted');
-  const writer = new MarkdownWriter(ideas, library, resolveSrc);
+  const captions = analyzeCaptions(content);
+  const writer = new MarkdownWriter(ideas, library, resolveSrc, captions);
   const parts: string[] = [];
   if (title.trim()) parts.push(`# ${escapeText(title.trim())}`);
+  if (generateLists) {
+    const section = (heading: string, entries: readonly CaptionEntry[]): string | null =>
+      entries.length > 0
+        ? `## ${heading}\n\n${entries.map((entry) => `- ${escapeText(formatCaption(entry))}`).join('\n')}`
+        : null;
+    const figures = section('List of Figures', captions.figures);
+    if (figures) parts.push(figures);
+    const tables = section('List of Tables', captions.tables);
+    if (tables) parts.push(tables);
+  }
   const body = writer.blocks(content.content);
   if (body) parts.push(body);
   const notes = writer.notes.all();
