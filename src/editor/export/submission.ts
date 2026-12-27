@@ -49,6 +49,8 @@ export interface SubmissionPackageInput {
   readonly venue: string;
   readonly authors: readonly SubmissionAuthor[];
   readonly keywords: readonly string[];
+  readonly abstract?: string;
+  readonly highlights?: readonly string[];
   /** The researcher's edited cover letter; a sensible default is used when empty. */
   readonly coverLetter?: string;
   /** Remove author-identifying citations of the authors' own work. */
@@ -250,6 +252,8 @@ export function buildTitlePageContent(input: {
   readonly authors: readonly SubmissionAuthor[];
   readonly keywords: readonly string[];
   readonly wordCount: number;
+  readonly abstract?: string;
+  readonly highlights?: readonly string[];
 }): JSONContent {
   const authorLines = input.authors.map((author) => {
     const affiliation = author.affiliation.trim();
@@ -276,6 +280,19 @@ export function buildTitlePageContent(input: {
     );
   }
   content.push(paragraph(`Word count: ${input.wordCount.toLocaleString('en-US')}`));
+
+  if (input.highlights && input.highlights.length > 0) {
+    content.push(heading('Research Highlights', 2));
+    for (const h of input.highlights) {
+      if (h.trim()) content.push(paragraph(`• ${h.trim()}`));
+    }
+  }
+
+  if (input.abstract && input.abstract.trim()) {
+    content.push(heading('Abstract', 2));
+    content.push(paragraph(input.abstract.trim()));
+  }
+
   if (input.keywords.length > 0) content.push(paragraph(`Keywords: ${input.keywords.join(', ')}`));
   return { type: 'doc', content };
 }
@@ -368,6 +385,8 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
     authors: input.authors,
     keywords: input.keywords,
     wordCount,
+    abstract: input.abstract,
+    highlights: input.highlights,
   });
   const citations = citationMode(input.rules?.citationStyle);
   const layout = input.rules ? rulesToPdfLayout(input.rules) : undefined;
