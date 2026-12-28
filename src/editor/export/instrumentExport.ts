@@ -8,6 +8,8 @@
 
 import { orient } from '../../data';
 import type { Canvas, Node, UUID } from '../../data';
+import type { InstrumentScoringKey } from '../../lib/instrument-scoring';
+import { generateInstrumentCodebookMarkdown } from '../../lib/instrument-scoring';
 
 export type InstrumentExportFormat =
   | 'markdown'
@@ -15,7 +17,8 @@ export type InstrumentExportFormat =
   | 'json'
   | 'questionnaire'
   | 'interview-guide'
-  | 'observation-protocol';
+  | 'observation-protocol'
+  | 'codebook';
 
 export interface TracedTarget {
   readonly id: UUID;
@@ -55,6 +58,7 @@ export interface ExportedInstrumentModel {
     readonly notes: string;
   };
   readonly items: readonly ExportedInstrumentItem[];
+  readonly scoringKey?: InstrumentScoringKey;
 }
 
 const EXTENSIONS: Record<InstrumentExportFormat, string> = {
@@ -64,6 +68,7 @@ const EXTENSIONS: Record<InstrumentExportFormat, string> = {
   questionnaire: 'md',
   'interview-guide': 'md',
   'observation-protocol': 'md',
+  codebook: 'md',
 };
 
 export function instrumentExportFileName(title: string, format: InstrumentExportFormat): string {
@@ -581,6 +586,14 @@ function triggerDownload(blob: Blob, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Render a formal Codebook and scoring guide for the instrument. */
+export function instrumentToCodebook(
+  model: ExportedInstrumentModel,
+  scoringKey?: InstrumentScoringKey,
+): string {
+  return generateInstrumentCodebookMarkdown(model, scoringKey ?? model.scoringKey);
+}
+
 /** Build and trigger a browser download of `instrumentId` in `format`. */
 export async function downloadInstrument(
   canvas: Canvas,
@@ -598,14 +611,17 @@ export async function downloadInstrument(
     triggerDownload(blob, fileName);
   } else {
     const text =
-      format === 'questionnaire'
-        ? instrumentToQuestionnaire(model)
-        : format === 'interview-guide'
-          ? instrumentToInterviewGuide(model)
-          : format === 'observation-protocol'
-            ? instrumentToObservationProtocol(model)
-            : instrumentToMarkdown(model);
+      format === 'codebook'
+        ? instrumentToCodebook(model)
+        : format === 'questionnaire'
+          ? instrumentToQuestionnaire(model)
+          : format === 'interview-guide'
+            ? instrumentToInterviewGuide(model)
+            : format === 'observation-protocol'
+              ? instrumentToObservationProtocol(model)
+              : instrumentToMarkdown(model);
     const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
     triggerDownload(blob, fileName);
   }
 }
+
