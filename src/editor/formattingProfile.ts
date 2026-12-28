@@ -47,6 +47,10 @@ export const formattingRulesSchema = z.object({
   requiredSlots: z.array(sectionSlotSchema).max(20),
   abstractMaxWords: z.number().int().min(50).max(2000).nullable().default(null),
   totalMaxWords: z.number().int().min(500).max(200000).nullable().default(null),
+  bodyMaxWords: z.number().int().min(200).max(150000).nullable().default(null),
+  maxPages: z.number().int().min(1).max(1000).nullable().default(null),
+  maxReferences: z.number().int().min(1).max(1000).nullable().default(null),
+  maxFiguresAndTables: z.number().int().min(1).max(100).nullable().default(null),
 });
 
 export type FormattingRules = z.infer<typeof formattingRulesSchema>;
@@ -96,6 +100,10 @@ export const FORMATTING_PRESETS: readonly FormattingPreset[] = [
       requiredSlots: ['abstract', 'introduction', 'literature-review', 'methodology', 'results-discussion', 'conclusion'],
       abstractMaxWords: 300,
       totalMaxWords: 15000,
+      bodyMaxWords: 12000,
+      maxPages: 100,
+      maxReferences: null,
+      maxFiguresAndTables: null,
     },
   },
   {
@@ -112,6 +120,10 @@ export const FORMATTING_PRESETS: readonly FormattingPreset[] = [
       requiredSlots: ['abstract', 'introduction', 'methodology', 'results-discussion', 'conclusion'],
       abstractMaxWords: 250,
       totalMaxWords: null,
+      bodyMaxWords: null,
+      maxPages: null,
+      maxReferences: null,
+      maxFiguresAndTables: null,
     },
   },
   {
@@ -128,9 +140,321 @@ export const FORMATTING_PRESETS: readonly FormattingPreset[] = [
       requiredSlots: ['abstract', 'introduction', 'methodology', 'results-discussion', 'conclusion'],
       abstractMaxWords: 250,
       totalMaxWords: 8000,
+      bodyMaxWords: 6000,
+      maxPages: 8,
+      maxReferences: 50,
+      maxFiguresAndTables: 12,
+    },
+  },
+  {
+    id: 'nature-article',
+    name: 'Nature Article',
+    description: 'A4, 25mm margins, Arial 10pt, 1.2 spacing, Nature numeric citations, 150-word abstract, 5000-word limit.',
+    rules: {
+      pageSize: 'A4',
+      marginsMm: { top: 25, right: 25, bottom: 25, left: 25 },
+      fontFamily: 'Arial',
+      bodyFontSizePt: 10,
+      lineSpacing: 1.2,
+      citationStyle: 'nature',
+      requiredSlots: ['abstract', 'introduction', 'methodology', 'results-discussion', 'conclusion'],
+      abstractMaxWords: 150,
+      totalMaxWords: 5000,
+      bodyMaxWords: 3500,
+      maxPages: 6,
+      maxReferences: 50,
+      maxFiguresAndTables: 6,
+    },
+  },
+  {
+    id: 'plos-one',
+    name: 'PLOS ONE Research Article',
+    description: 'A4, 25.4mm margins, Calibri 11pt, 1.5 spacing, Vancouver numbered citations, 300-word abstract.',
+    rules: {
+      pageSize: 'A4',
+      marginsMm: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
+      fontFamily: 'Calibri',
+      bodyFontSizePt: 11,
+      lineSpacing: 1.5,
+      citationStyle: 'vancouver',
+      requiredSlots: ['abstract', 'introduction', 'methodology', 'results-discussion', 'conclusion'],
+      abstractMaxWords: 300,
+      totalMaxWords: null,
+      bodyMaxWords: null,
+      maxPages: null,
+      maxReferences: 100,
+      maxFiguresAndTables: null,
+    },
+  },
+  {
+    id: 'elsevier-standard',
+    name: 'Elsevier Standard Journal (Harvard)',
+    description: 'A4, 25mm margins, Times New Roman 11pt, 1.5 spacing, Harvard author-year citations, 250-word abstract.',
+    rules: {
+      pageSize: 'A4',
+      marginsMm: { top: 25, right: 25, bottom: 25, left: 25 },
+      fontFamily: 'Times New Roman',
+      bodyFontSizePt: 11,
+      lineSpacing: 1.5,
+      citationStyle: 'harvard',
+      requiredSlots: ['abstract', 'introduction', 'methodology', 'results-discussion', 'conclusion'],
+      abstractMaxWords: 250,
+      totalMaxWords: 10000,
+      bodyMaxWords: 8000,
+      maxPages: 25,
+      maxReferences: 60,
+      maxFiguresAndTables: 8,
+    },
+  },
+  {
+    id: 'chicago-thesis',
+    name: 'Chicago Notes & Bibliography Thesis',
+    description: 'US Letter, 25.4mm margins, Times New Roman 12pt, double spacing, Chicago footnotes/notes citation.',
+    rules: {
+      pageSize: 'Letter',
+      marginsMm: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
+      fontFamily: 'Times New Roman',
+      bodyFontSizePt: 12,
+      lineSpacing: 2.0,
+      citationStyle: 'chicago-notes',
+      requiredSlots: ['abstract', 'introduction', 'literature-review', 'methodology', 'results-discussion', 'conclusion'],
+      abstractMaxWords: 350,
+      totalMaxWords: 40000,
+      bodyMaxWords: 35000,
+      maxPages: 150,
+      maxReferences: null,
+      maxFiguresAndTables: null,
+    },
+  },
+  {
+    id: 'ama-journal',
+    name: 'AMA Medical Journal (JAMA Network)',
+    description: 'Letter, 25mm margins, Arial 10pt, 1.5 spacing, AMA numbered citations, 300-word structured abstract.',
+    rules: {
+      pageSize: 'Letter',
+      marginsMm: { top: 25, right: 25, bottom: 25, left: 25 },
+      fontFamily: 'Arial',
+      bodyFontSizePt: 10,
+      lineSpacing: 1.5,
+      citationStyle: 'ama',
+      requiredSlots: ['abstract', 'introduction', 'methodology', 'results-discussion', 'conclusion'],
+      abstractMaxWords: 300,
+      totalMaxWords: 4500,
+      bodyMaxWords: 3500,
+      maxPages: 8,
+      maxReferences: 40,
+      maxFiguresAndTables: 5,
+    },
+  },
+  {
+    id: 'vancouver-biomed',
+    name: 'Vancouver Biomedical Journal',
+    description: 'A4, 25mm margins, Times New Roman 12pt, double spacing, Vancouver sequential numbers.',
+    rules: {
+      pageSize: 'A4',
+      marginsMm: { top: 25, right: 25, bottom: 25, left: 25 },
+      fontFamily: 'Times New Roman',
+      bodyFontSizePt: 12,
+      lineSpacing: 2.0,
+      citationStyle: 'vancouver',
+      requiredSlots: ['abstract', 'introduction', 'methodology', 'results-discussion', 'conclusion'],
+      abstractMaxWords: 250,
+      totalMaxWords: 5000,
+      bodyMaxWords: 4000,
+      maxPages: 15,
+      maxReferences: 50,
+      maxFiguresAndTables: 6,
     },
   },
 ];
+
+const customPresetsRegistry = new Map<string, FormattingPreset>();
+
+/** Register or override a custom formatting preset for documents. */
+export function registerFormattingPreset(preset: FormattingPreset): void {
+  customPresetsRegistry.set(preset.id, preset);
+}
+
+/** Retrieve a preset by its unique ID (searches custom presets then built-ins). */
+export function getFormattingPreset(id: string): FormattingPreset | undefined {
+  return customPresetsRegistry.get(id) ?? FORMATTING_PRESETS.find((p) => p.id === id);
+}
+
+/** List all available formatting presets (built-in + registered custom presets). */
+export function listFormattingPresets(): readonly FormattingPreset[] {
+  const customList = Array.from(customPresetsRegistry.values());
+  const builtInList = FORMATTING_PRESETS.filter((p) => !customPresetsRegistry.has(p.id));
+  return [...builtInList, ...customList];
+}
+
+/** Clear custom registered presets (for tests). */
+export function resetFormattingPresets(): void {
+  customPresetsRegistry.clear();
+}
+
+export interface ManuscriptMetrics {
+  readonly abstractWordCount: number;
+  readonly bodyWordCount: number;
+  readonly totalWordCount: number;
+  readonly referenceCount: number;
+  readonly figureCount: number;
+  readonly tableCount: number;
+  readonly estimatedPageCount: number;
+}
+
+export type ManuscriptLimitRule =
+  | 'abstract-words'
+  | 'body-words'
+  | 'total-words'
+  | 'references'
+  | 'figures-and-tables'
+  | 'pages'
+  | 'missing-required-slot';
+
+export interface ManuscriptLimitViolation {
+  readonly rule: ManuscriptLimitRule;
+  readonly limit: number | string;
+  readonly actual: number | string;
+  readonly severity: 'error' | 'warning';
+  readonly message: string;
+}
+
+export interface ManuscriptLimitCheckResult {
+  readonly metrics: ManuscriptMetrics;
+  readonly violations: readonly ManuscriptLimitViolation[];
+  readonly passed: boolean;
+  readonly checkedAt: string;
+}
+
+/**
+ * Check manuscript text and metrics against formatting profile rules and limits.
+ */
+export function checkManuscriptLimits(params: {
+  readonly abstractWordCount?: number;
+  readonly bodyWordCount?: number;
+  readonly totalWordCount?: number;
+  readonly referenceCount?: number;
+  readonly figureCount?: number;
+  readonly tableCount?: number;
+  readonly rules: FormattingRules;
+  readonly presentSlots?: readonly SectionSlot[];
+}): ManuscriptLimitCheckResult {
+  const { rules } = params;
+  const abstractWords = params.abstractWordCount ?? 0;
+  const bodyWords = params.bodyWordCount ?? 0;
+  const totalWords = params.totalWordCount ?? (abstractWords + bodyWords);
+  const references = params.referenceCount ?? 0;
+  const figures = params.figureCount ?? 0;
+  const tables = params.tableCount ?? 0;
+  const displayItems = figures + tables;
+
+  // Words per page estimation based on font size & line spacing
+  const baseWordsPerPage = rules.lineSpacing >= 2.0 ? 250 : rules.lineSpacing >= 1.5 ? 350 : 500;
+  const fontAdjustment = rules.bodyFontSizePt >= 12 ? 0.9 : rules.bodyFontSizePt <= 10 ? 1.15 : 1.0;
+  const effectiveWordsPerPage = Math.max(100, Math.round(baseWordsPerPage * fontAdjustment));
+  const estimatedPages = Math.max(1, Math.ceil(totalWords / effectiveWordsPerPage) + Math.ceil(displayItems * 0.3));
+
+  const metrics: ManuscriptMetrics = {
+    abstractWordCount: abstractWords,
+    bodyWordCount: bodyWords,
+    totalWordCount: totalWords,
+    referenceCount: references,
+    figureCount: figures,
+    tableCount: tables,
+    estimatedPageCount: estimatedPages,
+  };
+
+  const violations: ManuscriptLimitViolation[] = [];
+
+  // Abstract word limit
+  if (rules.abstractMaxWords !== null && abstractWords > rules.abstractMaxWords) {
+    violations.push({
+      rule: 'abstract-words',
+      limit: rules.abstractMaxWords,
+      actual: abstractWords,
+      severity: 'error',
+      message: `Abstract exceeds word limit (${abstractWords} > ${rules.abstractMaxWords} words).`,
+    });
+  }
+
+  // Total word limit
+  if (rules.totalMaxWords !== null && totalWords > rules.totalMaxWords) {
+    violations.push({
+      rule: 'total-words',
+      limit: rules.totalMaxWords,
+      actual: totalWords,
+      severity: 'error',
+      message: `Total manuscript exceeds word limit (${totalWords} > ${rules.totalMaxWords} words).`,
+    });
+  }
+
+  // Body word limit
+  if (rules.bodyMaxWords !== null && bodyWords > rules.bodyMaxWords) {
+    violations.push({
+      rule: 'body-words',
+      limit: rules.bodyMaxWords,
+      actual: bodyWords,
+      severity: 'error',
+      message: `Main body text exceeds word limit (${bodyWords} > ${rules.bodyMaxWords} words).`,
+    });
+  }
+
+  // Page limit
+  if (rules.maxPages !== null && estimatedPages > rules.maxPages) {
+    violations.push({
+      rule: 'pages',
+      limit: rules.maxPages,
+      actual: estimatedPages,
+      severity: 'warning',
+      message: `Estimated page count exceeds guideline limit (${estimatedPages} > ${rules.maxPages} pages).`,
+    });
+  }
+
+  // Reference limit
+  if (rules.maxReferences !== null && references > rules.maxReferences) {
+    violations.push({
+      rule: 'references',
+      limit: rules.maxReferences,
+      actual: references,
+      severity: 'warning',
+      message: `Reference count exceeds limit (${references} > ${rules.maxReferences} references).`,
+    });
+  }
+
+  // Figure & table display items limit
+  if (rules.maxFiguresAndTables !== null && displayItems > rules.maxFiguresAndTables) {
+    violations.push({
+      rule: 'figures-and-tables',
+      limit: rules.maxFiguresAndTables,
+      actual: displayItems,
+      severity: 'warning',
+      message: `Number of display items (figures & tables) exceeds limit (${displayItems} > ${rules.maxFiguresAndTables}).`,
+    });
+  }
+
+  // Missing required section slots
+  if (params.presentSlots && rules.requiredSlots.length > 0) {
+    const presentSet = new Set(params.presentSlots);
+    for (const req of rules.requiredSlots) {
+      if (!presentSet.has(req)) {
+        violations.push({
+          rule: 'missing-required-slot',
+          limit: req,
+          actual: 'missing',
+          severity: 'error',
+          message: `Required section '${req}' is missing from the manuscript.`,
+        });
+      }
+    }
+  }
+
+  return {
+    metrics,
+    violations,
+    passed: violations.filter((v) => v.severity === 'error').length === 0,
+    checkedAt: new Date().toISOString(),
+  };
+}
 
 /** Map a confirmed `FormattingRules` onto PDF exporter layout options. */
 export function rulesToPdfLayout(rules: FormattingRules): {

@@ -20,8 +20,8 @@ import type { JSONContent } from '@tiptap/core';
 import type { Node } from '../../data';
 import type { CitationStyle } from '../../lib/citation';
 import { parseName } from '../../lib/citation';
-import type { FormattingRules } from '../formattingProfile';
-import { rulesToPdfLayout } from '../formattingProfile';
+import type { FormattingRules, ManuscriptLimitCheckResult } from '../formattingProfile';
+import { checkManuscriptLimits, rulesToPdfLayout } from '../formattingProfile';
 import { IDEA_CARD, IDEA_REF, SOURCE_REF, countWords } from '../links';
 import { resolveTrackedChanges } from '../trackedChanges';
 import type { DocumentStructure } from '../structure';
@@ -75,6 +75,7 @@ export interface SubmissionManifest {
   readonly generatedAt: string;
   readonly wordCount: number;
   readonly files: readonly string[];
+  readonly limitsCheck?: ManuscriptLimitCheckResult;
 }
 
 export interface SubmissionPackage {
@@ -445,6 +446,35 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
     'manuscript-anonymised.docx',
     'manuscript-anonymised.pdf',
   ] as const;
+
+  let abstractWords = 0;
+  let figureCount = 0;
+  let tableCount = 0;
+  const visitCounts = (n: JSONContent): void => {
+    if (n.type === 'table') tableCount++;
+    if (n.type === 'image' || n.type === 'figure') figureCount++;
+    for (const child of n.content ?? []) visitCounts(child);
+  };
+  visitCounts(input.content);
+
+  const abstractBlocks = collectHeadingSpanBlocks(input.content, 'abstract', input.structure.slots);
+  for (const b of abstractBlocks) {
+    abstractWords += countWords(b);
+  }
+
+  const limitsCheck = input.rules
+    ? checkManuscriptLimits({
+        abstractWordCount: abstractWords,
+        bodyWordCount: Math.max(0, wordCount - abstractWords),
+        totalWordCount: wordCount,
+        referenceCount: input.library.size,
+        figureCount,
+        tableCount,
+        rules: input.rules,
+        presentSlots: input.structure.slots?.map((s) => s.slot),
+      })
+    : undefined;
+
   const manifest: SubmissionManifest = {
     format: 'root-submission',
     schemaVersion: 1,
@@ -459,12 +489,19 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
     generatedAt: input.generatedAt,
     wordCount,
     files,
+    ...(limitsCheck ? { limitsCheck } : {}),
   };
+  let limitsNotes = '';
+  if (limitsCheck && limitsCheck.violations.length > 0) {
+    limitsNotes = `\nManuscript guideline check warnings/violations:\n` +
+      limitsCheck.violations.map((v) => `  - [${v.severity.toUpperCase()}] ${v.message}`).join('\n') + '\n';
+  }
+
   const readme = `Submission package: ${input.title}
 Venue: ${input.venue}
 Package version: ${input.version}
 Built from document revision ${input.documentRevision} (${input.contentHash}).
-
+${limitsNotes}
 manifest.json                Version, venue and the exact document state.
 cover-letter.md              Editable cover letter.
 cover-letter.docx            The same letter as a Word file.
