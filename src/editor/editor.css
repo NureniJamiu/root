@@ -1050,3 +1050,88 @@
     flex-wrap: wrap;
   }
 }
+
+
+/* --------------------- captions and cross-references -------------------- */
+
+.doc-prose figure[data-figure],
+.doc-prose .doc-image-figure {
+  margin: 1.4em 0;
+}
+.doc-prose .figure-content,
+.doc-prose .doc-image-frame {
+  display: flex;
+  justify-content: center;
+}
+.doc-prose figcaption,
+.doc-prose .doc-caption {
+  margin-top: 8px;
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.5;
+  color: rgb(var(--muted));
+  text-align: center;
+}
+.doc-prose .doc-table-caption {
+  margin: 12px 0 4px;
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.5;
+  color: rgb(var(--muted));
+  user-select: none;
+}
+.cross-ref {
+  display: inline;
+  padding: 0 2px;
+  border-bottom: 1px dashed rgb(var(--accent) / 0.7);
+  color: rgb(var(--ink-strong));
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+}
+.cross-ref.is-selected {
+  border-radius: 4px;
+  outline: 2px solid rgb(var(--accent) / 0.6);
+}
+.cross-ref--missing {
+  border-bottom-color: rgb(var(--danger));
+  color: rgb(var(--danger));
+  text-decoration: line-through;
+}
+.doc-caption-form input {
+  width: 300px;
+}
+.doc-crossref-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 220px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.doc-crossref-menu button {
+  height: auto;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: rgb(var(--ink));
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  white-space: normal;
+}
+.doc-crossref-menu button:hover {
+  background: rgb(var(--sunken));
+}
+.doc-crossref-empty {
+  padding: 6px 8px;
+  max-width: 240px;
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  color: rgb(var(--muted));
+}

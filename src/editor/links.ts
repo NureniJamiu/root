@@ -12,6 +12,10 @@ export const IDEA_REF = 'ideaRef';
 export const IDEA_CARD = 'ideaCard';
 /** Name of the inline node that cites an accepted Evidence Library entry (optionally anchored to a passage). */
 export const SOURCE_REF = 'sourceRef';
+/** Name of the block node for a captioned figure (wrapping an image). */
+export const FIGURE = 'figure';
+/** Name of the inline cross-reference node (e.g. "see Table 2"). */
+export const CROSS_REF = 'crossRef';
 
 /** An empty document. */
 export function emptyDocument(): JSONContent {

@@ -1,9 +1,9 @@
 /**
- * Download the open document as Markdown or Word, its idea citations turned
- * into footnotes. Browser glue around the pure exporters: reads the canvas
- * ideas, fetches images and saves the file. Imported on demand from the
- * document pane, so neither exporter (nor the `docx` library) loads until
- * someone exports.
+ * Download the open document as Markdown, Word, PDF, LaTeX or BibTeX, its idea
+ * citations turned into notes/references. Browser glue around the pure
+ * exporters: reads the canvas ideas, fetches images and saves the file.
+ * Imported on demand from the document pane, so neither exporter (nor the
+ * `docx` library) loads until someone exports.
  */
 
 import type { JSONContent } from '@tiptap/core';
@@ -18,14 +18,15 @@ import { rulesToPdfLayout } from '../formattingProfile';
 import type { FormattingRules } from '../formattingProfile';
 import { loadExportImage } from './loadImage';
 import { documentToMarkdown } from './markdown';
+import { documentToLatex } from './latex';
 import type { CitationMode, LibraryCitationEntry } from './notes';
 
 export type { CitationMode } from './notes';
 export type { PdfLayoutConfig } from './pdf';
 
-export type ExportFormat = 'markdown' | 'docx' | 'pdf' | 'bibtex';
+export type ExportFormat = 'markdown' | 'docx' | 'pdf' | 'bibtex' | 'latex';
 
-const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', pdf: 'pdf', bibtex: 'bib' };
+const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', pdf: 'pdf', bibtex: 'bib', latex: 'tex' };
 
 /** Thrown when there is nothing to export; its message is meant for the reader. */
 export class NothingToExport extends Error {}
@@ -93,6 +94,9 @@ export async function exportDocument(
   if (format === 'markdown') {
     const text = documentToMarkdown({ title: doc.title, content: doc.content, ideas, library, resolveSrc: absolute, citations });
     blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+  } else if (format === 'latex') {
+    const text = documentToLatex({ title: doc.title, content: doc.content, ideas, library, resolveSrc: absolute, citations });
+    blob = new Blob([text], { type: 'application/x-tex;charset=utf-8' });
   } else if (format === 'bibtex') {
     const { text, count } = documentToBibtex(doc.content, ideas, library);
     if (count === 0) throw new NothingToExport('None of the ideas or library entries this document cites has a source yet.');

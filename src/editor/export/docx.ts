@@ -35,7 +35,15 @@ import {
 import type { IParagraphOptions, ParagraphChild } from 'docx';
 
 import type { Node } from '../../data';
-import { IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
+import {
+  analyzeCaptions,
+  captionOf,
+  crossRefText,
+  figureImageOf,
+  formatCaption,
+} from '../captions';
+import type { CaptionEntry, CaptionIndex, CaptionKind } from '../captions';
+import { CROSS_REF, FIGURE, IDEA_CARD, IDEA_REF, SOURCE_REF } from '../links';
 import { resolveTrackedChanges } from '../trackedChanges';
 
 import type { Run } from '../../lib/citation';
@@ -75,6 +83,8 @@ export interface DocxExportInput {
   readonly headerText?: string | null;
   /** Running footer, typically the corresponding author's contact line. */
   readonly footerText?: string | null;
+  /** Generate a List of Figures / List of Tables when captioned blocks exist (default true). */
+  readonly generateLists?: boolean;
 }
 
 function textRuns(runs: readonly Run[]): TextRun[] {
@@ -102,14 +112,33 @@ class DocxWriter {
   private nextFootnote = 1;
   private listInstance = 0;
   private readonly images = new Map<string, Promise<LoadedImage | null>>();
+  private readonly cursors: Record<CaptionKind, number> = { figure: 0, table: 0 };
 
   constructor(
     ideas: ReadonlyMap<string, Node>,
     library: ReadonlyMap<string, LibraryCitationEntry>,
     private readonly loadImage: (src: string) => Promise<LoadedImage | null>,
     private readonly citations: CitationMode,
+    private readonly captions: CaptionIndex,
   ) {
     this.notes = new FootnoteRegistry(ideas, library);
+  }
+
+  private entryFor(kind: CaptionKind, node: JSONContent): CaptionEntry | null {
+    const list = kind === 'figure' ? this.captions.figures : this.captions.tables;
+    const index = this.cursors[kind]++;
+    const id = typeof node.attrs?.id === 'string' && node.attrs.id ? node.attrs.id : null;
+    const byId = id ? this.captions.byId.get(id) : undefined;
+    if (byId && byId.kind === kind) return byId;
+    return list[index] ?? null;
+  }
+
+  private captionParagraph(entry: CaptionEntry): Paragraph {
+    return new Paragraph({
+      alignment: AlignmentType.CENTER,
+      children: [new TextRun({ text: formatCaption(entry), italics: true, size: 20 })],
+      spacing: { before: 60, after: 120 },
+    });
   }
 
   private footnote(ideaId: string, label: string): FootnoteReferenceRun {
@@ -151,6 +180,8 @@ class DocxWriter {
           new TextRun(this.notes.libraryTitleOf(target.entryId, target.label, target.page)),
           this.libraryFootnote(target.entryId, target.label, target.page, target.quote),
         );
+      } else if (node.type === CROSS_REF) {
+        out.push(new TextRun(crossRefText(node, this.captions)));
       } else if (node.type === 'image') out.push(await this.imageRun(node));
     }
     return out;
@@ -226,15 +257,22 @@ class DocxWriter {
       }
       case 'horizontalRule':
         return [new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'BBBBBB', space: 1 } } })];
+      case FIGURE:
+        return this.figure(node, indent);
       case 'image':
+        if (captionOf(node)) return this.figure(node, indent);
         return [this.paragraph([await this.imageRun(node)], indent, { alignment: AlignmentType.CENTER })];
       case 'bulletList':
       case 'taskList':
         return this.list(node, indent, null);
       case 'orderedList':
         return this.list(node, indent, this.listInstance++);
-      case 'table':
-        return [await this.table(node)];
+      case 'table': {
+        const table = await this.table(node);
+        if (!captionOf(node)) return [table];
+        const entry = this.entryFor('table', node);
+        return entry ? [this.captionParagraph(entry), table] : [table];
+      }
       case IDEA_CARD:
         return this.ideaCard(node, indent);
       default:
@@ -259,6 +297,15 @@ class DocxWriter {
       const remaining = first?.type === 'paragraph' ? rest : item.content ?? [];
       out.push(...(await this.blocks(remaining, { ...indent, level: indent.level + 1 })));
     }
+    return out;
+  }
+
+  private async figure(node: JSONContent, indent: Indent): Promise<Block[]> {
+    const image = figureImageOf(node);
+    const entry = this.entryFor('figure', node);
+    const out: Block[] = [];
+    if (image) out.push(this.paragraph([await this.imageRun(image)], indent, { alignment: AlignmentType.CENTER }));
+    if (entry) out.push(this.captionParagraph(entry));
     return out;
   }
 
@@ -316,11 +363,28 @@ export async function documentToDocx({
   anonymise = false,
   headerText = null,
   footerText = null,
+  generateLists = true,
 }: DocxExportInput): Promise<Blob> {
   // Only accepted tracked changes leave the app.
   const content = resolveTrackedChanges(rawContent, 'accepted');
-  const writer = new DocxWriter(ideas, library, loadImage, citations);
+  const captions = analyzeCaptions(content);
+  const writer = new DocxWriter(ideas, library, loadImage, citations, captions);
   const body = await writer.blocks(content.content);
+  const listBlocks: Block[] = [];
+  if (generateLists) {
+    if (captions.figures.length > 0) {
+      listBlocks.push(new Paragraph({ text: 'List of Figures', heading: HeadingLevel.HEADING_1 }));
+      for (const entry of captions.figures) {
+        listBlocks.push(new Paragraph({ text: formatCaption(entry), indent: { left: 360, hanging: 360 }, spacing: { after: 80 } }));
+      }
+    }
+    if (captions.tables.length > 0) {
+      listBlocks.push(new Paragraph({ text: 'List of Tables', heading: HeadingLevel.HEADING_1 }));
+      for (const entry of captions.tables) {
+        listBlocks.push(new Paragraph({ text: formatCaption(entry), indent: { left: 360, hanging: 360 }, spacing: { after: 80 } }));
+      }
+    }
+  }
   if (citations !== 'notes') {
     const list = referenceList(writer.notes.all(), citations);
     if (list.entries.length > 0) {
@@ -330,7 +394,11 @@ export async function documentToDocx({
       }
     }
   }
-  const children: Block[] = title.trim() ? [new Paragraph({ text: title.trim(), heading: HeadingLevel.TITLE }), ...body] : body;
+  const children: Block[] = [
+    ...(title.trim() ? [new Paragraph({ text: title.trim(), heading: HeadingLevel.TITLE })] : []),
+    ...listBlocks,
+    ...body,
+  ];
   const mmToTwips = (mm: number) => Math.round(mm * 56.6929);
   const sectionPage = formatting
     ? {

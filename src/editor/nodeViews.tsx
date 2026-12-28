@@ -10,7 +10,7 @@
  *     editable paragraphs).
  */
 
-import { NodeViewWrapper } from '@tiptap/react';
+import { NodeViewWrapper, useEditorState } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { useRef, useState } from 'react';
 
@@ -25,6 +25,7 @@ import type { LibraryEntrySummary } from '../library/api';
 import { MarkdownText, typeColor } from '../nodes';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
+import { analyzeCaptions, resolveCrossReference } from './captions';
 import { useDocumentEditorServices } from './context';
 import { notesToBlocks } from './draftFromBranch';
 import { IDEA_REF } from './schema';
@@ -207,6 +208,54 @@ export function SourceRefView({ node, selected }: ReactNodeViewProps): JSX.Eleme
       <span className="idea-ref-dot" aria-hidden="true" />
       {displayLabel}
       {hover && entry && valid && <SourcePreview entry={entry} page={page} quote={quote} />}
+    </NodeViewWrapper>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cross-reference                                                            */
+/* -------------------------------------------------------------------------- */
+
+interface CrossRefDisplay {
+  readonly label: string;
+  readonly resolved: boolean;
+  readonly caption: string;
+}
+
+function sameCrossRefDisplay(a: CrossRefDisplay | null, b: CrossRefDisplay | null): boolean {
+  return a?.label === b?.label && a?.resolved === b?.resolved && a?.caption === b?.caption;
+}
+
+/** Inline reference to a figure/table, labelled from live document order. */
+export function CrossRefView({ node, selected, editor }: ReactNodeViewProps): JSX.Element {
+  const display = useEditorState({
+    editor,
+    selector: ({ editor: e }): CrossRefDisplay => {
+      const resolution = resolveCrossReference(node.attrs, analyzeCaptions(e.getJSON()));
+      return { label: resolution.label, resolved: resolution.resolved, caption: resolution.caption };
+    },
+    equalityFn: sameCrossRefDisplay,
+  });
+  const label = display?.label || String(node.attrs.label ?? '') || 'Reference';
+  const resolved = display?.resolved ?? false;
+  const title = resolved
+    ? display?.caption
+      ? `${display.label}: ${display.caption}`
+      : display?.label
+    : 'Cross-reference target is missing';
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      className={`cross-ref ${resolved ? '' : 'cross-ref--missing'} ${selected ? 'is-selected' : ''}`}
+      data-cross-ref=""
+      data-target-id={String(node.attrs.targetId ?? node.attrs.target ?? '')}
+      data-target-type={String(node.attrs.targetType ?? node.attrs.kind ?? '')}
+      data-testid="cross-ref"
+      title={title}
+      contentEditable={false}
+    >
+      {label}
     </NodeViewWrapper>
   );
 }

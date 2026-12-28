@@ -18,6 +18,7 @@ import FileHandler from '@tiptap/extension-file-handler';
 import Typography from '@tiptap/extension-typography';
 import { CharacterCount, Placeholder } from '@tiptap/extensions';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import Suggestion from '@tiptap/suggestion';
 import { createElement } from 'react';
@@ -29,10 +30,11 @@ import { typeColor } from '../nodes';
 
 import { placeCursorAfterBlock } from './bridge';
 import type { DocumentEditorServices } from './context';
-import { IdeaCardView, IdeaRefView, SourceRefView, formatLibraryChipLabel } from './nodeViews';
+import { analyzeCaptions, formatCaption } from './captions';
+import { CrossRefView, IdeaCardView, IdeaRefView, SourceRefView, formatLibraryChipLabel } from './nodeViews';
 import { popupRenderer } from './suggestionMenu';
 import type { MenuItem } from './suggestionMenu';
-import { IDEA_CARD, IDEA_REF, SOURCE_REF, IdeaCard, IdeaRef, SourceRef, schemaExtensions } from './schema';
+import { IDEA_CARD, IDEA_REF, SOURCE_REF, CrossRef, IdeaCard, IdeaRef, SourceRef, schemaExtensions } from './schema';
 import { newTrackedChangeAttrs } from './trackedChanges';
 import type { TrackedAuthor } from './trackedChanges';
 
@@ -159,6 +161,61 @@ const EditorIdeaCard = IdeaCard.extend({
 const EditorSourceRef = SourceRef.extend({
   addNodeView() {
     return ReactNodeViewRenderer(SourceRefView, { as: 'span' });
+  },
+});
+
+const EditorCrossRef = CrossRef.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(CrossRefView, { as: 'span' });
+  },
+});
+
+/* -------------------------------------------------------------------------- */
+/* Captions and cross-references                                              */
+/* -------------------------------------------------------------------------- */
+
+/** Show the derived `Table N: caption` label above captioned tables in the editor. */
+const CaptionDecorations = Extension.create({
+  name: 'captionDecorations',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('captionDecorations'),
+        props: {
+          decorations(state) {
+            const targets: Array<{ readonly pos: number; readonly id: string; readonly caption: string }> = [];
+            state.doc.descendants((node, pos) => {
+              if (node.type.name === 'table') {
+                const caption = typeof node.attrs.caption === 'string' ? node.attrs.caption.trim() : '';
+                if (caption) {
+                  targets.push({
+                    pos,
+                    id: typeof node.attrs.id === 'string' ? node.attrs.id : '',
+                    caption,
+                  });
+                }
+                return false;
+              }
+              return true;
+            });
+            if (targets.length === 0) return DecorationSet.empty;
+            const captions = analyzeCaptions(state.doc.toJSON());
+            return DecorationSet.create(
+              state.doc,
+              targets.map(({ pos, id, caption }) => {
+                const entry = id ? captions.byId.get(id) : undefined;
+                const dom = document.createElement('div');
+                dom.className = 'doc-table-caption';
+                dom.setAttribute('data-testid', 'table-caption');
+                if (id) dom.setAttribute('data-table-id', id);
+                dom.textContent = entry ? formatCaption(entry) : caption;
+                return Decoration.widget(pos, dom, { side: -1, key: `${id}:${caption}:${entry?.label ?? ''}` });
+              }),
+            );
+          },
+        },
+      }),
+    ];
   },
 });
 
@@ -349,7 +406,13 @@ export async function uploadAndInsert(
 
 export function editorExtensions({ services, pickImage, trackChanges }: EditorExtensionOptions): AnyExtension[] {
   return [
-    ...schemaExtensions({ ideaRef: EditorIdeaRef, ideaCard: EditorIdeaCard, sourceRef: EditorSourceRef }),
+    ...schemaExtensions({
+      ideaRef: EditorIdeaRef,
+      ideaCard: EditorIdeaCard,
+      sourceRef: EditorSourceRef,
+      crossRef: EditorCrossRef,
+    }),
+    CaptionDecorations,
     TrackChanges.configure(
       trackChanges ?? {
         isEnabled: () => false,
