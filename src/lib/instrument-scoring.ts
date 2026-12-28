@@ -182,8 +182,6 @@ export function scoreParticipant(
   let completedItems = 0;
   let missingItems = 0;
 
-  const ruleMap = new Map<string, ScoringRule>(key.items.map((r) => [r.itemId, r]));
-
   for (const rule of key.items) {
     const raw = participant.responses[rule.itemId];
     if (raw === null || raw === undefined || !Number.isFinite(raw)) {

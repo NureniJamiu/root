@@ -628,7 +628,11 @@ export function extractCandidateGuidelinesFromPaperText(paper: PaperText): {
       citationStyle,
       requiredSlots,
       abstractMaxWords,
+      bodyMaxWords: base.bodyMaxWords,
       totalMaxWords,
+      maxPages: base.maxPages,
+      maxReferences: base.maxReferences,
+      maxFiguresAndTables: base.maxFiguresAndTables,
     },
     anchors,
   };

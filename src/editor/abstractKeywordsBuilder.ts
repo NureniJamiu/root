@@ -13,7 +13,6 @@
 
 import type { JSONContent } from '@tiptap/core';
 
-import { countWords } from './links';
 import type { DocumentSection } from './structure';
 
 export interface SubmissionAuthor {

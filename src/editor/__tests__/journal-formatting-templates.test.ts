@@ -6,7 +6,6 @@ import {
   registerFormattingPreset,
   resetFormattingPresets,
   rulesToPdfLayout,
-  FORMATTING_PRESETS,
 } from '../formattingProfile';
 import type { FormattingPreset } from '../formattingProfile';
 

@@ -386,8 +386,8 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
     authors: input.authors,
     keywords: input.keywords,
     wordCount,
-    abstract: input.abstract,
-    highlights: input.highlights,
+    ...(input.abstract !== undefined ? { abstract: input.abstract } : {}),
+    ...(input.highlights !== undefined ? { highlights: input.highlights } : {}),
   });
   const citations = citationMode(input.rules?.citationStyle);
   const layout = input.rules ? rulesToPdfLayout(input.rules) : undefined;
@@ -476,7 +476,10 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
   };
   visitCounts(input.content);
 
-  const abstractBlocks = collectHeadingSpanBlocks(input.content, 'abstract', input.structure.slots);
+  const abstractSection = input.structure.sections.find((s) => s.slot === 'abstract');
+  const abstractBlocks = abstractSection?.headingBlockId
+    ? collectHeadingSpanBlocks(input.content, abstractSection.headingBlockId)
+    : [];
   for (const b of abstractBlocks) {
     abstractWords += countWords(b);
   }
@@ -490,7 +493,7 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
         figureCount,
         tableCount,
         rules: input.rules,
-        presentSlots: input.structure.slots?.map((s) => s.slot),
+        presentSlots: input.structure.sections.map((s) => s.slot),
       })
     : undefined;
 

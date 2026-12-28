@@ -352,8 +352,8 @@ export function calculatePowerAndSampleSize(
     alpha,
     power,
     tails,
-    groups: groups ?? undefined,
-    predictors: predictors ?? undefined,
+    ...(groups !== undefined && groups !== null ? { groups } : {}),
+    ...(predictors !== undefined && predictors !== null ? { predictors } : {}),
   });
 
   return {

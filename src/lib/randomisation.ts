@@ -136,8 +136,6 @@ export function generateRandomisationSequence(
     for (let i = 0; i < count; i++) armPool.push(arm);
   }
 
-  const armMap = new Map(plan.arms.map((a) => [a.id, a]));
-
   if (plan.method === 'simple') {
     const assignments: RandomisationAssignment[] = [];
     for (let i = 1; i <= plan.totalTarget; i++) {
@@ -156,7 +154,6 @@ export function generateRandomisationSequence(
     const rawBlockSize = plan.blockSize && plan.blockSize >= ratioSum ? plan.blockSize : ratioSum * 2;
     // Multiplier of ratio sum
     const multiplier = Math.max(1, Math.round(rawBlockSize / ratioSum));
-    const effectiveBlockSize = ratioSum * multiplier;
 
     const assignments: RandomisationAssignment[] = [];
     let blockNum = 1;
@@ -189,10 +186,10 @@ export function generateRandomisationSequence(
     if (!plan.strata || plan.strata.length === 0) {
       strataList.push({ label: 'Overall', factorMap: {} });
     } else {
-      function buildCombinations(
+      const buildCombinations = (
         index: number,
         current: Record<string, string>,
-      ) {
+      ) => {
         if (index >= plan.strata!.length) {
           const label = Object.entries(current)
             .map(([k, v]) => `${k}=${v}`)
@@ -206,7 +203,7 @@ export function generateRandomisationSequence(
           buildCombinations(index + 1, current);
           delete current[factor.name];
         }
-      }
+      };
       buildCombinations(0, {});
     }
 
@@ -222,7 +219,7 @@ export function generateRandomisationSequence(
         concealment: plan.concealment,
         seed: plan.seed + seq * 17,
         totalTarget: perStratumTarget,
-        blockSize: plan.blockSize,
+        ...(plan.blockSize !== undefined ? { blockSize: plan.blockSize } : {}),
       };
       const subSeq = generateRandomisationSequence(subPlan);
       for (const item of subSeq) {
@@ -232,7 +229,7 @@ export function generateRandomisationSequence(
           armId: item.armId,
           armName: item.armName,
           stratumLabel: stratum.label,
-          blockNumber: item.blockNumber,
+          ...(item.blockNumber !== undefined ? { blockNumber: item.blockNumber } : {}),
         });
       }
       if (assignments.length >= plan.totalTarget) break;

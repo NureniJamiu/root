@@ -1228,7 +1228,7 @@ export function createLibraryRouter(opts: LibraryRouterOptions): express.Router 
 
       let records: PublicationMetadata[] = [];
       const rawIds = body.entryIds;
-      if (body.all === true || rawIds === undefined || (Array.isArray(rawIds) && rawIds.length === 0)) {
+      if (body.all === true || rawIds === undefined) {
         // Whole-library export
         const entries = await store.list(userId);
         if (entries.length === 0) {

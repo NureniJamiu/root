@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_CHECKLIST_TEMPLATES,
   CONSORT_CHECKLIST,
-  COREQ_CHECKLIST,
-  PRISMA_CHECKLIST,
-  STROBE_CHECKLIST,
   evaluateChecklistCompletion,
   exportChecklistAsMarkdown,
   resolveChecklistForDesign,
