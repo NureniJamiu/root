@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  REFERENCE_MAX_BYTES,
-  ReferenceLimitError,
   formatForFilename,
-  parseReferenceFile,
   parseReferences,
   printReferences,
   type ReferenceMetadata,

@@ -374,13 +374,15 @@ export function fillTemplateWithProjectMetadata(
   metadata: ProjectMetadataForTemplate,
 ): JSONContent {
   const title = metadata.title ?? '';
-  const researchers = Array.isArray(metadata.researchers)
-    ? metadata.researchers.join(', ')
-    : (metadata.researchers ?? '');
+  const researchers =
+    typeof metadata.researchers === 'string'
+      ? metadata.researchers
+      : (metadata.researchers?.join(', ') ?? '');
   const institution = metadata.institution ?? '';
-  const objectives = Array.isArray(metadata.objectives)
-    ? metadata.objectives.join('; ')
-    : (metadata.objectives ?? '');
+  const objectives =
+    typeof metadata.objectives === 'string'
+      ? metadata.objectives
+      : (metadata.objectives?.join('; ') ?? '');
   const methods = metadata.methods ?? '';
   const date = metadata.date ?? new Date().toISOString().slice(0, 10);
 

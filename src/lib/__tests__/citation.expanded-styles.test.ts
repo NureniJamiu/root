@@ -4,7 +4,6 @@ import type { Source } from '../../data';
 import {
   CITATION_STYLES,
   formatInTextCitation,
-  formatReference,
   referenceSourceFromMetadata,
   referenceText,
 } from '../citation';
@@ -173,7 +172,12 @@ describe('formatInTextCitation', () => {
 describe('formattingProfile guideline extraction', () => {
   const toPaper = (text: string) => ({
     fullText: text,
-    blocks: [{ page: 1, start: 0, end: text.length }],
+    blocks: [{ kind: 'paragraph' as const, page: 1, start: 0, end: text.length, extractable: true }],
+    length: text.length,
+    pageCount: 1,
+    totalPageCount: 1,
+    droppedPages: [],
+    notExtractablePages: [],
   });
 
   test('detects Vancouver style from author guidelines', () => {

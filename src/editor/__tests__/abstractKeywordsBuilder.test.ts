@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { JSONContent } from '@tiptap/core';
 import {
   cleanKeywords,
   deriveAbstractFromSections,
@@ -7,7 +8,6 @@ import {
   validateManuscriptMetadata,
 } from '../abstractKeywordsBuilder';
 import type {
-  ManuscriptHighlight,
   ManuscriptMetadataBuilderState,
   StructuredAbstractSection,
 } from '../abstractKeywordsBuilder';
@@ -158,7 +158,7 @@ describe('abstractKeywordsBuilder (§9g)', () => {
 
       expect(doc.type).toBe('doc');
       const texts: string[] = [];
-      const extract = (n: any) => {
+      const extract = (n: JSONContent) => {
         if (n.text) texts.push(n.text);
         for (const c of n.content ?? []) extract(c);
       };

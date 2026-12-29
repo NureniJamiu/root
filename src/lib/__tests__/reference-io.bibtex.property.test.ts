@@ -298,9 +298,22 @@ describe('Feature: evidence-library, Property: BibTeX round-trip', () => {
 
         const parsed = parseReferences(printed, 'bibtex').records;
         expect(parsed).toHaveLength(records.length);
-        records.forEach((record, i) => {
-          expect(parsed[i]).toMatchObject(expectedSubset(record));
-        });
+        // printReferences orders entries deterministically (author, year, title),
+        // so match each expected subset to a distinct parsed record regardless of order.
+        const remaining = [...parsed];
+        for (const record of records) {
+          const expected = expectedSubset(record);
+          const idx = remaining.findIndex((p) => {
+            try {
+              expect(p).toMatchObject(expected);
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          expect(idx).toBeGreaterThanOrEqual(0);
+          remaining.splice(idx, 1);
+        }
       }),
       RUNS,
     );

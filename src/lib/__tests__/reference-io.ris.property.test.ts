@@ -202,9 +202,21 @@ describe('Feature: evidence-library, Property: RIS round-trip', () => {
         const { records, skipped } = parseReferences(text, 'ris');
         expect(skipped).toHaveLength(0);
         expect(records).toHaveLength(gens.length);
-        gens.forEach((g, i) => {
-          expect(records[i]).toMatchObject(g.expected);
-        });
+        // printReferences orders entries deterministically (author, year, title),
+        // so match each expected record to a distinct parsed record regardless of order.
+        const remaining = [...records];
+        for (const g of gens) {
+          const idx = remaining.findIndex((r) => {
+            try {
+              expect(r).toMatchObject(g.expected);
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          expect(idx).toBeGreaterThanOrEqual(0);
+          remaining.splice(idx, 1);
+        }
       }),
       RUNS,
     );
