@@ -18,15 +18,17 @@ import { rulesToPdfLayout } from '../formattingProfile';
 import type { FormattingRules } from '../formattingProfile';
 import { loadExportImage } from './loadImage';
 import { documentToMarkdown } from './markdown';
-import { documentToLatex } from './latex';
+import { documentToLatex, documentToOverleafZip } from './latex';
 import type { CitationMode, LibraryCitationEntry } from './notes';
 
+export { documentToLatex, documentToOverleafZip } from './latex';
+export type { LatexDocumentClass, LatexExportInput, OverleafZipExportInput } from './latex';
 export type { CitationMode } from './notes';
 export type { PdfLayoutConfig } from './pdf';
 
-export type ExportFormat = 'markdown' | 'docx' | 'pdf' | 'bibtex' | 'latex';
+export type ExportFormat = 'markdown' | 'docx' | 'pdf' | 'bibtex' | 'latex' | 'overleaf';
 
-const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', pdf: 'pdf', bibtex: 'bib', latex: 'tex' };
+const EXTENSIONS: Record<ExportFormat, string> = { markdown: 'md', docx: 'docx', pdf: 'pdf', bibtex: 'bib', latex: 'tex', overleaf: 'zip' };
 
 /** Thrown when there is nothing to export; its message is meant for the reader. */
 export class NothingToExport extends Error {}
@@ -97,6 +99,16 @@ export async function exportDocument(
   } else if (format === 'latex') {
     const text = documentToLatex({ title: doc.title, content: doc.content, ideas, library, resolveSrc: absolute, citations });
     blob = new Blob([text], { type: 'application/x-tex;charset=utf-8' });
+  } else if (format === 'overleaf') {
+    blob = await documentToOverleafZip({
+      title: doc.title,
+      content: doc.content,
+      ideas,
+      library,
+      resolveSrc: absolute,
+      citations,
+      loadImage: loadExportImage,
+    });
   } else if (format === 'bibtex') {
     const { text, count } = documentToBibtex(doc.content, ideas, library);
     if (count === 0) throw new NothingToExport('None of the ideas or library entries this document cites has a source yet.');

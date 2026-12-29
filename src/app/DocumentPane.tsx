@@ -61,6 +61,7 @@ const EXPORT_OPTIONS: ReadonlyArray<{ readonly format: ExportFormat; readonly la
   { format: 'pdf', label: 'PDF (.pdf)', hint: 'Paginated print-ready document with notes' },
   { format: 'markdown', label: 'Markdown (.md)', hint: 'Citations become [^1] footnotes' },
   { format: 'latex', label: 'LaTeX (.tex)', hint: 'Captions, lists and references with native LaTeX numbering' },
+  { format: 'overleaf', label: 'Overleaf (.zip)', hint: 'Complete LaTeX and BibTeX package ready for Overleaf' },
   { format: 'bibtex', label: 'BibTeX (.bib)', hint: 'The sources this document cites' },
 ];
 
