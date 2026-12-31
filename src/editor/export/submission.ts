@@ -29,6 +29,8 @@ import { collectHeadingSpanBlocks, stableHash } from '../structure';
 import type { LoadedImage } from './docx';
 import { citationTarget, ideaTarget } from './notes';
 import type { CitationMode, LibraryCitationEntry } from './notes';
+import type { PublicationStatements } from '../publicationStatements';
+import { buildPublicationStatementsBlocks, exportStatementsMarkdown, exportToCslJson } from '../publicationStatements';
 
 export interface SubmissionAuthor {
   readonly name: string;
@@ -61,6 +63,7 @@ export interface SubmissionPackageInput {
   readonly contentHash: string;
   readonly generatedAt: string;
   readonly loadImage?: (src: string) => Promise<LoadedImage | null>;
+  readonly statements?: PublicationStatements;
 }
 
 export interface SubmissionManifest {
@@ -255,6 +258,7 @@ export function buildTitlePageContent(input: {
   readonly wordCount: number;
   readonly abstract?: string;
   readonly highlights?: readonly string[];
+  readonly statements?: PublicationStatements;
 }): JSONContent {
   const authorLines = input.authors.map((author) => {
     const affiliation = author.affiliation.trim();
@@ -295,6 +299,12 @@ export function buildTitlePageContent(input: {
   }
 
   if (input.keywords.length > 0) content.push(paragraph(`Keywords: ${input.keywords.join(', ')}`));
+
+  if (input.statements) {
+    const statementBlocks = buildPublicationStatementsBlocks(input.statements);
+    content.push(...statementBlocks);
+  }
+
   return { type: 'doc', content };
 }
 
@@ -388,6 +398,7 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
     wordCount,
     ...(input.abstract !== undefined ? { abstract: input.abstract } : {}),
     ...(input.highlights !== undefined ? { highlights: input.highlights } : {}),
+    ...(input.statements !== undefined ? { statements: input.statements } : {}),
   });
   const citations = citationMode(input.rules?.citationStyle);
   const layout = input.rules ? rulesToPdfLayout(input.rules) : undefined;
@@ -455,7 +466,7 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
     }),
   ]);
 
-  const files = [
+  const files: string[] = [
     'README.txt',
     'manifest.json',
     'cover-letter.md',
@@ -464,7 +475,10 @@ export async function buildSubmissionPackage(input: SubmissionPackageInput): Pro
     'title-page.pdf',
     'manuscript-anonymised.docx',
     'manuscript-anonymised.pdf',
-  ] as const;
+  ];
+  if (input.statements) {
+    files.push('metadata-csl.json', 'statements.md');
+  }
 
   let abstractWords = 0;
   let figureCount = 0;
@@ -542,6 +556,25 @@ manuscript-anonymised.pdf    Double-blind manuscript (PDF).
   zip.file('title-page.pdf', titlePagePdf);
   zip.file('manuscript-anonymised.docx', manuscriptDocx);
   zip.file('manuscript-anonymised.pdf', manuscriptPdf);
+  if (input.statements) {
+    const cslData = exportToCslJson({
+      title: input.title,
+      authors: input.statements.authors,
+      venue: input.venue,
+      abstract: input.abstract,
+      keywords: input.keywords,
+      statements: input.statements,
+    });
+    zip.file('metadata-csl.json', JSON.stringify(cslData, null, 2));
+    zip.file(
+      'statements.md',
+      exportStatementsMarkdown({
+        title: input.title,
+        venue: input.venue,
+        statements: input.statements,
+      }),
+    );
+  }
 
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
   return {
