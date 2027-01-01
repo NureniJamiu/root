@@ -3,7 +3,13 @@ import { twoFactor } from 'better-auth/plugins';
 import type Database from 'better-sqlite3';
 
 import type { D1Database } from './cloudflare';
-import { passwordResetMail, sendMail } from './mailer';
+import {
+  changeEmailVerificationMail,
+  emailChangeNotificationMail,
+  emailVerificationMail,
+  passwordResetMail,
+  sendMail,
+} from './mailer';
 import { hashPassword, verifyPassword } from './password';
 
 export interface AuthOptions {
@@ -39,12 +45,22 @@ export function createAuth({ database, appUrl, rateLimitInDatabase = false, vali
         await sendMail(passwordResetMail(user.email, user.name, url));
       },
     },
-    // Accounts here are not email-verified, so the Profile page can change
-    // the sign-in email without a confirmation round trip.
+    // Email verification on sign up and verified email change (Issue #51)
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        await sendMail(emailVerificationMail(user.email, user.name, url));
+      },
+      sendChangeEmailVerification: async ({ user, newEmail, url }) => {
+        await sendMail(changeEmailVerificationMail(newEmail, user.email, user.name, url));
+        await sendMail(emailChangeNotificationMail(user.email, user.name, newEmail));
+      },
+    },
     user: {
       changeEmail: {
         enabled: true,
-        updateEmailWithoutVerification: true,
+        updateEmailWithoutVerification: false,
       },
     },
     plugins: [
@@ -69,6 +85,9 @@ export function createAuth({ database, appUrl, rateLimitInDatabase = false, vali
         '/two-factor/verify-backup-code': { window: 60, max: 10 },
         '/two-factor/enable': { window: 60, max: 10 },
         '/two-factor/disable': { window: 60, max: 10 },
+        '/verify-email': { window: 60, max: 10 },
+        '/send-verification-email': { window: 60, max: 5 },
+        '/change-email': { window: 60, max: 5 },
       },
       ...(rateLimitInDatabase ? { storage: 'database' as const } : {}),
     },
