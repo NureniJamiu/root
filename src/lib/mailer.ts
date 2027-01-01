@@ -88,3 +88,46 @@ export function projectInviteMail(
     html: `<p>${escapeHtml(who)} invited you to Root to ${verb} <strong>${escapeHtml(projectTitle)}</strong>.</p><p>${escapeHtml(access)}</p><p><a href="${escapeHtml(url)}">Accept the invitation</a></p><p>The invitation works once and for seven days.</p><p>If you weren't expecting this, you can ignore the email.</p>`,
   };
 }
+
+/** Verification email sent to confirm a new account's email address. */
+export function emailVerificationMail(to: string, name: string, url: string): Mail {
+  const greeting = name.trim() ? `Hi ${name.trim()},` : 'Hi,';
+  return {
+    to,
+    subject: 'Verify your Root email address',
+    text: `${greeting}\n\nThanks for signing up for Root. Confirm your email address by opening this link:\n\n${url}\n\nThe link works for 24 hours. If you didn't create a Root account, you can ignore this email.`,
+    html: `<p>${escapeHtml(greeting)}</p><p>Thanks for signing up for Root. Confirm your email address by opening this link:</p><p><a href="${escapeHtml(url)}">Verify email address</a></p><p>The link works for 24 hours. If you didn't create a Root account, you can ignore this email.</p>`,
+  };
+}
+
+/** Verification email sent to the new email address when changing account email. */
+export function changeEmailVerificationMail(
+  to: string,
+  currentEmail: string,
+  name: string,
+  url: string,
+): Mail {
+  const greeting = name.trim() ? `Hi ${name.trim()},` : 'Hi,';
+  return {
+    to,
+    subject: 'Confirm your new Root sign-in email',
+    text: `${greeting}\n\nYou requested to change your Root account email from ${currentEmail} to ${to}. Confirm this new address by opening this link:\n\n${url}\n\nThe link works for 24 hours. If you didn't request this change, you can ignore this email.`,
+    html: `<p>${escapeHtml(greeting)}</p><p>You requested to change your Root account email from <strong>${escapeHtml(currentEmail)}</strong> to <strong>${escapeHtml(to)}</strong>.</p><p><a href="${escapeHtml(url)}">Confirm new email address</a></p><p>The link works for 24 hours. If you didn't request this change, you can ignore this email.</p>`,
+  };
+}
+
+/** Security notification sent to the existing/old email address when an email change is requested. */
+export function emailChangeNotificationMail(
+  oldEmail: string,
+  name: string,
+  newEmail: string,
+): Mail {
+  const greeting = name.trim() ? `Hi ${name.trim()},` : 'Hi,';
+  return {
+    to: oldEmail,
+    subject: 'Security alert: Email change requested for your Root account',
+    text: `${greeting}\n\nA request was made to change the sign-in email for your Root account to ${newEmail}.\n\nIf you made this request, please verify the new address via the confirmation link sent to ${newEmail}.\n\nIf you did NOT request this change, please sign in immediately and update your password to secure your account.`,
+    html: `<p>${escapeHtml(greeting)}</p><p>A request was made to change the sign-in email for your Root account to <strong>${escapeHtml(newEmail)}</strong>.</p><p>If you made this request, please verify the new address via the confirmation link sent to that address.</p><p><strong>If you did NOT request this change</strong>, please sign in immediately and update your password to secure your account.</p>`,
+  };
+}
+
